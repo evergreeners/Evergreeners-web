@@ -1,11 +1,16 @@
 import cron from 'node-cron';
 import { db } from './db/index.js';
-import { users, accounts, lessonProgress } from './db/schema.js';
+import { users, accounts, lessonProgress, wrappedSnapshots } from './db/schema.js';
 import { eq, and, lt, or, isNull, isNotNull, ne, sql } from 'drizzle-orm';
 import { getGithubContributions } from './lib/github.js';
 import { updateUserGoals } from './lib/goals.js';
 import { sendDailyDigestEmail, sendStreakBrokenEmail, sendAcademyNudgeEmail, sendProgrammersDayEmail, sendProgrammersDayAdminApprovalEmail, getProgrammersDayToken, type AcademyTimeLeft, type DailyAcademyInfo } from './lib/email.js';
 import { createNotificationIfMissing } from './lib/notifications.js';
+import {
+    archivePreviousYearForAllUsers,
+    currentYearUtc,
+    getWrappedSnapshot,
+} from './lib/wrapped.js';
 
 const ACADEMY_LAUNCH_DATE = process.env.ACADEMY_LAUNCH_DATE || '2026-08-31T00:00:00Z';
 const LAUNCH_MS = new Date(ACADEMY_LAUNCH_DATE).getTime();
@@ -390,6 +395,47 @@ let dailyDigestSentDate: string | null = null;
         timezone: 'Africa/Lagos'
     });
     */
+
+    // ── Year Wrap archive — January 2, 00:10 UTC ───────────────────────────────
+    // Runs after the final UTC day of the year so December 31 contributions are
+    // included. Writes the previous year's snapshot for every connected Gardener.
+    cron.schedule('10 0 2 1 *', async () => {
+        console.log('[Wrapped] Starting yearly archive job...');
+        try {
+            await archivePreviousYearForAllUsers(currentYearUtc() - 1);
+        } catch (error) {
+            console.error('[Wrapped] Yearly archive job failed:', error);
+        }
+    });
+
+    // ── Shared Wrap refresh — Mondays 06:00 UTC ────────────────────────────────
+    // Keeps public current-year wraps reasonably fresh without syncing every user.
+    cron.schedule('0 6 * * 1', async () => {
+        const year = currentYearUtc();
+        try {
+            const shared = await db.select({
+                userId: wrappedSnapshots.userId,
+                year: wrappedSnapshots.year,
+            })
+                .from(wrappedSnapshots)
+                .where(and(
+                    eq(wrappedSnapshots.year, year),
+                    isNotNull(wrappedSnapshots.shareSlug),
+                ));
+
+            for (const row of shared) {
+                try {
+                    await getWrappedSnapshot(row.userId, row.year, { force: true });
+                } catch (error) {
+                    console.error(`[Wrapped] Weekly refresh failed for ${row.userId}:`, error);
+                }
+                await new Promise((resolve) => setTimeout(resolve, 250));
+            }
+            console.log(`[Wrapped] Weekly refresh done for ${shared.length} shared wraps.`);
+        } catch (error) {
+            console.error('[Wrapped] Weekly refresh job failed:', error);
+        }
+    });
 }
 
 

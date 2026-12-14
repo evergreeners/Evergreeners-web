@@ -25,6 +25,7 @@ import { getOrGenerateEyeInsight } from './lib/eye.js';
 import { checkAndAwardBadges, type UserStats } from './badges/award-badges.js';
 import { reviewPullRequest } from './lib/academy-review.js';
 import { BADGES, getBadgeById } from './badges/badge-definitions.js';
+import { wrappedRoutes } from './routes/wrapped.js';
 import {
     getOrgMembershipStatus,
     inviteUserToOrg,
@@ -5281,11 +5282,13 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
 });
 
+// Year Wrap routes (auth + public share) — see docs/features/year-wrap
+server.register(wrappedRoutes, { getSession: getSessionFromRequest });
+
 const start = async () => {
     try {
         const port = Number(process.env.PORT) || 3000;
-        await server.listen({ port, host: '0.0.0.0' });
-        console.log(`Server listening on port ${port}`);
+        await server.listen({ port, host: '0.0.0.0' });        console.log(`Server listening on port ${port}`);
 
         // Start Cron Jobs
         setupCronJobs();
