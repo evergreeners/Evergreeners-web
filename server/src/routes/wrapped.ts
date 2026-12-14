@@ -333,6 +333,11 @@ export async function wrappedRoutes(app: FastifyInstance, opts: WrappedRoutesOpt
         const year = readYear((req.params as any).year);
         if (!year) return reply.status(400).send({ message: 'Invalid year' });
 
+        const gate = await canAccessWrapped(userId, year);
+        if (!gate.allowed) {
+            return reply.status(403).send({ message: 'Year Wrap is not live yet.' });
+        }
+
         try {
             const share = await createWrappedShare(userId, year);
             return { success: true, ...share };
@@ -350,6 +355,11 @@ export async function wrappedRoutes(app: FastifyInstance, opts: WrappedRoutesOpt
 
         const year = readYear((req.params as any).year);
         if (!year) return reply.status(400).send({ message: 'Invalid year' });
+
+        const gate = await canAccessWrapped(userId, year);
+        if (!gate.allowed) {
+            return reply.status(403).send({ message: 'Year Wrap is not live yet.' });
+        }
 
         try {
             await revokeWrappedShare(userId, year);

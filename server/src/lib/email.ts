@@ -2569,7 +2569,7 @@ export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
         .filter(Boolean);
 
     const renderParagraph = (p: string) =>
-        `<p style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;color:#cbd5e1;line-height:1.75;">${p.replace(/\n/g, '<br/>')}</p>`;
+        `<p class="text-body" style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;color:#52525b;line-height:1.75;">${p.replace(/\n/g, '<br/>')}</p>`;
 
     let messageHtml = '';
     let injectedGrid = false;
@@ -2588,86 +2588,52 @@ export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
         messageHtml = rawParagraphs.map(renderParagraph).join('');
     }
 
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1.0" />
-<meta name="color-scheme" content="dark" />
-<title>${subject}</title>
-</head>
-<body style="margin:0;padding:0;background-color:#030704;color:#f8fafc;">
-  <div style="display:none;font-size:1px;color:#030704;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">
-    23 moments from your ${year} in code — your Garden and your GitHub.
-  </div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#030704;padding:32px 16px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
-          <!-- Brand header -->
-          <tr>
-            <td style="padding:0 4px 20px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:11px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:#4ade80;">
-                    ● EVERGREENERS
-                  </td>
-                  <td align="right" style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#86efac;">
-                    WRAPPED ${year}
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Main dark card -->
-          <tr>
-            <td style="background-color:#08120c;border:1px solid #166534;border-radius:18px;padding:32px 28px;">
-              <p style="margin:0 0 8px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:10px;letter-spacing:2.2px;text-transform:uppercase;color:#4ade80;">
-                YOUR YEAR IN CODE
-              </p>
-              <h1 style="margin:0 0 20px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:28px;font-weight:800;letter-spacing:-0.6px;line-height:1.15;color:#ffffff;">
-                ${year} Year Wrap is ready.
-              </h1>
-
-              ${!injectedGrid && gridHtml ? `<div style="margin:0 0 24px;">${gridHtml}</div>` : ''}
-
-              ${messageHtml}
-
-              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
-                <tr>
-                  <td style="background-color:#4ade80;border-radius:999px;">
-                    <a href="${wrapUrl}" style="display:inline-block;padding:13px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:800;color:#030704;text-decoration:none;letter-spacing:-0.1px;">
-                      Open ${year} Year Wrap &rarr;
-                    </a>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="padding:20px 8px 0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;color:#64748b;line-height:1.6;">
-              You're receiving this because you have an account on
-              <a href="${APP_URL}" style="color:#86efac;text-decoration:none;">evergreeners.dev</a>
-              &middot;
-              <a href="${APP_URL}/settings" style="color:#86efac;text-decoration:none;">Notification settings</a>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
+    const body = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <div style="display:none;font-size:1px;color:#ffffff;line-height:1px;max-height:0px;max-width:0px;opacity:0;overflow:hidden;">
+          23 moments from your ${year} in code — your Garden and your GitHub.
+        </div>
+        <tr>
+          <td style="padding-bottom:6px;">
+            <span style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:10px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:#10b981;">
+              WRAPPED ${year}
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding-bottom:16px;">
+            <h1 class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;color:#09090b;letter-spacing:-0.4px;line-height:1.25;">
+              Your ${year} Year Wrap is ready.
+            </h1>
+          </td>
+        </tr>
+        ${!injectedGrid && gridHtml ? `<tr><td style="padding-bottom:8px;">${gridHtml}</td></tr>` : ''}
+        <tr>
+          <td style="padding-top:4px;padding-bottom:8px;">
+            ${messageHtml}
+          </td>
+        </tr>
+        <tr>
+          <td style="padding-top:12px;padding-bottom:4px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td style="background-color:#10b981;border-radius:8px;">
+                  <a href="${wrapUrl}" style="display:inline-block;padding:12px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;letter-spacing:-0.1px;">
+                    Open ${year} Year Wrap &rarr;
+                  </a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>`;
 
     try {
         const result = await getResend().emails.send({
             from: FROM_EMAIL,
             to,
             subject,
-            html,
+            html: emailShell(body),
         });
         console.log(`Year Wrap email sent to ${to} [${subject}]:`, result.data?.id);
         return result;
