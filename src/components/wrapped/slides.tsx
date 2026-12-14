@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
     ArrowRight,
     ArrowUpRight,
@@ -416,7 +416,13 @@ function CalendarSlide({ data, palette }: SlideProps) {
                         style={{ borderColor: `${palette.accent}22`, backgroundColor: 'rgba(0,0,0,0.35)' }}
                     >
                         {weeks.map((week, weekIndex) => (
-                            <div key={weekIndex} className="grid flex-1 grid-rows-7 gap-[3px] lg:gap-1">
+                            <motion.div
+                                key={weekIndex}
+                                initial={{ opacity: 0, scaleY: 0.4 }}
+                                animate={{ opacity: 1, scaleY: 1 }}
+                                transition={{ duration: 0.35, delay: Math.min(0.45, weekIndex * 0.008), ease: [0.22, 1, 0.36, 1] }}
+                                className="grid flex-1 grid-rows-7 gap-[3px] lg:gap-1"
+                            >
                                 {week.map((day, dayIndex) =>
                                     day ? (
                                         <button
@@ -432,7 +438,7 @@ function CalendarSlide({ data, palette }: SlideProps) {
                                         <span key={`empty-${dayIndex}`} className="aspect-square w-full" />
                                     ),
                                 )}
-                            </div>
+                            </motion.div>
                         ))}
                     </div>
                     <div className="mt-3 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.18em]" style={{ color: palette.muted }}>
@@ -504,8 +510,11 @@ function MonthsSlide({ data, palette }: SlideProps) {
                             className="group flex h-full flex-1 flex-col justify-end gap-2"
                             aria-label={`${month.label}: ${month.total} contributions`}
                         >
-                            <span
-                                className="w-full rounded-t-[3px] transition-all duration-500"
+                            <motion.span
+                                initial={{ scaleY: 0 }}
+                                animate={{ scaleY: 1 }}
+                                transition={{ duration: 0.65, delay: 0.08 + index * 0.04, ease: [0.22, 1, 0.36, 1] }}
+                                className="w-full origin-bottom rounded-t-[3px] transition-colors duration-300"
                                 style={{
                                     height: `${height}%`,
                                     minHeight: 6,
@@ -549,14 +558,17 @@ function RhythmSlide({ data, palette }: SlideProps) {
                     </Muted>
                 </div>
                 <div className="space-y-2.5">
-                    {weekdays.map((day) => (
+                    {weekdays.map((day, index) => (
                         <div key={day.weekday} className="flex items-center gap-3">
                             <span className="w-9 font-mono text-[10px] uppercase tracking-wider" style={{ color: palette.muted }}>
                                 {weekdayAbbr(day.weekday)}
                             </span>
                             <div className="h-3.5 flex-1 overflow-hidden rounded-[2px]" style={{ backgroundColor: `${palette.accent}14` }}>
-                                <div
-                                    className="h-full rounded-[2px] transition-[width] duration-700"
+                                <motion.div
+                                    initial={{ scaleX: 0 }}
+                                    animate={{ scaleX: 1 }}
+                                    transition={{ duration: 0.65, delay: 0.1 + index * 0.055, ease: [0.22, 1, 0.36, 1] }}
+                                    className="h-full origin-left rounded-[2px]"
                                     style={{
                                         width: `${Math.max(3, (day.total / max) * 100)}%`,
                                         backgroundColor: day.weekday === favourite.weekday ? palette.accent : `${palette.accent}66`,
@@ -636,7 +648,12 @@ function LanguagesSlide({ data, palette }: SlideProps) {
                     <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.22em]" style={{ color: palette.accent }}>
                         carried {languages[0].percent}% of your year
                     </p>
-                    <div className="mt-5 flex h-3 overflow-hidden rounded-[2px]">
+                    <motion.div
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: 1 }}
+                        transition={{ duration: 0.75, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+                        className="mt-5 flex h-3 origin-left overflow-hidden rounded-[2px]"
+                    >
                         {languages.map((language) => (
                             <span
                                 key={language.name}
@@ -644,7 +661,7 @@ function LanguagesSlide({ data, palette }: SlideProps) {
                                 title={`${language.name} ${language.percent}%`}
                             />
                         ))}
-                    </div>
+                    </motion.div>
                 </div>
                 <div className="space-y-3">
                     {languages.map((language) => (
@@ -946,6 +963,17 @@ function MirrorSlide({ data, palette }: SlideProps) {
 
 // ─── 15 · People ──────────────────────────────────────────────────────────────
 
+const FLOAT_ANCHORS: { x: number; y: number; float: string; duration: string }[] = [
+    { x: 50, y: 46, float: 'wrap-float-c', duration: '7s' },
+    { x: 20, y: 24, float: 'wrap-float-a', duration: '8s' },
+    { x: 80, y: 22, float: 'wrap-float-b', duration: '9s' },
+    { x: 18, y: 70, float: 'wrap-float-b', duration: '7.8s' },
+    { x: 80, y: 72, float: 'wrap-float-a', duration: '8.6s' },
+    { x: 50, y: 14, float: 'wrap-float-c', duration: '6.8s' },
+    { x: 50, y: 84, float: 'wrap-float-a', duration: '9.2s' },
+    { x: 32, y: 48, float: 'wrap-float-b', duration: '7.4s' },
+];
+
 function PeopleSlide({ data, palette }: SlideProps) {
     const collaborators = (data.collaborators || []).slice(0, 8);
 
@@ -958,7 +986,7 @@ function PeopleSlide({ data, palette }: SlideProps) {
                     No review threads to trace this year.
                 </h2>
                 <Muted palette={palette} className="mt-4 max-w-lg">
-                    Collaborators appear when you review, reply, or get reviewed on GitHub. The Garden got quieter, not smaller.
+                    Collaborators appear when you share commits, reviews, or PR threads on GitHub.
                 </Muted>
             </Frame>
         );
@@ -968,31 +996,76 @@ function PeopleSlide({ data, palette }: SlideProps) {
         <Frame palette={palette} scene="chorus">
             <BrandBar palette={palette} year={data.year} />
             <Eyebrow palette={palette}>The people in your year</Eyebrow>
-            <h2 className="mb-5 text-[clamp(1.8rem,5.5vw,3rem)] font-black leading-[0.95] tracking-[-0.04em]">
-                {collaborators.length === 1 ? 'One name kept showing up.' : `${collaborators.length} names kept showing up.`}
+            <h2 className="mb-3 text-[clamp(1.7rem,5vw,2.7rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                {collaborators.length === 1 ? 'One name kept showing up.' : `${collaborators.length} names floated through your year.`}
             </h2>
-            <div className="grid gap-2 lg:grid-cols-2 lg:gap-2.5">
-                {collaborators.map((person, index) => (
-                    <a
-                        key={person.login}
-                        href={person.url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="flex items-center gap-3 rounded-xl border px-3 py-2.5"
-                        style={{ borderColor: `${palette.accent}1f`, backgroundColor: 'rgba(0,0,0,0.26)' }}
-                    >
-                        <Avatar src={person.avatarUrl} name={person.name || person.login} size={34} ring={palette.accent} />
-                        <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-bold">{person.name || person.login}</p>
-                            <p className="truncate font-mono text-[9px]" style={{ color: palette.muted }}>@{person.login}</p>
-                        </div>
-                        <div className="text-right font-mono text-[9px]" style={{ color: palette.muted }}>
-                            <p style={{ color: palette.accent }}>{person.interactions} signals</p>
-                            <p>{person.reviews}r · {person.comments}c</p>
-                        </div>
-                        <span className="font-mono text-[9px]" style={{ color: `${palette.muted}88` }}>{String(index + 1).padStart(2, '0')}</span>
-                    </a>
-                ))}
+            <div className="relative mt-2 flex-1 min-h-[340px] lg:min-h-[380px]">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+                    <circle cx="50" cy="48" r="24" fill="none" stroke={palette.accent} strokeOpacity="0.14" strokeWidth="0.3" strokeDasharray="1.5 1.5" />
+                    <circle cx="50" cy="48" r="40" fill="none" stroke={palette.accent} strokeOpacity="0.09" strokeWidth="0.3" />
+                    {collaborators.map((person, index) => {
+                        const pos = FLOAT_ANCHORS[index % FLOAT_ANCHORS.length];
+                        return (
+                            <line
+                                key={person.login}
+                                x1="50"
+                                y1="48"
+                                x2={pos.x}
+                                y2={pos.y}
+                                stroke={palette.accent}
+                                strokeOpacity="0.18"
+                                strokeWidth="0.3"
+                                strokeDasharray="1 1.2"
+                            />
+                        );
+                    })}
+                </svg>
+                {collaborators.map((person, index) => {
+                    const pos = FLOAT_ANCHORS[index % FLOAT_ANCHORS.length];
+                    const isLead = index === 0;
+                    return (
+                        <motion.a
+                            key={person.login}
+                            href={person.url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            initial={{ opacity: 0, scale: 0.45 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{ duration: 0.55, delay: 0.1 + index * 0.07, ease: [0.22, 1, 0.36, 1] }}
+                            className="absolute -translate-x-1/2 -translate-y-1/2"
+                            style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
+                        >
+                            <div
+                                className={cn(
+                                    pos.float,
+                                    'flex items-center gap-2.5 rounded-full border px-3 py-1.5 backdrop-blur-md transition hover:scale-105',
+                                    isLead ? 'px-4 py-2 shadow-[0_0_28px_rgba(0,0,0,0.45)]' : '',
+                                )}
+                                style={{
+                                    animationDuration: pos.duration,
+                                    animationDelay: `${index * 0.4}s`,
+                                    borderColor: isLead ? `${palette.accent}66` : `${palette.accent}2e`,
+                                    backgroundColor: isLead ? 'rgba(0,0,0,0.58)' : 'rgba(0,0,0,0.42)',
+                                }}
+                            >
+                                <Avatar
+                                    src={person.avatarUrl}
+                                    name={person.name || person.login}
+                                    size={isLead ? 42 : 30}
+                                    ring={palette.accent}
+                                />
+                                <div className="min-w-0">
+                                    <p className="max-w-[110px] truncate text-xs font-bold leading-tight lg:max-w-[140px]">
+                                        {person.name || person.login}
+                                    </p>
+                                    <p className="font-mono text-[9px]" style={{ color: palette.accent }}>
+                                        @{person.login} · {person.interactions}
+                                    </p>
+                                </div>
+                            </div>
+                        </motion.a>
+                    );
+                })}
             </div>
         </Frame>
     );
@@ -1032,75 +1105,90 @@ function FriendsSlide({ data, palette }: SlideProps) {
                     Your inner circle is waiting to be grown.
                 </h2>
                 <Muted palette={palette} className="mt-4 max-w-lg">
-                    Follow Evergreeners on The Eye or trade PR reviews on GitHub to surface your close friends here next year.
+                    Follow Evergreeners on The Eye or build together on GitHub to surface your close friends here next year.
                 </Muted>
             </Frame>
         );
     }
 
-    const [closest, ...circle] = friends;
-    const mutualCount = friends.filter((f) => f.kind === 'close-friend' || f.kind === 'mutual').length;
+    const strongSignalCount = friends.filter((f) => f.kind === 'close-friend' || f.kind === 'mutual' || f.interactions >= 2).length;
+    const hasHeroCenter = strongSignalCount > 0;
+    const heading = hasHeroCenter ? 'The ones who built beside you.' : 'The circle you kept close.';
 
     return (
         <Frame palette={palette} scene="friends">
             <BrandBar palette={palette} year={data.year} />
-            <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
-                <div className="lg:col-span-5">
-                    <Eyebrow palette={palette}>Close friends</Eyebrow>
-                    <h2 className="mb-3 text-[clamp(1.8rem,5.5vw,2.9rem)] font-black leading-[0.95] tracking-[-0.04em]">
-                        {mutualCount > 0 ? 'The ones who built beside you.' : 'The circle you kept close.'}
-                    </h2>
-                    <a
-                        href={closest.url}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        className="mt-4 flex items-center gap-4 rounded-2xl border p-4 transition hover:brightness-110"
-                        style={{ borderColor: `${palette.accent}44`, backgroundColor: 'rgba(0,0,0,0.38)' }}
-                    >
-                        <Avatar src={closest.avatarUrl} name={closest.name || closest.login} size={56} ring={palette.accent} />
-                        <div className="min-w-0 flex-1">
-                            <p className="font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: palette.accent }}>
-                                {friendLabel(closest.kind)}{closest.onEvergreeners ? ' · Evergreener' : ''}
-                            </p>
-                            <p className="mt-0.5 truncate text-lg font-black">{closest.name || closest.login}</p>
-                            <p className="truncate font-mono text-[10px]" style={{ color: palette.muted }}>
-                                @{closest.login}{closest.interactions > 0 ? ` · ${closest.interactions} signals` : ''}
-                            </p>
-                        </div>
-                    </a>
-                </div>
-                <div className="space-y-2 lg:col-span-7">
-                    <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.24em]" style={{ color: palette.accent }}>
-                        {circle.length > 0 ? 'Inner circle' : 'Just the two of you'}
-                    </p>
-                    {circle.map((friend) => (
-                        <a
+            <Eyebrow palette={palette}>Close friends</Eyebrow>
+            <h2 className="mb-3 text-[clamp(1.7rem,5vw,2.7rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                {heading}
+            </h2>
+            <div className="relative mt-2 flex-1 min-h-[340px] lg:min-h-[380px]">
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
+                    <circle cx="50" cy="48" r="22" fill="none" stroke={palette.accent} strokeOpacity="0.16" strokeWidth="0.3" />
+                    <circle cx="50" cy="48" r="38" fill="none" stroke={palette.accent} strokeOpacity="0.1" strokeWidth="0.3" strokeDasharray="1.4 1.4" />
+                    {friends.map((friend, index) => {
+                        const pos = FLOAT_ANCHORS[(hasHeroCenter ? index : index + 1) % FLOAT_ANCHORS.length];
+                        return (
+                            <line
+                                key={friend.login}
+                                x1="50"
+                                y1="48"
+                                x2={pos.x}
+                                y2={pos.y}
+                                stroke={palette.accent}
+                                strokeOpacity="0.2"
+                                strokeWidth="0.3"
+                            />
+                        );
+                    })}
+                </svg>
+                {friends.map((friend, index) => {
+                    const pos = FLOAT_ANCHORS[(hasHeroCenter ? index : index + 1) % FLOAT_ANCHORS.length];
+                    const isHero = hasHeroCenter && index === 0;
+                    return (
+                        <motion.a
                             key={friend.login}
                             href={friend.url}
                             target="_blank"
                             rel="noreferrer noopener"
-                            className="flex items-center gap-3 rounded-xl border px-3 py-2.5 transition hover:brightness-110"
-                            style={{ borderColor: `${palette.accent}24`, backgroundColor: 'rgba(0,0,0,0.28)' }}
+                            initial={{ opacity: 0, scale: 0.4 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            transition={{ duration: 0.55, delay: 0.1 + index * 0.08, ease: [0.22, 1, 0.36, 1] }}
+                            className="absolute -translate-x-1/2 -translate-y-1/2"
+                            style={{ left: `${pos.x}%`, top: `${pos.y}%` }}
                         >
-                            <Avatar src={friend.avatarUrl} name={friend.name || friend.login} size={32} ring={palette.accent} />
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-bold">{friend.name || friend.login}</p>
-                                <p className="truncate font-mono text-[9px]" style={{ color: palette.muted }}>@{friend.login}</p>
-                            </div>
-                            <span
-                                className="rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em]"
-                                style={{ borderColor: `${palette.accent}33`, color: palette.accent }}
+                            <div
+                                className={cn(
+                                    pos.float,
+                                    'flex items-center gap-2.5 rounded-full border backdrop-blur-md transition hover:scale-105',
+                                    isHero ? 'px-4 py-2.5 shadow-[0_0_36px_rgba(0,0,0,0.55)]' : 'px-3 py-1.5',
+                                )}
+                                style={{
+                                    animationDuration: pos.duration,
+                                    animationDelay: `${index * 0.35}s`,
+                                    borderColor: isHero ? `${palette.accent}77` : `${palette.accent}33`,
+                                    backgroundColor: isHero ? 'rgba(0,0,0,0.62)' : 'rgba(0,0,0,0.44)',
+                                }}
                             >
-                                {friendLabel(friend.kind)}
-                            </span>
-                        </a>
-                    ))}
-                    {circle.length === 0 && (
-                        <Muted palette={palette}>
-                            One close connection anchored your year. Follow more Evergreeners on The Eye to widen the circle.
-                        </Muted>
-                    )}
-                </div>
+                                <Avatar
+                                    src={friend.avatarUrl}
+                                    name={friend.name || friend.login}
+                                    size={isHero ? 48 : 32}
+                                    ring={palette.accent}
+                                />
+                                <div className="min-w-0">
+                                    <p className="max-w-[120px] truncate text-xs font-bold leading-tight lg:max-w-[155px]">
+                                        {friend.name || friend.login}
+                                    </p>
+                                    <p className="font-mono text-[9px]" style={{ color: palette.accent }}>
+                                        @{friend.login} · {friendLabel(friend.kind)}
+                                        {friend.onEvergreeners ? ' · EG' : ''}
+                                    </p>
+                                </div>
+                            </div>
+                        </motion.a>
+                    );
+                })}
             </div>
         </Frame>
     );

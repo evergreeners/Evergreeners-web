@@ -652,6 +652,20 @@ html::-webkit-scrollbar-thumb {
   0%, 100% { opacity: 0.35; }
   50% { opacity: 0.8; }
 }
+@keyframes wrap-float-a-kf {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  33% { transform: translate3d(8px, -12px, 0); }
+  66% { transform: translate3d(-6px, 7px, 0); }
+}
+@keyframes wrap-float-b-kf {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  33% { transform: translate3d(-10px, -8px, 0); }
+  66% { transform: translate3d(7px, 10px, 0); }
+}
+@keyframes wrap-float-c-kf {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(5px, -14px, 0); }
+}
 @keyframes wrap-breathe-kf {
   0%, 100% { transform: scale(0.96); opacity: 0.12; }
   50% { transform: scale(1.04); opacity: 0.3; }
@@ -672,6 +686,9 @@ html::-webkit-scrollbar-thumb {
 .wrap-sway { animation: wrap-sway-kf 9s ease-in-out infinite; transform-origin: top center; }
 .wrap-shimmer { animation: wrap-shimmer-kf 5s ease-in-out infinite; }
 .wrap-breathe { animation: wrap-breathe-kf 7s ease-in-out infinite; }
+.wrap-float-a { animation: wrap-float-a-kf 7.5s ease-in-out infinite; }
+.wrap-float-b { animation: wrap-float-b-kf 8.5s ease-in-out infinite; }
+.wrap-float-c { animation: wrap-float-c-kf 6.5s ease-in-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   .wrap-drift,
@@ -688,7 +705,10 @@ html::-webkit-scrollbar-thumb {
   .wrap-draw,
   .wrap-sway,
   .wrap-shimmer,
-  .wrap-breathe {
+  .wrap-breathe,
+  .wrap-float-a,
+  .wrap-float-b,
+  .wrap-float-c {
     animation: none !important;
   }
 }

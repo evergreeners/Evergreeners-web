@@ -23,7 +23,7 @@ import {
 const GITHUB_GRAPHQL = 'https://api.github.com/graphql';
 const MIN_YEAR = 2008;
 const CURRENT_YEAR_REFRESH_MS = 6 * 60 * 60 * 1000;
-const SNAPSHOT_VERSION = 3;
+const SNAPSHOT_VERSION = 4;
 const COMMUNITY_CACHE_MS = 5 * 60 * 1000;
 
 export interface WrappedSnapshotRow {
@@ -142,6 +142,7 @@ export async function fetchGithubWrappedYear(
             $prevTo: DateTime!
             $collabQuery: String!
             $reviewedQuery: String!
+            $involvedQuery: String!
             $mergedQuery: String!
             $issuesQuery: String!
             $reviewsQuery: String!
@@ -187,6 +188,24 @@ export async function fetchGithubWrappedYear(
                             }
                         }
                     }
+                    sharedRepos: commitContributionsByRepository(maxRepositories: 12) {
+                        repository {
+                            isFork
+                            defaultBranchRef {
+                                target {
+                                    ... on Commit {
+                                        history(first: 30, since: $from, until: $to) {
+                                            nodes {
+                                                author {
+                                                    user { login name avatarUrl url }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     popularIssueContribution {
                         issue { title url number repository { nameWithOwner } }
                     }
@@ -219,6 +238,18 @@ export async function fetchGithubWrappedYear(
                     }
                 }
             }
+            involved: search(query: $involvedQuery, type: ISSUE, first: 30) {
+                nodes {
+                    ... on PullRequest {
+                        author { login avatarUrl url }
+                        comments(first: 15) { nodes { author { login avatarUrl url } } }
+                    }
+                    ... on Issue {
+                        author { login avatarUrl url }
+                        comments(first: 15) { nodes { author { login avatarUrl url } } }
+                    }
+                }
+            }
         }
     `;
 
@@ -230,6 +261,7 @@ export async function fetchGithubWrappedYear(
         prevTo,
         collabQuery: `author:${username} created:${fromDay}..${toDay}`,
         reviewedQuery: `reviewed-by:${username} type:pr created:${fromDay}..${toDay}`,
+        involvedQuery: `involves:${username} created:${fromDay}..${toDay}`,
         mergedQuery: `author:${username} is:pr is:merged`,
         issuesQuery: `author:${username} is:issue`,
         reviewsQuery: `reviewed-by:${username} type:pr`,
@@ -382,6 +414,24 @@ export async function fetchGithubWrappedYear(
     // The other direction: people whose work you reviewed this year.
     for (const node of payload.data?.reviewed?.nodes || []) {
         addInteraction(node?.author, 'review', 'to');
+    }
+    // Issues & PRs you were both involved in.
+    for (const node of payload.data?.involved?.nodes || []) {
+        addInteraction(node?.author, 'comment', 'to');
+        for (const comment of node?.comments?.nodes || []) addInteraction(comment?.author, 'comment', 'from');
+    }
+    // People who committed to the same non-fork repositories this year.
+    for (const entry of collection.sharedRepos || []) {
+        if (entry?.repository?.isFork) continue;
+        const commits = entry?.repository?.defaultBranchRef?.target?.history?.nodes || [];
+        const seenInRepo = new Set<string>();
+        for (const commit of commits) {
+            const authorUser = commit?.author?.user;
+            const login = typeof authorUser?.login === 'string' ? authorUser.login : '';
+            if (!login || seenInRepo.has(personKey(login))) continue;
+            seenInRepo.add(personKey(login));
+            addInteraction(authorUser, 'comment', 'to');
+        }
     }
 
     const collaborators = [...collaboration.values()]
@@ -651,11 +701,13 @@ async function enrichFriends(
     for (const c of enrichedCollaborators) {
         const key = personKey(c.login);
         const kind: WrappedFriend['kind'] =
-            (c.mutual && c.interactions >= 2) || (c.inWatchlist && c.interactions >= 1)
+            (c.mutual && c.interactions >= 2) || c.interactions >= 5 || (c.inWatchlist && c.interactions >= 3)
                 ? 'close-friend'
                 : c.mutual
                     ? 'mutual'
-                    : 'collaborator';
+                    : c.inWatchlist
+                        ? 'watchlist'
+                        : 'collaborator';
         const score =
             (c.mutual ? 100 : 0)
             + (c.inWatchlist ? 60 : 0)
