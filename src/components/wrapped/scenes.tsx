@@ -515,7 +515,18 @@ function Confetti({ accent, seed }: { accent: string; seed: number }) {
     );
 }
 
+const SCENE_IMAGES: Partial<Record<SceneId, string>> = {
+    dawn: '/images/wrapped/dawn.jpg',
+    finale: '/images/wrapped/dawn.jpg',
+    ember: '/images/wrapped/ember.jpg',
+    constellation: '/images/wrapped/constellation.jpg',
+    twin: '/images/wrapped/twin.jpg',
+    friends: '/images/wrapped/friends.jpg',
+    chorus: '/images/wrapped/friends.jpg',
+};
+
 export function SceneBackdrop({ scene, palette, seed = 7 }: SceneProps) {
+    const bgImage = SCENE_IMAGES[scene];
     const common = (
         <>
             <Layer
@@ -545,6 +556,20 @@ export function SceneBackdrop({ scene, palette, seed = 7 }: SceneProps) {
             style={{ background: `linear-gradient(155deg, ${palette.from}, ${palette.to})` }}
             aria-hidden
         >
+            {bgImage && (
+                <>
+                    <Layer
+                        className="bg-cover bg-center opacity-55 transition-opacity duration-700"
+                        style={{ backgroundImage: `url(${bgImage})` }}
+                    />
+                    <Layer
+                        style={{
+                            background:
+                                'linear-gradient(180deg, rgba(0,0,0,0.48) 0%, rgba(0,0,0,0.28) 45%, rgba(0,0,0,0.68) 100%)',
+                        }}
+                    />
+                </>
+            )}
             {common}
             {scene === 'dawn' && (
                 <Layer className="flex items-end justify-center overflow-hidden">
