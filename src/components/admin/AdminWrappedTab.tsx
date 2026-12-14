@@ -383,7 +383,7 @@ export function AdminWrappedTab({ token, adminEmail }: AdminWrappedTabProps) {
                                         <label className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">Grid Text</label>
                                         <input
                                             type="text"
-                                            maxLength={5}
+                                            maxLength={40}
                                             value={gridText}
                                             onChange={(e) => setGridText(e.target.value.toUpperCase())}
                                             className="admin-input w-full font-mono text-xs"

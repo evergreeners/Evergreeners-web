@@ -338,20 +338,21 @@ export function buildCommitGridMatrix(text: string, totalCols: number = 24): num
         return grid;
     }
 
-    const grid: number[][] = Array.from({ length: 7 }, () => Array(totalCols).fill(0));
-
     // Measure total glyph width with 1-col gap between glyphs
     const glyphs = cleanText.split('').map(char => BITMAP_FONT_7X4[char] || BITMAP_FONT_7X4[' ']);
     const totalGlyphWidth = glyphs.reduce((sum, g) => sum + g[0].length, 0) + Math.max(0, glyphs.length - 1);
+    const dynamicCols = Math.max(totalCols, totalGlyphWidth + 2);
 
-    // Center glyphs inside totalCols
-    let startCol = Math.max(1, Math.floor((totalCols - totalGlyphWidth) / 2));
+    const grid: number[][] = Array.from({ length: 7 }, () => Array(dynamicCols).fill(0));
+
+    // Center glyphs inside dynamicCols
+    let startCol = Math.max(1, Math.floor((dynamicCols - totalGlyphWidth) / 2));
 
     for (const glyph of glyphs) {
         const charWidth = glyph[0].length;
         for (let r = 0; r < 7; r++) {
             for (let c = 0; c < charWidth; c++) {
-                if (startCol + c < totalCols && glyph[r][c]) {
+                if (startCol + c < dynamicCols && glyph[r][c]) {
                     grid[r][startCol + c] = 4;
                 }
             }
@@ -360,9 +361,9 @@ export function buildCommitGridMatrix(text: string, totalCols: number = 24): num
     }
 
     // Add subtle background commit scatter in outer unused columns
-    for (let c = 0; c < totalCols; c++) {
+    for (let c = 0; c < dynamicCols; c++) {
         const hasGlyph = grid.some(row => row[c] === 4);
-        if (!hasGlyph && (c < 3 || c >= totalCols - 3 || c % 5 === 0)) {
+        if (!hasGlyph && (c < 3 || c >= dynamicCols - 3 || c % 5 === 0)) {
             const r = (c * 3 + 2) % 7;
             if (grid[r][c] === 0) {
                 grid[r][c] = c % 2 === 0 ? 2 : 1;

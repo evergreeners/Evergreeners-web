@@ -902,6 +902,7 @@ export function generateGithub256GridHtml(): string {
         return '1px solid #21262d';
     };
 
+    const cellPx = totalCols > 36 ? 7 : 10;
     let rowsHtml = '';
     for (let r = 0; r < 7; r++) {
         const showLabel = r === 1 ? 'Mon' : r === 3 ? 'Wed' : r === 5 ? 'Fri' : '';
@@ -913,7 +914,7 @@ export function generateGithub256GridHtml(): string {
             const glow = val === 4 ? 'box-shadow:0 0 3px rgba(57,211,83,0.6);' : '';
             cellsHtml += `
               <td style="padding:1.5px 1.5px;">
-                <div style="width:10px;height:10px;min-width:10px;min-height:10px;background-color:${color};border:${border};border-radius:2px;${glow}font-size:0;line-height:0;">&nbsp;</div>
+                <div style="width:${cellPx}px;height:${cellPx}px;min-width:${cellPx}px;min-height:${cellPx}px;background-color:${color};border:${border};border-radius:2px;${glow}font-size:0;line-height:0;">&nbsp;</div>
               </td>`;
         }
 
@@ -1092,7 +1093,11 @@ export function generatePixelCommitGridHtml(options: CommitGridRenderOptions = {
     const subBadge = options.subBadge || (rawText === '256' ? '2⁸ = 256 bytes · 0x100' : 'consistency matrix');
     const footerNote = options.footerNote || (rawText === '256' ? '256 commits to the craft' : `${rawText} · compounding momentum`);
 
-    const totalCols = 24;
+    const glyphs = rawText === '256'
+        ? []
+        : rawText.split('').map(char => BITMAP_FONT_7X4_SERVER[char] || BITMAP_FONT_7X4_SERVER[' ']);
+    const totalGlyphWidth = glyphs.reduce((sum, g) => sum + g[0].length, 0) + Math.max(0, glyphs.length - 1);
+    const totalCols = rawText === '256' ? 24 : Math.max(24, totalGlyphWidth + 2);
     const grid: number[][] = Array.from({ length: 7 }, () => Array(totalCols).fill(0));
 
     if (rawText === '256') {
@@ -1118,8 +1123,6 @@ export function generatePixelCommitGridHtml(options: CommitGridRenderOptions = {
             if (grid[r][c] === 0) grid[r][c] = (r + c) % 2 === 0 ? 2 : 1;
         }
     } else {
-        const glyphs = rawText.split('').map(char => BITMAP_FONT_7X4_SERVER[char] || BITMAP_FONT_7X4_SERVER[' ']);
-        const totalGlyphWidth = glyphs.reduce((sum, g) => sum + g[0].length, 0) + Math.max(0, glyphs.length - 1);
         let startCol = Math.max(1, Math.floor((totalCols - totalGlyphWidth) / 2));
 
         for (const glyph of glyphs) {
@@ -1161,6 +1164,7 @@ export function generatePixelCommitGridHtml(options: CommitGridRenderOptions = {
         return '1px solid #21262d';
     };
 
+    const cellPx = totalCols > 36 ? 7 : 10;
     let rowsHtml = '';
     for (let r = 0; r < 7; r++) {
         const showLabel = r === 1 ? 'Mon' : r === 3 ? 'Wed' : r === 5 ? 'Fri' : '';
@@ -1172,7 +1176,7 @@ export function generatePixelCommitGridHtml(options: CommitGridRenderOptions = {
             const glow = val === 4 ? 'box-shadow:0 0 3px rgba(57,211,83,0.6);' : '';
             cellsHtml += `
               <td style="padding:1.5px 1.5px;">
-                <div style="width:10px;height:10px;min-width:10px;min-height:10px;background-color:${color};border:${border};border-radius:2px;${glow}font-size:0;line-height:0;">&nbsp;</div>
+                <div style="width:${cellPx}px;height:${cellPx}px;min-width:${cellPx}px;min-height:${cellPx}px;background-color:${color};border:${border};border-radius:2px;${glow}font-size:0;line-height:0;">&nbsp;</div>
               </td>`;
         }
 
