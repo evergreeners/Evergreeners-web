@@ -517,12 +517,21 @@ function Confetti({ accent, seed }: { accent: string; seed: number }) {
 
 const SCENE_IMAGES: Partial<Record<SceneId, string>> = {
     dawn: '/images/wrapped/dawn.jpg',
+    rise: '/images/wrapped/dawn.jpg',
     finale: '/images/wrapped/dawn.jpg',
     ember: '/images/wrapped/ember.jpg',
     constellation: '/images/wrapped/constellation.jpg',
+    peak: '/images/wrapped/peak.jpg',
+    prism: '/images/wrapped/prism.jpg',
     twin: '/images/wrapped/twin.jpg',
+    mirror: '/images/wrapped/twin.jpg',
     friends: '/images/wrapped/friends.jpg',
     chorus: '/images/wrapped/friends.jpg',
+    arena: '/images/wrapped/arena.jpg',
+    garden: '/images/wrapped/garden.jpg',
+    terrace: '/images/wrapped/garden.jpg',
+    crest: '/images/wrapped/crest.jpg',
+    vault: '/images/wrapped/vault.jpg',
 };
 
 export function SceneBackdrop({ scene, palette, seed = 7 }: SceneProps) {
@@ -559,13 +568,13 @@ export function SceneBackdrop({ scene, palette, seed = 7 }: SceneProps) {
             {bgImage && (
                 <>
                     <Layer
-                        className="bg-cover bg-center opacity-55 transition-opacity duration-700"
+                        className="bg-cover bg-center opacity-75 transition-opacity duration-700"
                         style={{ backgroundImage: `url(${bgImage})` }}
                     />
                     <Layer
                         style={{
                             background:
-                                'linear-gradient(180deg, rgba(0,0,0,0.48) 0%, rgba(0,0,0,0.28) 45%, rgba(0,0,0,0.68) 100%)',
+                                'radial-gradient(circle at 50% 45%, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.62) 100%)',
                         }}
                     />
                 </>
