@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { toPng } from 'html-to-image';
 import {
     ChevronLeft,
     ChevronRight,
+    Download,
+    Loader2,
     Pause,
     Play,
     Share2,
@@ -11,6 +14,7 @@ import {
     X,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import type { WrapSnapshotData } from '@/lib/wrapped/types';
 import { useWrappedMusic } from '@/lib/wrapped/use-wrapped-music';
@@ -52,6 +56,8 @@ export function WrappedStoryPlayer({
     const [shareOpen, setShareOpen] = useState(false);
     const [slug, setSlug] = useState<string | null>(initialSlug);
     const containerRef = useRef<HTMLDivElement>(null);
+    const slideStageRef = useRef<HTMLDivElement>(null);
+    const [savingSlide, setSavingSlide] = useState(false);
     const pausedRef = useRef(paused);
     const progressRef = useRef(0);
     const dragStart = useRef<{ x: number; y: number } | null>(null);
@@ -147,6 +153,28 @@ export function WrappedStoryPlayer({
     const close = onClose || (() => navigate(mode === 'owner' ? archiveHref : '/'));
     const CurrentSlide = slide.Component;
 
+    const saveCurrentSlide = useCallback(async () => {
+        const node = slideStageRef.current;
+        if (!node || savingSlide) return;
+        setSavingSlide(true);
+        try {
+            const dataUrl = await toPng(node, {
+                cacheBust: true,
+                pixelRatio: 2,
+                backgroundColor: '#000000',
+            });
+            const anchor = document.createElement('a');
+            anchor.download = `evergreeners-wrapped-${data.year}-${slide.id}.png`;
+            anchor.href = dataUrl;
+            anchor.click();
+            toast.success('Slide saved as PNG');
+        } catch {
+            toast.error('Could not export this slide as an image.');
+        } finally {
+            setSavingSlide(false);
+        }
+    }, [data.year, savingSlide, slide.id]);
+
     return (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black lg:bg-[#020403]">
             <div
@@ -224,6 +252,19 @@ export function WrappedStoryPlayer({
                                 {paused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
                             </button>
                         ) : null}
+                        <button
+                            type="button"
+                            onClick={saveCurrentSlide}
+                            disabled={savingSlide}
+                            className="flex h-9 items-center gap-1.5 rounded-full bg-black/40 px-3 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white disabled:opacity-50"
+                            aria-label="Save slide as image"
+                            title="Save slide as PNG"
+                        >
+                            {savingSlide ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
+                            <span className="hidden font-mono text-[9px] uppercase tracking-widest lg:inline">
+                                save
+                            </span>
+                        </button>
                         {mode === 'owner' ? (
                             <button
                                 type="button"
@@ -247,6 +288,7 @@ export function WrappedStoryPlayer({
                 {/* Slide */}
                 <AnimatePresence mode="wait" initial={false}>
                     <motion.div
+                        ref={slideStageRef}
                         key={slide.id}
                         initial={reducedMotion ? false : { opacity: 0, y: 22 }}
                         animate={{ opacity: 1, y: 0 }}
