@@ -193,3 +193,31 @@ test('summarizeWrapped returns the archive fields', () => {
     assert.equal(summary.totalContributions, 4);
     assert.equal(summary.archetype.title, result.identity.archetype.title);
 });
+
+test('keeps repositories from offline snapshots that carry no counts', () => {
+    const result = computeWrappedStats(
+        buildRaw({
+            source: 'fallback',
+            days: [{ date: '2025-01-01', count: 4, weekday: 3 }],
+            fallbackLanguages: [{ name: 'Go', color: '#00ADD8', size: 800 }],
+            repositories: [
+                {
+                    nameWithOwner: 'ada/atlas',
+                    url: 'https://github.com/ada/atlas',
+                    contributions: 0,
+                    stars: 0,
+                    language: 'Go',
+                    color: '#00ADD8',
+                    languageSizes: [{ name: 'Go', color: '#00ADD8', size: 800 }],
+                },
+            ],
+        }),
+        new Date('2026-01-02T00:00:00Z'),
+    );
+
+    assert.equal(result.repositories.length, 1);
+    assert.equal(result.repositories[0].nameWithOwner, 'ada/atlas');
+    assert.equal(result.repositories[0].contributions, 0);
+    assert.equal(result.languages[0].name, 'Go');
+    assert.equal(result.languages[0].percent, 100);
+});

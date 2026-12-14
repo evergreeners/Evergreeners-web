@@ -581,8 +581,10 @@ export function computeWrappedStats(raw: WrappedRawYear, now: Date = new Date())
     });
 
     const languages = aggregateLanguages(raw.repositories, raw.fallbackLanguages);
-    const repositories = raw.repositories
-        .filter((repo) => repo.contributions > 0)
+    // Offline fallback snapshots have no per-repository counts. Keep the rooms
+    // Gardener worked in (in sync order) rather than dropping the whole slide.
+    const scoredRepositories = raw.repositories.filter((repo) => repo.contributions > 0);
+    const repositories = (scoredRepositories.length > 0 ? scoredRepositories : raw.repositories)
         .sort((a, b) => b.contributions - a.contributions)
         .slice(0, 5)
         .map((repo) => ({

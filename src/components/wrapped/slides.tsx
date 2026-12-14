@@ -446,9 +446,11 @@ function WorkSlide({ data, accent }: SlideProps) {
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-semibold text-white">{repo.nameWithOwner}</p>
                                 <div className="mt-0.5 flex items-center gap-3 text-[11px] text-white/40">
-                                    <span className="flex items-center gap-1">
-                                        <GitCommit className="h-3 w-3" /> {formatNumber(repo.contributions)}
-                                    </span>
+                                    {repo.contributions > 0 ? (
+                                        <span className="flex items-center gap-1">
+                                            <GitCommit className="h-3 w-3" /> {formatNumber(repo.contributions)}
+                                        </span>
+                                    ) : null}
                                     {repo.stars > 0 ? (
                                         <span className="flex items-center gap-1">
                                             <Star className="h-3 w-3" /> {formatNumber(repo.stars)}
