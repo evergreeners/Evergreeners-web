@@ -1,4 +1,4 @@
-import { pgSchema, serial, text, timestamp, boolean, jsonb, integer, uuid, unique } from 'drizzle-orm/pg-core';
+import { pgSchema, serial, text, timestamp, boolean, jsonb, integer, uuid, unique, index } from 'drizzle-orm/pg-core';
 
 export const mySchema = pgSchema('evergreeners');
 
@@ -255,6 +255,28 @@ export const academyLessons = mySchema.table('academy_lessons', {
     lab: text('lab').notNull(),        // LearnGitBranching level slug
     sortOrder: integer('sort_order').notNull().default(0),
 });
+
+// ─── Year Wrap ────────────────────────────────────────────────────────────────
+// One durable snapshot per Gardener per calendar year. Past years are written once
+// and never auto-regenerated; the current year is refreshed on demand.
+// See docs/features/year-wrap/DATA-MODEL.md.
+
+export const wrappedSnapshots = mySchema.table('wrapped_snapshots', {
+    id: uuid('id').defaultRandom().primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    year: integer('year').notNull(),
+    data: jsonb('data').notNull(),
+    version: integer('version').default(1).notNull(),
+    generatedAt: timestamp('generated_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+    source: text('source').default('manual').notNull(), // 'manual' | 'cron' | 'fallback'
+    shareSlug: text('share_slug').unique(),             // null = not shared
+    sharedAt: timestamp('shared_at'),
+    views: integer('views').default(0).notNull(),
+}, (table) => ({
+    uniqueUserYear: unique('wrapped_snapshots_user_year_unique').on(table.userId, table.year),
+    yearIdx: index('wrapped_snapshots_year_idx').on(table.year),
+}));
 
 // ─── The Eye: Watchlist ────────────────────────────────────────────────────────
 

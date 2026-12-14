@@ -62,6 +62,28 @@ _Avoid_: Final exam, capstone project, graduation test
 A cryptographically verifiable credential identifier (`certId`) awarded upon graduating the Academy.
 _Avoid_: Diploma, badge cert, completion token
 
+### Year Wrap
+
+**Year Wrap**:
+An annual, story-form retrospective of a Gardener's Garden, contributions, and milestones.
+_Avoid_: Recap, rewind, Spotify clone, year-in-review report
+
+**Wrap Snapshot**:
+The stored, year-scoped dataset from which a Year Wrap is rendered. Written once for past years.
+_Avoid_: Wrap cache, yearly export, report dump
+
+**Wrap Card**:
+A downloadable, share-ready image summarizing a Year Wrap moment.
+_Avoid_: Share graphic, social image, poster
+
+**Evergreen Score**:
+A 0–100 composite of consistency, streaks, volume, collaboration, and breadth within a Year Wrap.
+_Avoid_: GPA, developer rating, performance score
+
+**Community Garden**:
+The aggregate of public Wrap Snapshots for a given year, shown on the Year Wrap archive.
+_Avoid_: Global stats, platform recap, leaderboard
+
 ### Challenges & Community
 
 **Quest**:
