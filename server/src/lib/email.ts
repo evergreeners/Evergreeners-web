@@ -2541,3 +2541,140 @@ export async function sendCustomBroadcastEmail(options: CustomBroadcastEmailOpti
     }
 }
 
+export interface YearWrapEmailOptions {
+    to: string;
+    year: number;
+    subject: string;
+    message: string;
+    wrapUrl: string;
+    commitGrid?: CommitGridRenderOptions & { enabled?: boolean };
+}
+
+export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
+    const { to, year, subject, message, wrapUrl, commitGrid } = options;
+
+    const gridEnabled = commitGrid?.enabled !== false;
+    const gridHtml = gridEnabled
+        ? generatePixelCommitGridHtml({
+            text: commitGrid?.text || String(year),
+            repoTag: commitGrid?.repoTag || `● git://evergreeners/wrap-${year}`,
+            subBadge: commitGrid?.subBadge || '23 moments',
+            footerNote: commitGrid?.footerNote || 'your Garden and your GitHub',
+        })
+        : '';
+
+    const rawParagraphs = message
+        .split(/\n\s*\n/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+
+    const renderParagraph = (p: string) =>
+        `<p style="margin:0 0 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;color:#cbd5e1;line-height:1.75;">${p.replace(/\n/g, '<br/>')}</p>`;
+
+    let messageHtml = '';
+    let injectedGrid = false;
+    if (message.includes('{{grid}}')) {
+        injectedGrid = true;
+        messageHtml = rawParagraphs
+            .map((p) => {
+                if (p === '{{grid}}') return gridHtml;
+                const rendered = renderParagraph(p);
+                return rendered.includes('{{grid}}')
+                    ? rendered.replace(/\{\{grid\}\}/g, gridHtml)
+                    : rendered;
+            })
+            .join('');
+    } else {
+        messageHtml = rawParagraphs.map(renderParagraph).join('');
+    }
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<meta name="color-scheme" content="dark" />
+<title>${subject}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#030704;color:#f8fafc;">
+  <div style="display:none;font-size:1px;color:#030704;line-height:1px;max-height:0;max-width:0;opacity:0;overflow:hidden;">
+    23 moments from your ${year} in code — your Garden and your GitHub.
+  </div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#030704;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+          <!-- Brand header -->
+          <tr>
+            <td style="padding:0 4px 20px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:11px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:#4ade80;">
+                    ● EVERGREENERS
+                  </td>
+                  <td align="right" style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#86efac;">
+                    WRAPPED ${year}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main dark card -->
+          <tr>
+            <td style="background-color:#08120c;border:1px solid #166534;border-radius:18px;padding:32px 28px;">
+              <p style="margin:0 0 8px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:10px;letter-spacing:2.2px;text-transform:uppercase;color:#4ade80;">
+                YOUR YEAR IN CODE
+              </p>
+              <h1 style="margin:0 0 20px;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:28px;font-weight:800;letter-spacing:-0.6px;line-height:1.15;color:#ffffff;">
+                ${year} Year Wrap is ready.
+              </h1>
+
+              ${!injectedGrid && gridHtml ? `<div style="margin:0 0 24px;">${gridHtml}</div>` : ''}
+
+              ${messageHtml}
+
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">
+                <tr>
+                  <td style="background-color:#4ade80;border-radius:999px;">
+                    <a href="${wrapUrl}" style="display:inline-block;padding:13px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:800;color:#030704;text-decoration:none;letter-spacing:-0.1px;">
+                      Open ${year} Year Wrap &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:20px 8px 0;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;color:#64748b;line-height:1.6;">
+              You're receiving this because you have an account on
+              <a href="${APP_URL}" style="color:#86efac;text-decoration:none;">evergreeners.dev</a>
+              &middot;
+              <a href="${APP_URL}/settings" style="color:#86efac;text-decoration:none;">Notification settings</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    try {
+        const result = await getResend().emails.send({
+            from: FROM_EMAIL,
+            to,
+            subject,
+            html,
+        });
+        console.log(`Year Wrap email sent to ${to} [${subject}]:`, result.data?.id);
+        return result;
+    } catch (err) {
+        console.error(`Failed to send Year Wrap email to ${to}:`, err);
+        throw err;
+    }
+}
+
+

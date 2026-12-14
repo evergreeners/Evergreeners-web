@@ -3746,10 +3746,17 @@ Return valid JSON matching this exact schema:
                 subject?: string;
                 body?: string;
                 toEmail?: string;
+                commitGrid?: {
+                    enabled?: boolean;
+                    text?: string;
+                    repoTag?: string;
+                    subBadge?: string;
+                    footerNote?: string;
+                };
             };
         }>('/api/admin/wrapped/test-email', async (req, reply) => {
             const { getWrappedRelease, renderWrappedEmailTemplate } = await import('./lib/wrapped-release.js');
-            const { sendCustomBroadcastEmail } = await import('./lib/email.js');
+            const { sendYearWrapEmail } = await import('./lib/email.js');
             const year = Number(req.body?.year) || new Date().getUTCFullYear();
             const adminUser = (req as any).user as { name?: string; email?: string } | undefined;
             const targetEmail = (req.body?.toEmail || adminUser?.email || '').trim();
@@ -3770,14 +3777,13 @@ Return valid JSON matching this exact schema:
                 const subject = renderWrappedEmailTemplate(subjectTpl, vars);
                 const message = renderWrappedEmailTemplate(bodyTpl, vars);
 
-                const result = await sendCustomBroadcastEmail({
+                const result = await sendYearWrapEmail({
                     to: targetEmail,
+                    year,
                     subject: `[TEST] ${subject}`,
-                    headline: `${year} Year Wrap`,
-                    previewText: `Preview of your ${year} Evergreeners Year Wrap email`,
                     message,
-                    buttonText: `Open ${year} Year Wrap`,
-                    buttonUrl: wrapUrl,
+                    wrapUrl,
+                    commitGrid: req.body?.commitGrid,
                 });
 
                 if ((result as any)?.error) {
@@ -3797,10 +3803,17 @@ Return valid JSON matching this exact schema:
                 subject?: string;
                 body?: string;
                 sendEmails?: boolean;
+                commitGrid?: {
+                    enabled?: boolean;
+                    text?: string;
+                    repoTag?: string;
+                    subBadge?: string;
+                    footerNote?: string;
+                };
             };
         }>('/api/admin/wrapped/launch', async (req, reply) => {
             const { upsertWrappedRelease, getWrappedRelease, renderWrappedEmailTemplate } = await import('./lib/wrapped-release.js');
-            const { sendCustomBroadcastEmail } = await import('./lib/email.js');
+            const { sendYearWrapEmail } = await import('./lib/email.js');
             const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
             const year = Number(req.body?.year) || new Date().getUTCFullYear();
 
@@ -3839,14 +3852,13 @@ Return valid JSON matching this exact schema:
                                 year,
                                 wrapUrl,
                             };
-                            const res = await sendCustomBroadcastEmail({
+                            const res = await sendYearWrapEmail({
                                 to: recipient.email,
+                                year,
                                 subject: renderWrappedEmailTemplate(subjectTpl, vars),
-                                headline: `Your ${year} Year Wrap is ready`,
-                                previewText: `23 moments from your ${year} in code`,
                                 message: renderWrappedEmailTemplate(bodyTpl, vars),
-                                buttonText: `Open ${year} Year Wrap`,
-                                buttonUrl: wrapUrl,
+                                wrapUrl,
+                                commitGrid: req.body?.commitGrid,
                             });
                             if ((res as any)?.error) failedCount += 1;
                             else sentCount += 1;

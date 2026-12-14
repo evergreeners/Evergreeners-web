@@ -6,6 +6,7 @@ import {
     ExternalLink,
     Eye,
     EyeOff,
+    Grid,
     Loader2,
     Mail,
     Rocket,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { getApiUrl } from '@/lib/api-config';
+import { buildCommitGridMatrix } from '@/lib/commit-grid';
 
 interface WrappedRelease {
     year: number;
@@ -47,6 +49,16 @@ export function AdminWrappedTab({ token, adminEmail }: AdminWrappedTabProps) {
     const [subject, setSubject] = useState('');
     const [body, setBody] = useState('');
     const [testEmail, setTestEmail] = useState(adminEmail || '');
+    const [gridEnabled, setGridEnabled] = useState(true);
+    const [gridText, setGridText] = useState(String(currentYear));
+    const [gridRepoTag, setGridRepoTag] = useState(`● git://evergreeners/wrap-${currentYear}`);
+    const [gridSubBadge, setGridSubBadge] = useState('23 moments');
+    const [gridFooterNote, setGridFooterNote] = useState('your Garden and your GitHub');
+
+    useEffect(() => {
+        setGridText(String(year));
+        setGridRepoTag(`● git://evergreeners/wrap-${year}`);
+    }, [year]);
 
     useEffect(() => {
         if (adminEmail && !testEmail) setTestEmail(adminEmail);
@@ -148,6 +160,13 @@ export function AdminWrappedTab({ token, adminEmail }: AdminWrappedTabProps) {
                     subject,
                     body,
                     toEmail: testEmail.trim() || undefined,
+                    commitGrid: {
+                        enabled: gridEnabled,
+                        text: gridText,
+                        repoTag: gridRepoTag,
+                        subBadge: gridSubBadge,
+                        footerNote: gridFooterNote,
+                    },
                 }),
             });
             const data = await res.json();
@@ -173,6 +192,13 @@ export function AdminWrappedTab({ token, adminEmail }: AdminWrappedTabProps) {
                     subject,
                     body,
                     sendEmails: sendEmailsOnLaunch,
+                    commitGrid: {
+                        enabled: gridEnabled,
+                        text: gridText,
+                        repoTag: gridRepoTag,
+                        subBadge: gridSubBadge,
+                        footerNote: gridFooterNote,
+                    },
                 }),
             });
             const data = await res.json();
@@ -330,6 +356,94 @@ export function AdminWrappedTab({ token, adminEmail }: AdminWrappedTabProps) {
                             className="admin-input w-full font-mono text-xs leading-relaxed"
                             placeholder="Write the email sent to every Evergreener..."
                         />
+                    </div>
+
+                    {/* Pixel Heatmap Grid */}
+                    <div className="rounded-xl border border-emerald-500/20 bg-black/50 p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                                <Grid size={14} />
+                                Pixel Heatmap Grid
+                            </div>
+                            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+                                <input
+                                    type="checkbox"
+                                    checked={gridEnabled}
+                                    onChange={(e) => setGridEnabled(e.target.checked)}
+                                    className="h-4 w-4 accent-emerald-400"
+                                />
+                                Include in email
+                            </label>
+                        </div>
+
+                        {gridEnabled && (
+                            <div className="mt-4 space-y-4">
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                    <div>
+                                        <label className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">Grid Text</label>
+                                        <input
+                                            type="text"
+                                            maxLength={5}
+                                            value={gridText}
+                                            onChange={(e) => setGridText(e.target.value.toUpperCase())}
+                                            className="admin-input w-full font-mono text-xs"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">Repo Tag</label>
+                                        <input
+                                            type="text"
+                                            value={gridRepoTag}
+                                            onChange={(e) => setGridRepoTag(e.target.value)}
+                                            className="admin-input w-full font-mono text-xs"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">Sub Badge</label>
+                                        <input
+                                            type="text"
+                                            value={gridSubBadge}
+                                            onChange={(e) => setGridSubBadge(e.target.value)}
+                                            className="admin-input w-full font-mono text-xs"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="mb-1 block text-[10px] font-mono uppercase text-zinc-400">Footer Note</label>
+                                        <input
+                                            type="text"
+                                            value={gridFooterNote}
+                                            onChange={(e) => setGridFooterNote(e.target.value)}
+                                            className="admin-input w-full font-mono text-xs"
+                                        />
+                                    </div>
+                                </div>
+
+                                {/* Live Pixel Grid Preview */}
+                                <div className="overflow-x-auto rounded-xl border border-emerald-500/20 bg-[#050b07] p-3">
+                                    <div className="mb-2 flex items-center justify-between text-[10px] font-mono">
+                                        <span className="text-emerald-400">{gridRepoTag}</span>
+                                        <span className="text-zinc-500">{gridSubBadge}</span>
+                                    </div>
+                                    <div className="inline-flex flex-col gap-[3px]">
+                                        {buildCommitGridMatrix(gridText || String(year)).map((row, rIdx) => (
+                                            <div key={rIdx} className="flex gap-[3px]">
+                                                {row.map((cell, cIdx) => (
+                                                    <span
+                                                        key={cIdx}
+                                                        className="h-2.5 w-2.5 rounded-[2px]"
+                                                        style={{
+                                                            backgroundColor: cell ? '#4ade80' : '#0f2417',
+                                                            boxShadow: cell ? '0 0 6px rgba(74,222,128,0.4)' : 'none',
+                                                        }}
+                                                    />
+                                                ))}
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <p className="mt-2 text-right font-mono text-[10px] text-zinc-500">{gridFooterNote}</p>
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Test send to self + Launch action */}
