@@ -1,11 +1,12 @@
 import { useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Github, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Github, RefreshCw, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSession } from '@/lib/auth-client';
 import { fetchWrapped } from '@/lib/wrapped/api';
 import { WrappedStoryPlayer } from '@/components/wrapped/WrappedStoryPlayer';
+import { WrappedLoader } from '@/components/wrapped/WrappedLoader';
 
 export default function WrappedStory() {
     const { year: yearParam } = useParams<{ year: string }>();
@@ -33,14 +34,7 @@ export default function WrappedStory() {
     }
 
     if (isLoading) {
-        return (
-            <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black">
-                <Loader2 className="h-7 w-7 animate-spin text-primary" />
-                <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.24em] text-white/40">
-                    Growing your {year}
-                </p>
-            </div>
-        );
+        return <WrappedLoader year={year} />;
     }
 
     if (error || !data) {

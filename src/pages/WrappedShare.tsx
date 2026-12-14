@@ -1,9 +1,10 @@
 import { useEffect } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Loader2, LockKeyhole, Sparkles } from 'lucide-react';
+import { ArrowRight, LockKeyhole, Sparkles } from 'lucide-react';
 import { fetchPublicWrapped } from '@/lib/wrapped/api';
 import { WrappedStoryPlayer } from '@/components/wrapped/WrappedStoryPlayer';
+import { WrappedLoader } from '@/components/wrapped/WrappedLoader';
 
 function setMeta(attribute: 'name' | 'property', key: string, content: string): void {
     let tag = document.head.querySelector(`meta[${attribute}="${key}"]`) as HTMLMetaElement | null;
@@ -54,14 +55,7 @@ export default function WrappedShare() {
     }, [data, slug]);
 
     if (isLoading) {
-        return (
-            <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black">
-                <Loader2 className="h-7 w-7 animate-spin text-primary" />
-                <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.24em] text-white/40">
-                    Opening the wrap
-                </p>
-            </div>
-        );
+        return <WrappedLoader label="Opening the wrap" />;
     }
 
     if (error || !data) {
