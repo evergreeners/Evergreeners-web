@@ -91,16 +91,59 @@ test('measures the longest gap between active days', () => {
     assert.equal(result.streaks.longestGapDays, 44);
 });
 
-test('picks the Evergreen archetype for a consistent streak keeper', () => {
+test('picks The Constant archetype for a consistent streak keeper', () => {
     const days = Array.from({ length: 300 }, (_, i) => {
         const date = new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10);
         return { date, count: 5, weekday: new Date(Date.UTC(2025, 0, 1 + i)).getUTCDay() };
     });
 
     const result = computeWrappedStats(buildRaw({ days }), new Date('2026-01-02T00:00:00Z'));
-    assert.equal(result.identity.archetype.id, 'evergreen');
+    assert.equal(result.identity.archetype.id, 'constant');
     assert.equal(result.identity.narrativeSource, 'template');
     assert.match(result.identity.narrative, /2025/);
+});
+
+test('scopes the year from GitHub account creation so January streaks survive', () => {
+    const days = Array.from({ length: 120 }, (_, i) => {
+        const date = new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10);
+        return { date, count: 3, weekday: new Date(Date.UTC(2025, 0, 1 + i)).getUTCDay() };
+    });
+
+    // Someone whose Evergreeners account is from June but whose GitHub history
+    // starts in January must still get the full 120-day run.
+    const result = computeWrappedStats(
+        buildRaw({ days, githubCreatedAt: '2021-04-02T00:00:00Z' }),
+        new Date('2026-01-02T00:00:00Z'),
+    );
+    assert.equal(result.streaks.longest, 120);
+    assert.equal(result.streaks.longestStart, '2025-01-01');
+
+    const scopedLate = computeWrappedStats(
+        buildRaw({ days, accountCreatedAt: '2025-06-01T00:00:00Z', githubCreatedAt: null }),
+        new Date('2026-01-02T00:00:00Z'),
+    );
+    // Without a GitHub start date the platform join date is the honest floor.
+    assert.equal(scopedLate.headline.daysInScope, 214);
+});
+
+test('derives records, busiest week and the longest gap', () => {
+    const days = [
+        { date: '2025-03-03', count: 4 },
+        { date: '2025-03-04', count: 9 },
+        { date: '2025-03-05', count: 2 },
+        { date: '2025-04-20', count: 7 },
+    ].map((day) => ({
+        ...day,
+        weekday: new Date(`${day.date}T00:00:00Z`).getUTCDay(),
+    }));
+
+    const result = computeWrappedStats(buildRaw({ days }), new Date('2026-01-02T00:00:00Z'));
+    assert.equal(result.records.topDays[0].date, '2025-03-04');
+    assert.equal(result.records.busiestWeek?.total, 15);
+    assert.equal(result.records.firstActive, '2025-03-03');
+    assert.equal(result.records.lastActive, '2025-04-20');
+    assert.equal(result.records.longestGap?.days, 45);
+    assert.equal(result.records.longestGap?.start, '2025-03-06');
 });
 
 test('picks the Comeback archetype after a long gap', () => {

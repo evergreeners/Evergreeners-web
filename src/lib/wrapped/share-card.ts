@@ -29,18 +29,30 @@ function roundRect(
     ctx.closePath();
 }
 
-function drawTreeMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string): void {
-    const cells = [
-        [0, 0, 0], [1, 0, 1], [2, 0, 0],
-        [0, 1, 1], [1, 1, 0], [2, 1, 1],
-        [0, 2, 0], [1, 2, 1], [2, 2, 0],
-    ];
-    const unit = size / 3.4;
-    ctx.fillStyle = color;
-    for (const [cx, cy, bright] of cells) {
-        ctx.globalAlpha = bright ? 1 : 0.45;
-        roundRect(ctx, x + cx * unit, y + cy * unit, unit * 0.86, unit * 0.86, unit * 0.12);
-        ctx.fill();
+/**
+ * The Evergreeners mark: a 6×6 pixel grid with a green gradient, the same
+ * geometry as the app logo. Never a tree, never a star.
+ */
+function drawGardenMark(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, color: string): void {
+    const cells = 6;
+    const unit = size / cells;
+    const shades = [0.28, 0.42, 0.62, 0.82, 1, 0.7];
+    for (let row = 0; row < cells; row += 1) {
+        for (let col = 0; col < cells; col += 1) {
+            const distance = Math.abs(row - col);
+            ctx.globalAlpha = distance <= 1 ? 1 : 0.55;
+            ctx.fillStyle = color;
+            ctx.globalAlpha *= shades[(row + col) % shades.length];
+            roundRect(
+                ctx,
+                x + col * unit,
+                y + row * unit,
+                unit * 0.82,
+                unit * 0.82,
+                unit * 0.14,
+            );
+            ctx.fill();
+        }
     }
     ctx.globalAlpha = 1;
 }
@@ -64,7 +76,7 @@ function drawStory(ctx: CanvasRenderingContext2D, data: WrapSnapshotData, theme:
     roundRect(ctx, 48, 48, width - 96, height - 96, 48);
     ctx.stroke();
 
-    drawTreeMark(ctx, 88, 100, 60, theme.accent);
+    drawGardenMark(ctx, 88, 100, 54, theme.accent);
     ctx.fillStyle = theme.ink;
     ctx.font = '700 26px "Courier New", monospace';
     ctx.fillText('EVERGREENERS', 168, 132);
@@ -183,7 +195,7 @@ function drawPost(ctx: CanvasRenderingContext2D, data: WrapSnapshotData, theme: 
     roundRect(ctx, 28, 28, width - 56, height - 56, 28);
     ctx.stroke();
 
-    drawTreeMark(ctx, 56, 54, 38, theme.accent);
+    drawGardenMark(ctx, 56, 54, 32, theme.accent);
     ctx.fillStyle = theme.ink;
     ctx.font = '700 19px "Courier New", monospace';
     ctx.fillText('EVERGREENERS WRAPPED', 106, 80);

@@ -29,34 +29,32 @@
 
 - Dashboard teaser card during **wrap season** (Nov 15 – Jan 15) and whenever a new
   year's wrap is available. Dismissible per year (localStorage).
-- Header + mobile floating nav entry on the archive page.
-- Direct link from the archive page and from the share card.
+- Direct link from the archive page, the dashboard teaser, and the share card.
+- **No header/nav entry** (removed in v2 — a season is not a permanent tab).
 
 ### 2.2 Story (`/wrapped/:year`)
 
-A full-screen, tap-through story in a 9:16 frame, max 430 px wide on desktop, with:
+**Superseded by v2.** The original plan was a 9:16 phone frame, max 430 px on desktop,
+with 12 cards. That read as a mobile app on a laptop and made every card feel like the
+same template. The shipped v2 is **22 moments, each with its own scene and palette**, on a
+centred desktop stage. The authoritative slide list lives in
+[`STORYBOARD.md`](./STORYBOARD.md); the arc is: arrive → look closer → meet the twin →
+see yourself socially → sit with it → keep it.
 
-1. **Cover** — "2026, unwrapped." Name, avatar, year.
-2. **The big number** — total contributions, active days, consistency %.
-3. **The Garden** — the year's contribution heatmap.
-4. **The streak** — longest streak, start–end dates.
-5. **The peak** — busiest day, busiest month, favourite weekday.
-6. **The craft** — top languages with proportional bars.
-7. **The work** — top repositories.
-8. **The collaboration** — PRs, issues, reviews.
-9. **The delta** — this year vs. last year, with a human sentence.
-10. **The identity** — archetype + narrative paragraph.
-11. **The honours** — badges earned, goals completed, quests finished.
-12. **The card** — share card, download, copy link, replay, archive.
+The v1 card list (cover, big number, heatmap, streak, peak, craft, work, collaboration,
+delta, identity, honours, card) survives inside the larger arc, joined by consistency,
+months, weekday rhythm, top days, signature PR/issue, GitHub twin, twin contrast, people,
+standing/rivals, community, the honest bits (gap/first/last), comparison, and the finale.
 
-Interaction:
+Interaction (v2):
 
-- Tap right / `→` / `Space` = next; tap left / `←` = previous.
-- Press and hold pauses auto-advance. Auto-advance is 7 s per card.
-- Progress segments at the top; current segment fills as the card plays.
-- `Esc` returns to the archive.
-- Respects `prefers-reduced-motion`.
-- Year switcher on the cover if the Gardener has other years.
+- Tap right / `→` / `Space` = next; tap left / `←` = previous; horizontal swipe works.
+- Pause button (or press-hold) stops auto-advance. Auto-advance is 9 s per moment.
+- One progress segment per slide at the top; edge arrows on desktop.
+- `M` mutes the generated score; `Esc` returns to the archive.
+- `?moment=N` deep-links a specific slide.
+- Respects `prefers-reduced-motion` (no auto-advance, no count-up, no confetti).
+- Year switcher lives on the archive rather than the cover.
 
 ### 2.3 Archive (`/wrapped`)
 
@@ -197,5 +195,7 @@ GitHub GraphQL
 | Snapshot bloat (366 day rows) | JSONB is fine at this scale; year snapshots are tiny (~30–60 KB). |
 | Privacy leak via share | Slug is unguessable; private profiles 404; revoke deletes the slug. |
 | AI narrative latency/cost | Deterministic fallback; 12 s timeout; one call per snapshot; stored forever. |
+| Audio that annoys or fails to start | Procedural score is muted-by-default, gesture-gated, one-click mute, persisted preference. |
+| Unfair social comparison | Standing carries its own `basis` (`year` vs `lifetime`) and the slide labels it; rivals are nearest neighbours, not a top-100. |
 | Year boundary timezone confusion | All dates are UTC; the archive job runs Jan 2, after the last UTC day. |
-| Feature feels like a clone | Evergreeners-specific language (Garden, Gardener, streak, evergreen), pixel-tree identity, and a two-card artifact (story + post). |
+| Feature feels like a clone | Evergreeners-specific language (Garden, Gardener, streak), the 22-scene storyboard, a drawn pixel seal, a generated score, and a two-card artifact (story + post). |

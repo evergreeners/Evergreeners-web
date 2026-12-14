@@ -1,4 +1,4 @@
-import { BarChart3, Compass, Sparkles, Target, Trophy, Wand2 } from "lucide-react";
+import { BarChart3, Compass, Target, Trophy, Wand2 } from "lucide-react";
 import { cn, triggerHaptic } from "@/lib/utils";
 import { useLocation, Link } from "react-router-dom";
 import { useState, useEffect, useRef } from "react";
@@ -18,7 +18,6 @@ const navItems: NavItem[] = [
   { icon: Compass, label: "Quests", href: "/quests" },
   { icon: Target, label: "Goals", href: "/goals" },
   { icon: Trophy, label: "Ranks", href: "/leaderboard" },
-  { icon: Sparkles, label: "Wrapped", href: "/wrapped" },
   { icon: Wand2, label: "Generator", href: "/generator" },
 ];
 

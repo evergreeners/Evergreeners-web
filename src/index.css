@@ -592,3 +592,103 @@ html::-webkit-scrollbar-thumb {
     opacity: 1;
   }
 }
+/* ─── Evergreeners Wrapped: scene motion ─────────────────────────────────────
+   All motion is decorative. Reduced-motion users get the same composition,
+   just still. */
+@keyframes wrap-drift-kf {
+  from { transform: translate3d(-2%, 0, 0) rotate(-1deg); }
+  to { transform: translate3d(3%, -2%, 0) rotate(1deg); }
+}
+@keyframes wrap-drift-slow-kf {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-8%, 4%, 0) scale(1.06); }
+}
+@keyframes wrap-float-kf {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+@keyframes wrap-spin-slow-kf {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@keyframes wrap-pulse-soft-kf {
+  0%, 100% { opacity: var(--wrap-pulse-min, 0.35); }
+  50% { opacity: var(--wrap-pulse-max, 0.9); }
+}
+@keyframes wrap-twinkle-kf {
+  0%, 100% { opacity: 0.2; }
+  50% { opacity: 0.85; }
+}
+@keyframes wrap-scan-kf {
+  0% { transform: translateY(-140%); }
+  100% { transform: translateY(320%); }
+}
+@keyframes wrap-rise-kf {
+  0% { transform: translateY(0) scale(1); opacity: 0; }
+  12% { opacity: 1; }
+  100% { transform: translateY(-120vh) scale(0.4); opacity: 0; }
+}
+@keyframes wrap-fall-kf {
+  0% { transform: translateY(-10%) rotate(0deg); opacity: 0; }
+  10% { opacity: 1; }
+  100% { transform: translateY(115vh) rotate(220deg); opacity: 0; }
+}
+@keyframes wrap-beat-kf {
+  0%, 100% { transform: scaleY(0.55); }
+  50% { transform: scaleY(1); }
+}
+@keyframes wrap-flow-kf {
+  to { stroke-dashoffset: -120; }
+}
+@keyframes wrap-draw-kf {
+  from { stroke-dasharray: 900; stroke-dashoffset: 900; }
+  to { stroke-dasharray: 900; stroke-dashoffset: 0; }
+}
+@keyframes wrap-sway-kf {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+@keyframes wrap-shimmer-kf {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.8; }
+}
+@keyframes wrap-breathe-kf {
+  0%, 100% { transform: scale(0.96); opacity: 0.12; }
+  50% { transform: scale(1.04); opacity: 0.3; }
+}
+
+.wrap-drift { animation: wrap-drift-kf 18s ease-in-out infinite alternate; }
+.wrap-drift-slow { animation: wrap-drift-slow-kf 26s ease-in-out infinite; }
+.wrap-float { animation: wrap-float-kf 6s ease-in-out infinite; }
+.wrap-spin-slow { animation: wrap-spin-slow-kf 60s linear infinite; }
+.wrap-pulse-soft { animation: wrap-pulse-soft-kf 4.5s ease-in-out infinite; }
+.wrap-twinkle { animation: wrap-twinkle-kf 4s ease-in-out infinite; }
+.wrap-scan { animation: wrap-scan-kf 9s linear infinite; }
+.wrap-rise { animation: wrap-rise-kf 9s linear infinite; }
+.wrap-fall { animation: wrap-fall-kf 10s linear infinite; }
+.wrap-beat { animation: wrap-beat-kf 2.4s ease-in-out infinite; transform-origin: bottom; }
+.wrap-flow { animation: wrap-flow-kf 7s linear infinite; }
+.wrap-draw { animation: wrap-draw-kf 2.4s ease-out both; }
+.wrap-sway { animation: wrap-sway-kf 9s ease-in-out infinite; transform-origin: top center; }
+.wrap-shimmer { animation: wrap-shimmer-kf 5s ease-in-out infinite; }
+.wrap-breathe { animation: wrap-breathe-kf 7s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wrap-drift,
+  .wrap-drift-slow,
+  .wrap-float,
+  .wrap-spin-slow,
+  .wrap-pulse-soft,
+  .wrap-twinkle,
+  .wrap-scan,
+  .wrap-rise,
+  .wrap-fall,
+  .wrap-beat,
+  .wrap-flow,
+  .wrap-draw,
+  .wrap-sway,
+  .wrap-shimmer,
+  .wrap-breathe {
+    animation: none !important;
+  }
+}

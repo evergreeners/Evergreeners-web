@@ -4,13 +4,12 @@
 export interface WrappedArchetype {
     id: string;
     title: string;
-    emoji: string;
     description: string;
     traits: string[];
 }
 
 export interface WrapSnapshotData {
-    version: 1;
+    version: 2;
     year: number;
     generatedAt: string;
     source: 'github' | 'fallback';
@@ -96,6 +95,84 @@ export interface WrapSnapshotData {
         followers: number | null;
         publicRepos: number | null;
     };
+
+    records?: WrappedRecords;
+
+    profile?: WrappedGithubProfile | null;
+
+    collaborators?: WrappedCollaborator[];
+
+    standing?: WrappedStanding | null;
+}
+
+export interface WrappedRecords {
+    topDays: { date: string; count: number; weekday: number }[];
+    busiestWeek: { start: string; end: string; total: number } | null;
+    longestGap: { start: string; end: string; days: number } | null;
+    firstActive: string | null;
+    lastActive: string | null;
+}
+
+export interface WrappedProfileRepo {
+    nameWithOwner: string;
+    url: string;
+    stars: number;
+    language: string | null;
+    color: string | null;
+}
+
+export interface WrappedOrganization {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+}
+
+export interface WrappedGithubProfile {
+    login: string;
+    createdAt: string | null;
+    accountAgeYears: number | null;
+    followers: number;
+    following: number;
+    publicRepos: number;
+    totalStars: number;
+    topStarredRepos: WrappedProfileRepo[];
+    organizations: WrappedOrganization[];
+    lifetime: {
+        mergedPullRequests: number;
+        issues: number;
+        reviews: number;
+    } | null;
+}
+
+export interface WrappedCollaborator {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+    url: string;
+    interactions: number;
+    reviews: number;
+    comments: number;
+}
+
+export interface WrappedStandingPerson {
+    name: string;
+    username: string;
+    avatarUrl: string | null;
+    total: number;
+}
+
+export interface WrappedStanding {
+    basis: 'year' | 'lifetime';
+    rank: number;
+    totalRanked: number;
+    percentile: number;
+    leader: WrappedStandingPerson | null;
+    rivals: (WrappedStandingPerson & { delta: number })[];
+    community: {
+        gardeners: number;
+        totalContributions: number;
+        averageActiveDays: number;
+    };
 }
 
 export interface WrappedSummary {
@@ -163,7 +240,7 @@ export interface CommunityWrapped {
     topLanguages: CommunityLanguage[];
     topRepositories: { nameWithOwner: string; url: string; contributions: number }[];
     busiestDay: { date: string; count: number } | null;
-    archetypes: { id: string; title: string; emoji: string; count: number }[];
+    archetypes: { id: string; title: string; count: number }[];
     generatedAt: string;
 }
 

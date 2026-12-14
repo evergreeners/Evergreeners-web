@@ -10,13 +10,19 @@ import {
     computeWrappedStats,
     summarizeWrapped,
     type WrapSnapshotData,
+    type WrappedCollaborator,
+    type WrappedGithubProfile,
+    type WrappedOrganization,
+    type WrappedProfileRepo,
     type WrappedRawYear,
     type WrappedRepoInput,
+    type WrappedStanding,
 } from './wrapped-stats.js';
 
 const GITHUB_GRAPHQL = 'https://api.github.com/graphql';
 const MIN_YEAR = 2008;
 const CURRENT_YEAR_REFRESH_MS = 6 * 60 * 60 * 1000;
+const SNAPSHOT_VERSION = 2;
 const COMMUNITY_CACHE_MS = 5 * 60 * 1000;
 
 export interface WrappedSnapshotRow {
@@ -95,9 +101,24 @@ interface GithubYearResponse {
     repositories: WrappedRepoInput[];
     previousYearTotal: number;
     followers: number;
+    following: number;
     publicRepos: number;
     popularIssue: { title: string; url: string; repo: string } | null;
     popularPullRequest: { title: string; url: string; repo: string } | null;
+    githubCreatedAt: string | null;
+    profile: WrappedGithubProfile;
+    collaborators: WrappedCollaborator[];
+}
+
+function personKey(login: string): string {
+    return login.trim().toLowerCase();
+}
+
+function isBot(login: string): boolean {
+    return /\[bot\]$/i.test(login)
+        || /(^|[-_])bot([-_]|$)/i.test(login)
+        || /copilot/i.test(login)
+        || /^(dependabot|renovate|github-actions|codecov)$/i.test(login);
 }
 
 /** Year-scoped GitHub GraphQL query. Does not touch the database. */
@@ -108,15 +129,38 @@ export async function fetchGithubWrappedYear(
     now: Date = new Date(),
 ): Promise<GithubYearResponse> {
     const { from, to, prevFrom, prevTo } = yearRange(year, now);
+    const fromDay = from.slice(0, 10);
+    const toDay = to.slice(0, 10);
 
     const query = `
-        query EvergreenersWrapped($username: String!, $from: DateTime!, $to: DateTime!, $prevFrom: DateTime!, $prevTo: DateTime!) {
+        query EvergreenersWrapped(
+            $username: String!
+            $from: DateTime!
+            $to: DateTime!
+            $prevFrom: DateTime!
+            $prevTo: DateTime!
+            $collabQuery: String!
+            $reviewedQuery: String!
+            $mergedQuery: String!
+            $issuesQuery: String!
+            $reviewsQuery: String!
+        ) {
             user(login: $username) {
                 login
                 name
                 avatarUrl
+                createdAt
                 followers { totalCount }
+                following { totalCount }
                 repositories(privacy: PUBLIC, ownerAffiliations: [OWNER], isFork: false) { totalCount }
+                topRepos: repositories(first: 30, privacy: PUBLIC, ownerAffiliations: [OWNER], isFork: false, orderBy: { field: STARGAZERS, direction: DESC }) {
+                    nodes {
+                        nameWithOwner
+                        url
+                        stargazerCount
+                        primaryLanguage { name color }
+                    }
+                }
                 year: contributionsCollection(from: $from, to: $to) {
                     totalCommitContributions
                     totalIssueContributions
@@ -153,8 +197,42 @@ export async function fetchGithubWrappedYear(
                     contributionCalendar { totalContributions }
                 }
             }
+            merged: search(query: $mergedQuery, type: ISSUE) { issueCount }
+            lifetimeIssues: search(query: $issuesQuery, type: ISSUE) { issueCount }
+            lifetimeReviews: search(query: $reviewsQuery, type: ISSUE) { issueCount }
+            collabs: search(query: $collabQuery, type: ISSUE, first: 30) {
+                nodes {
+                    ... on PullRequest {
+                        reviews(first: 20) { nodes { author { login avatarUrl url } } }
+                        comments(first: 20) { nodes { author { login avatarUrl url } } }
+                    }
+                    ... on Issue {
+                        comments(first: 20) { nodes { author { login avatarUrl url } } }
+                    }
+                }
+            }
+            reviewed: search(query: $reviewedQuery, type: ISSUE, first: 20) {
+                nodes {
+                    ... on PullRequest {
+                        author { login avatarUrl url }
+                    }
+                }
+            }
         }
     `;
+
+    const variables = {
+        username,
+        from,
+        to,
+        prevFrom,
+        prevTo,
+        collabQuery: `author:${username} created:${fromDay}..${toDay}`,
+        reviewedQuery: `reviewed-by:${username} type:pr created:${fromDay}..${toDay}`,
+        mergedQuery: `author:${username} is:pr is:merged`,
+        issuesQuery: `author:${username} is:issue`,
+        reviewsQuery: `reviewed-by:${username} type:pr`,
+    };
 
     const response = await fetch(GITHUB_GRAPHQL, {
         method: 'POST',
@@ -163,10 +241,7 @@ export async function fetchGithubWrappedYear(
             'Content-Type': 'application/json',
             'User-Agent': 'Evergreeners-Wrapped',
         },
-        body: JSON.stringify({
-            query,
-            variables: { username, from, to, prevFrom, prevTo },
-        }),
+        body: JSON.stringify({ query, variables }),
     });
 
     if (!response.ok) {
@@ -175,12 +250,14 @@ export async function fetchGithubWrappedYear(
     }
 
     const payload: any = await response.json();
-    if (payload.errors?.length) {
-        throw new Error(payload.errors[0].message || 'GitHub GraphQL error');
-    }
-
     const user = payload.data?.user;
-    if (!user) throw new Error(`GitHub user @${username} was not found`);
+    if (!user) {
+        throw new Error(payload.errors?.[0]?.message || `GitHub user @${username} was not found`);
+    }
+    if (payload.errors?.length) {
+        // Search can be rate-limited without invalidating the year calendar.
+        console.warn('[Wrapped] GitHub partial errors:', payload.errors.map((e: any) => e?.message).slice(0, 2));
+    }
 
     const collection = user.year;
     const days: { date: string; count: number }[] = [];
@@ -231,6 +308,79 @@ export async function fetchGithubWrappedYear(
         }
         : null;
 
+    // ── GitHub twin: the profile behind the year ───────────────────────────────
+    const topRepos = (user.topRepos?.nodes || [])
+        .filter((repo: any) => repo?.nameWithOwner)
+        .map((repo: any) => ({
+            nameWithOwner: repo.nameWithOwner,
+            url: repo.url || `https://github.com/${repo.nameWithOwner}`,
+            stars: Number(repo.stargazerCount) || 0,
+            language: repo.primaryLanguage?.name || null,
+            color: repo.primaryLanguage?.color || null,
+        }));
+
+    // Organizations need the read:org scope, which most Gardeners never grant.
+    // The twin stands on public profile facts instead.
+    const organizations: WrappedOrganization[] = [];
+
+    const createdAt = user.createdAt || null;
+    const accountAgeYears = createdAt
+        ? Math.max(0, Math.floor((now.getTime() - new Date(createdAt).getTime()) / (365.25 * 86400000)))
+        : null;
+
+    const profile: WrappedGithubProfile = {
+        login: user.login,
+        createdAt,
+        accountAgeYears,
+        followers: Number(user.followers?.totalCount) || 0,
+        following: Number(user.following?.totalCount) || 0,
+        publicRepos: Number(user.repositories?.totalCount) || 0,
+        totalStars: topRepos.reduce((sum: number, repo: WrappedProfileRepo) => sum + repo.stars, 0),
+        topStarredRepos: topRepos.slice(0, 6),
+        organizations,
+        lifetime: payload.data?.merged
+            ? {
+                mergedPullRequests: Number(payload.data.merged.issueCount) || 0,
+                issues: Number(payload.data.lifetimeIssues?.issueCount) || 0,
+                reviews: Number(payload.data.lifetimeReviews?.issueCount) || 0,
+            }
+            : null,
+    };
+
+    // ── The people in your year ────────────────────────────────────────────────
+    const collaboration = new Map<string, WrappedCollaborator>();
+    const addInteraction = (author: any, kind: 'review' | 'comment') => {
+        const login = typeof author?.login === 'string' ? author.login : '';
+        if (!login || personKey(login) === personKey(username) || isBot(login)) return;
+        const key = personKey(login);
+        const existing = collaboration.get(key) || {
+            login,
+            name: author.name || null,
+            avatarUrl: author.avatarUrl || null,
+            url: author.url || `https://github.com/${login}`,
+            interactions: 0,
+            reviews: 0,
+            comments: 0,
+        };
+        existing.interactions += 1;
+        if (kind === 'review') existing.reviews += 1;
+        else existing.comments += 1;
+        collaboration.set(key, existing);
+    };
+
+    for (const node of payload.data?.collabs?.nodes || []) {
+        for (const review of node?.reviews?.nodes || []) addInteraction(review?.author, 'review');
+        for (const comment of node?.comments?.nodes || []) addInteraction(comment?.author, 'comment');
+    }
+    // The other direction: people whose work you reviewed this year.
+    for (const node of payload.data?.reviewed?.nodes || []) {
+        addInteraction(node?.author, 'review');
+    }
+
+    const collaborators = [...collaboration.values()]
+        .sort((a, b) => b.interactions - a.interactions || a.login.localeCompare(b.login))
+        .slice(0, 8);
+
     return {
         login: user.login,
         name: user.name,
@@ -249,9 +399,13 @@ export async function fetchGithubWrappedYear(
         repositories,
         previousYearTotal: Number(user.previous?.contributionCalendar?.totalContributions) || 0,
         followers: Number(user.followers?.totalCount) || 0,
+        following: Number(user.following?.totalCount) || 0,
         publicRepos: Number(user.repositories?.totalCount) || 0,
         popularIssue,
         popularPullRequest,
+        githubCreatedAt: createdAt,
+        profile,
+        collaborators,
     };
 }
 
@@ -313,6 +467,7 @@ function buildFallbackRaw(user: any, year: number, honours: WrappedRawYear['hono
             joinedYear: user.createdAt ? new Date(user.createdAt).getUTCFullYear() : year,
         },
         accountCreatedAt: user.createdAt ? new Date(user.createdAt).toISOString() : null,
+        githubCreatedAt: null,
         days,
         breakdown: { commits: total, pullRequests: 0, issues: 0, reviews: 0, restricted: 0 },
         repositories,
@@ -323,6 +478,9 @@ function buildFallbackRaw(user: any, year: number, honours: WrappedRawYear['hono
         popularIssue: null,
         popularPullRequest: null,
         honours,
+        profile: null,
+        collaborators: [],
+        standing: null,
     };
 }
 
@@ -425,6 +583,156 @@ Write warm, specific, second-person prose in exactly 2 sentences (maximum 55 wor
     return data;
 }
 
+type StandingRow = {
+    userId: string;
+    name: string;
+    username: string;
+    image: string | null;
+    total: number;
+    activeDays: number;
+    isSelf: boolean;
+};
+
+/**
+ * Where this Gardener stands. Prefers year-scoped snapshots when enough people
+ * have wrapped that year; otherwise falls back to the Garden's all-time table so
+ * the slide is never empty. Deltas are always computed against the same basis.
+ */
+async function computeStanding(
+    userId: string,
+    year: number,
+    totalThisYear: number,
+    activeDaysThisYear: number,
+): Promise<WrappedStanding | null> {
+    const snapshotRows = await db.select({
+        userId: schema.wrappedSnapshots.userId,
+        name: schema.users.name,
+        username: schema.users.username,
+        image: schema.users.image,
+        total: sql<number>`coalesce((${schema.wrappedSnapshots.data}->'headline'->>'totalContributions')::int, 0)`,
+        activeDays: sql<number>`coalesce((${schema.wrappedSnapshots.data}->'headline'->>'activeDays')::int, 0)`,
+    })
+        .from(schema.wrappedSnapshots)
+        .innerJoin(schema.users, eq(schema.wrappedSnapshots.userId, schema.users.id))
+        .where(and(
+            eq(schema.wrappedSnapshots.year, year),
+            eq(schema.users.isPublic, true),
+        ))
+        .limit(5000);
+
+    let basis: 'year' | 'lifetime' = 'year';
+    let people: StandingRow[] = [];
+
+    if (snapshotRows.length + 1 >= 3) {
+        people = [
+            ...snapshotRows
+                .filter((row) => row.userId !== userId)
+                .map((row) => ({
+                    userId: row.userId,
+                    name: row.name || row.username || 'Gardener',
+                    username: row.username || 'gardener',
+                    image: row.image || null,
+                    total: Number(row.total) || 0,
+                    activeDays: Number(row.activeDays) || 0,
+                    isSelf: false,
+                })),
+            {
+                userId,
+                name: 'You',
+                username: 'you',
+                image: null,
+                total: totalThisYear,
+                activeDays: activeDaysThisYear,
+                isSelf: true,
+            },
+        ];
+    } else {
+        basis = 'lifetime';
+        const allRows = await db.select({
+            userId: schema.users.id,
+            name: schema.users.name,
+            username: schema.users.username,
+            image: schema.users.image,
+            total: schema.users.totalCommits,
+        })
+            .from(schema.users)
+            .where(eq(schema.users.isPublic, true))
+            .limit(5000);
+
+        people = allRows.map((row) => ({
+            userId: row.userId,
+            name: row.name || row.username || 'Gardener',
+            username: row.username || 'gardener',
+            image: row.image || null,
+            total: Number(row.total) || 0,
+            activeDays: 0,
+            isSelf: row.userId === userId,
+        }));
+        if (!people.some((person) => person.isSelf)) {
+            people.push({
+                userId,
+                name: 'You',
+                username: 'you',
+                image: null,
+                total: totalThisYear,
+                activeDays: activeDaysThisYear,
+                isSelf: true,
+            });
+        }
+    }
+
+    people.sort((a, b) => b.total - a.total);
+    if (people.length < 3) return null;
+
+    const totalRanked = people.length;
+    const rank = people.findIndex((person) => person.isSelf) + 1;
+    if (rank === 0) return null;
+    const me = people[rank - 1];
+    const leader = people[0].isSelf ? null : people[0];
+
+    const above = people
+        .slice(Math.max(0, rank - 3), rank - 1)
+        .map((person) => ({ ...person, delta: person.total - me.total }));
+    const below = people
+        .slice(rank, rank + 2)
+        .map((person) => ({ ...person, delta: person.total - me.total }));
+    const rivals = [...above.reverse(), ...below]
+        .slice(0, 4)
+        .map(({ name, username, image, total, delta }) => ({
+            name,
+            username,
+            avatarUrl: image,
+            total,
+            delta,
+        }));
+
+    const totalContributions = people.reduce((sum, person) => sum + person.total, 0);
+    const activeDaysTotal = people.reduce((sum, person) => sum + person.activeDays, 0);
+
+    return {
+        basis,
+        rank,
+        totalRanked,
+        percentile: Math.max(1, Math.round(((totalRanked - rank) / totalRanked) * 100)),
+        leader: leader
+            ? {
+                name: leader.name,
+                username: leader.username,
+                avatarUrl: leader.image,
+                total: leader.total,
+            }
+            : null,
+        rivals,
+        community: {
+            gardeners: totalRanked,
+            totalContributions,
+            averageActiveDays: basis === 'year'
+                ? Math.round(activeDaysTotal / people.length)
+                : 0,
+        },
+    };
+}
+
 export interface GenerateWrappedOptions {
     source?: GenerationSource;
     allowAI?: boolean;
@@ -466,6 +774,7 @@ export async function generateWrappedSnapshot(
                 joinedYear: user.createdAt ? new Date(user.createdAt).getUTCFullYear() : year,
             },
             accountCreatedAt: user.createdAt ? new Date(user.createdAt).toISOString() : null,
+            githubCreatedAt: github.githubCreatedAt,
             days: github.days.map((day) => ({
                 date: day.date,
                 count: day.count,
@@ -479,6 +788,9 @@ export async function generateWrappedSnapshot(
             popularIssue: github.popularIssue,
             popularPullRequest: github.popularPullRequest,
             honours,
+            profile: github.profile,
+            collaborators: github.collaborators,
+            standing: null,
         };
     } else {
         raw = buildFallbackRaw(user, year, honours);
@@ -491,6 +803,21 @@ export async function generateWrappedSnapshot(
     }
 
     let data = computeWrappedStats(raw, now);
+
+    // Standing is a cross-user read, so it is attached after the single-user
+    // computation and never allowed to fail the whole wrap.
+    try {
+        const standing = await computeStanding(
+            userId,
+            year,
+            data.headline.totalContributions,
+            data.headline.activeDays,
+        );
+        if (standing) data = { ...data, standing };
+    } catch (error) {
+        console.warn('[Wrapped] Standing unavailable:', error instanceof Error ? error.message : error);
+    }
+
     if (options.allowAI !== false) {
         data = await maybeGenerateNarrative(data);
     }
@@ -545,7 +872,12 @@ export async function getWrappedSnapshot(
         .limit(1);
 
     const isCurrentYear = year === currentYearUtc();
-    const isStale = isCurrentYear && (!existing || now - new Date(existing.generatedAt).getTime() > CURRENT_YEAR_REFRESH_MS);
+    const isOutdated = Boolean(existing) && Number((existing.data as any)?.version || 1) < SNAPSHOT_VERSION;
+    const isStale = isCurrentYear && (
+        !existing
+        || isOutdated
+        || now - new Date(existing.generatedAt).getTime() > CURRENT_YEAR_REFRESH_MS
+    );
     const shouldRegenerate = Boolean(options.force) || (!existing) || isStale;
 
     if (existing && !shouldRegenerate) {
@@ -732,7 +1064,7 @@ interface CommunityAggregate {
     topLanguages: { name: string; color: string; weight: number; percent: number }[];
     topRepositories: { nameWithOwner: string; url: string; contributions: number }[];
     busiestDay: { date: string; count: number } | null;
-    archetypes: { id: string; title: string; emoji: string; count: number }[];
+    archetypes: { id: string; title: string; count: number }[];
     generatedAt: string;
 }
 
@@ -759,7 +1091,7 @@ export async function getCommunityWrapped(year: number): Promise<CommunityAggreg
     const languageTotals = new Map<string, { color: string; weight: number }>();
     const repoTotals = new Map<string, { url: string; contributions: number }>();
     const dayTotals = new Map<string, number>();
-    const archetypeCounts = new Map<string, { title: string; emoji: string; count: number }>();
+    const archetypeCounts = new Map<string, { title: string; count: number }>();
 
     let totalContributions = 0;
     let totalActiveDays = 0;
@@ -803,7 +1135,6 @@ export async function getCommunityWrapped(year: number): Promise<CommunityAggreg
         if (archetype) {
             const existing = archetypeCounts.get(archetype.id) || {
                 title: archetype.title,
-                emoji: archetype.emoji,
                 count: 0,
             };
             archetypeCounts.set(archetype.id, { ...existing, count: existing.count + 1 });

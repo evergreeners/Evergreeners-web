@@ -27,6 +27,7 @@ import {
 } from '@/lib/wrapped/api';
 import { formatNumber, formatShortDate } from '@/lib/wrapped/format';
 import { accentForArchetype } from '@/lib/wrapped/theme';
+import { EvergreenSeal } from '@/components/wrapped/EvergreenSeal';
 import type { WrappedYearEntry } from '@/lib/wrapped/types';
 import { cn } from '@/lib/utils';
 
@@ -80,7 +81,7 @@ function YearCard({ entry, token, onRevoked }: { entry: WrappedYearEntry; token?
                     </p>
                     <p className="mt-1 text-4xl font-black tracking-tight text-white">{entry.year}</p>
                 </div>
-                <span className="text-2xl">{summary?.archetype.emoji || '🌱'}</span>
+                <EvergreenSeal size={34} color={accent.primary} />
             </div>
 
             {summary ? (
@@ -211,7 +212,7 @@ export default function Wrapped() {
                     </div>
                     <h1 className="mt-3 text-4xl font-black tracking-tight text-white sm:text-5xl">
                         Your years,<br />
-                        <span className="text-gradient">grown.</span>
+                        <span className="text-primary">grown.</span>
                     </h1>
                     <p className="mt-4 max-w-xl text-sm leading-relaxed text-muted-foreground">
                         One story per year. Contributions, streaks, the rooms you worked in, and the
@@ -360,7 +361,7 @@ export default function Wrapped() {
                                 <div className="mt-4 border-t border-white/10 pt-3">
                                     <p className="font-mono text-[10px] uppercase tracking-wider text-white/35">Top archetype</p>
                                     <p className="mt-1 text-sm font-semibold text-white">
-                                        {community.archetypes[0] ? `${community.archetypes[0].emoji} ${community.archetypes[0].title}` : '—'}
+                                        {community.archetypes[0] ? community.archetypes[0].title : '—'}
                                     </p>
                                 </div>
                             </div>
@@ -371,7 +372,7 @@ export default function Wrapped() {
                 <Section className="mt-14 animate-fade-up" style={{ animationDelay: '0.15s' }}>
                     <div className="rounded-3xl border border-white/10 bg-white/[0.02] p-6">
                         <h2 className="text-lg font-bold text-white">How your wrap is built</h2>
-                        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+                        <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                             {[
                                 {
                                     title: 'A year, captured once',
@@ -379,7 +380,11 @@ export default function Wrapped() {
                                 },
                                 {
                                     title: 'Your Garden, your language',
-                                    body: 'Streaks, active days, languages, repositories, badges and goals — the Evergreeners things, not a generic GitHub card.',
+                                    body: 'Streaks, active days, languages, repositories, badges and goals — plus your GitHub twin, your people and where you stand in the Garden.',
+                                },
+                                {
+                                    title: 'Loud when it should be',
+                                    body: 'Twenty-two scenes, each with its own mood and motion, and a generated score you can mute. Built to be watched, not skimmed.',
                                 },
                                 {
                                     title: 'Share on your terms',

@@ -83,10 +83,6 @@ function buildOgSvg(data: WrapSnapshotData): string {
       <stop offset="55%" stop-color="#04110a"/>
       <stop offset="100%" stop-color="#071d12"/>
     </linearGradient>
-    <linearGradient id="glow" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#22c55e"/>
-      <stop offset="100%" stop-color="#a7f3d0"/>
-    </linearGradient>
     <radialGradient id="halo" cx="78%" cy="18%" r="55%">
       <stop offset="0%" stop-color="#22c55e" stop-opacity="0.28"/>
       <stop offset="100%" stop-color="#22c55e" stop-opacity="0"/>
@@ -96,13 +92,24 @@ function buildOgSvg(data: WrapSnapshotData): string {
   <rect width="1200" height="630" fill="url(#halo)"/>
   <rect x="24" y="24" width="1152" height="582" rx="28" fill="none" stroke="#14532d" stroke-width="2" opacity="0.9"/>
 
-  <text x="64" y="78" font-family="monospace" font-size="18" fill="#22c55e" font-weight="bold" letter-spacing="6">EVERGREENERS WRAPPED</text>
+  <g fill="#22c55e">
+    <rect x="64" y="46" width="7" height="7" rx="1" opacity="0.45"/>
+    <rect x="73" y="46" width="7" height="7" rx="1" opacity="0.7"/>
+    <rect x="82" y="46" width="7" height="7" rx="1"/>
+    <rect x="64" y="55" width="7" height="7" rx="1" opacity="0.7"/>
+    <rect x="73" y="55" width="7" height="7" rx="1"/>
+    <rect x="82" y="55" width="7" height="7" rx="1" opacity="0.6"/>
+    <rect x="64" y="64" width="7" height="7" rx="1"/>
+    <rect x="73" y="64" width="7" height="7" rx="1" opacity="0.55"/>
+    <rect x="82" y="64" width="7" height="7" rx="1" opacity="0.8"/>
+  </g>
+  <text x="104" y="70" font-family="monospace" font-size="18" fill="#22c55e" font-weight="bold" letter-spacing="6">EVERGREENERS WRAPPED</text>
   <text x="1136" y="78" font-family="monospace" font-size="18" fill="#4b5563" text-anchor="end">${data.year}</text>
 
   <text x="64" y="250" font-family="Arial, Helvetica, sans-serif" font-size="150" font-weight="900" fill="#ffffff" letter-spacing="-4">${total}</text>
   <text x="68" y="292" font-family="monospace" font-size="20" fill="#9ca3af" letter-spacing="2">CONTRIBUTIONS</text>
 
-  <text x="64" y="370" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="800" fill="url(#glow)">${name}</text>
+  <text x="64" y="370" font-family="Arial, Helvetica, sans-serif" font-size="42" font-weight="800" fill="#4ade80">${name}</text>
   <text x="64" y="406" font-family="monospace" font-size="20" fill="#6b7280">@${username} · ${archetype}</text>
 
   <g font-family="monospace" font-size="16" fill="#9ca3af">

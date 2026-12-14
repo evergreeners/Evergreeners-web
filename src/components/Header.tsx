@@ -1,4 +1,4 @@
-import { Settings, Menu, Home, BarChart3, Compass, Target, Trophy, LogOut, Wand2, ShieldCheck, GraduationCap, Sparkles } from "lucide-react";
+import { Settings, Menu, Home, BarChart3, Compass, Target, Trophy, LogOut, Wand2, ShieldCheck, GraduationCap } from "lucide-react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { getApiUrl } from "@/lib/api-config";
@@ -42,7 +42,6 @@ const navItems = [
   { icon: Compass, label: "Quests", href: "/quests" },
   { icon: Target, label: "Goals", href: "/goals" },
   { icon: Trophy, label: "Ranks", href: "/leaderboard" },
-  { icon: Sparkles, label: "Wrapped", href: "/wrapped" },
   { icon: Wand2, label: "Generator", href: "/generator" },
 ];
 

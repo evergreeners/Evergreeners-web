@@ -12,7 +12,7 @@ and never automatically touched again.
 | `user_id` | `text` FK → `users.id` `ON DELETE CASCADE` | |
 | `year` | `integer` | 2008 … current year |
 | `data` | `jsonb` | `WrapSnapshotData` (below) |
-| `version` | `integer` default 1 | Bump when the shape changes; old rows remain renderable. |
+| `version` | `integer` default 1 | Bump when the shape changes; old rows remain renderable. Current: **2**. |
 | `generated_at` | `timestamptz` default now | Used for current-year staleness. |
 | `updated_at` | `timestamptz` default now | |
 | `source` | `text` | `manual` · `cron` · `fallback` |
@@ -26,11 +26,11 @@ Indexes / constraints:
 - `unique (share_slug)` — public lookup.
 - `index (year)` — community aggregation.
 
-## `WrapSnapshotData` (v1)
+## `WrapSnapshotData` (v2)
 
 ```ts
 interface WrapSnapshotData {
-  version: 1;
+  version: 2;
   year: number;
   generatedAt: string;          // ISO
   source: 'github' | 'fallback';
@@ -55,7 +55,7 @@ interface WrapSnapshotData {
 
   streaks: {
     longest: number;
-    longestStart: string | null;
+    longestStart: string | null; // scoped to GitHub/account creation, not Evergreeners signup
     longestEnd: string | null;
     yearEnd: number;            // trailing streak at Dec 31 / today
     activeDays: number;
@@ -115,9 +115,8 @@ interface WrapSnapshotData {
     archetype: {
       id: string;
       title: string;
-      emoji: string;
       description: string;
-      traits: string[];
+      traits: string[];          // no emoji: the seal is drawn, not typed
     };
     narrative: string;
     narrativeSource: 'ai' | 'template';
@@ -126,6 +125,61 @@ interface WrapSnapshotData {
   social: {
     followers: number | null;
     publicRepos: number | null;
+  };
+
+  // ─── v2 additions ──────────────────────────────────────────────────────────
+  // All optional so a v1 row still renders.
+
+  records?: {
+    topDays: { date: string; count: number; weekday: number }[];  // top 5
+    firstActive: string | null;
+    lastActive: string | null;
+    longestGap: { start: string; end: string; days: number } | null;
+    busiestWeek: { start: string; end: string; total: number } | null;
+  };
+
+  profile?: {
+    login: string;
+    createdAt: string | null;
+    accountAgeYears: number | null;
+    publicRepos: number;
+    followers: number;
+    following: number;
+    totalStars: number;
+    topStarredRepos: { nameWithOwner: string; url: string; stars: number }[];
+    organizations: { login: string; name: string | null; avatarUrl: string | null }[];
+    lifetime: {
+      mergedPullRequests: number;
+      issues: number;
+      reviews: number;
+    };
+  };
+
+  collaborators?: {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+    url: string;
+    interactions: number;      // total signals
+    reviews: number;           // reviews authored on your work
+    comments: number;          // comments authored on your threads
+  }[];
+
+  standing?: {
+    basis: 'year' | 'lifetime';  // which comparable set was used
+    rank: number;
+    totalRanked: number;
+    percentile: number;
+    leader: { name: string; username: string; avatarUrl: string | null; total: number } | null;
+    rivals: {
+      name: string; username: string; avatarUrl: string | null;
+      total: number; delta: number;   // signed, same unit as total
+    }[];
+    community: {
+      gardeners: number;
+      totalContributions: number;
+      averageActiveDays: number;      // 0 when the basis is lifetime
+    };
   };
 }
 ```
@@ -144,12 +198,20 @@ interface WrapSnapshotData {
 - **Identity** is the shareable verdict. It must be deterministic and available
   without AI.
 - **Social** is optional; used sparingly on the final card.
+- **Records** answers "what were the extremes?" without the client re-deriving them; the
+  longest gap needs a start *and* an end to be readable, which the v1 `longestGapDays`
+  could not give.
+- **Profile** is the GitHub twin: lifetime facts that deliberately sit outside the
+  year-scoped headline, so slide 14 can contrast "here" and "there".
+- **Collaborators** are people, not repos. Bots are filtered at write time.
+- **Standing** carries its own `basis` so the UI can label an all-time fallback honestly
+  instead of implying a year-vs-year ranking.
 
 ## Archetype rules (deterministic, first match wins)
 
 | Id | Title | Rule |
 | --- | --- | --- |
-| `evergreen` | The Evergreen | consistency ≥ 75 and longest streak ≥ 30 |
+| `constant` | The Constant | consistency ≥ 75 and longest streak ≥ 30 |
 | `streak_keeper` | The Streak Keeper | longest streak ≥ 100 |
 | `daily_gardener` | The Daily Gardener | active days ≥ 200 |
 | `collaborator` | The Collaborator | (PRs + issues + reviews) ≥ max(30, commits × 0.25) |
@@ -159,7 +221,27 @@ interface WrapSnapshotData {
 | `seedling` | The Seedling | total < 100 |
 | `cultivator` | The Cultivator | fallback |
 
-Every archetype has a colour pair used by the story and the share card.
+Every archetype has a colour pair used by the story and the share card. None carry an
+emoji: the identity slide renders a drawn pixel seal instead.
+
+## Streak scope (v2 fix)
+
+`longest` is computed over the calendar **inside the requested year**, starting from the
+earliest date the Gardener could have contributed — `githubCreatedAt ?? accountCreatedAt` —
+not from the Evergreeners signup date. The v1 engine started the scan at Evergreeners
+`created_at`, which silently cut every streak that began before the person joined
+Evergreeners. Verified against GitHub's calendar: `Adams-404` in 2026 shows a 151-day run
+from Jan 1 to May 31; the v1 snapshot said 135 from Jan 17.
+
+## Versioning
+
+`wrapped_snapshots.version` is separate from `data.version`, but they move together:
+
+- `SNAPSHOT_VERSION = 2` on the server. A current-year row with an older version is treated
+  as stale and regenerated on next open, which is how existing users pick up the twin,
+  records, standing and the corrected streak without a migration.
+- Past-year rows are never auto-regenerated; a v1 past-year wrap keeps rendering through
+  the optional fields and the `??` fallbacks in the UI.
 
 ## Privacy
 

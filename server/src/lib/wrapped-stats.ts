@@ -39,6 +39,8 @@ export interface WrappedRawYear {
         joinedYear: number;
     };
     accountCreatedAt?: string | null;
+    /** GitHub account creation date — the real start of a Gardener's code history. */
+    githubCreatedAt?: string | null;
     days: WrappedDay[];
     breakdown: {
         commits: number;
@@ -60,18 +62,93 @@ export interface WrappedRawYear {
         goalsCompleted: number;
         questsCompleted: number;
     };
+    /** GitHub-side identity, the "twin" of the Evergreeners Garden. */
+    profile?: WrappedGithubProfile | null;
+    /** People the Gardener reviewed, replied to, or was reviewed by this year. */
+    collaborators?: WrappedCollaborator[];
+    /** Where this Gardener stands among the public Garden for the year. */
+    standing?: WrappedStanding | null;
+}
+
+export interface WrappedProfileRepo {
+    nameWithOwner: string;
+    url: string;
+    stars: number;
+    language: string | null;
+    color: string | null;
+}
+
+export interface WrappedOrganization {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+}
+
+export interface WrappedGithubProfile {
+    login: string;
+    createdAt: string | null;
+    accountAgeYears: number | null;
+    followers: number;
+    following: number;
+    publicRepos: number;
+    totalStars: number;
+    topStarredRepos: WrappedProfileRepo[];
+    organizations: WrappedOrganization[];
+    lifetime: {
+        mergedPullRequests: number;
+        issues: number;
+        reviews: number;
+    } | null;
+}
+
+export interface WrappedCollaborator {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+    url: string;
+    interactions: number;
+    reviews: number;
+    comments: number;
+}
+
+export interface WrappedStandingPerson {
+    name: string;
+    username: string;
+    avatarUrl: string | null;
+    total: number;
+}
+
+export interface WrappedStanding {
+    basis: 'year' | 'lifetime';
+    rank: number;
+    totalRanked: number;
+    percentile: number;
+    leader: WrappedStandingPerson | null;
+    rivals: (WrappedStandingPerson & { delta: number })[];
+    community: {
+        gardeners: number;
+        totalContributions: number;
+        averageActiveDays: number;
+    };
+}
+
+export interface WrappedRecords {
+    topDays: { date: string; count: number; weekday: number }[];
+    busiestWeek: { start: string; end: string; total: number } | null;
+    longestGap: { start: string; end: string; days: number } | null;
+    firstActive: string | null;
+    lastActive: string | null;
 }
 
 export interface WrappedArchetype {
     id: string;
     title: string;
-    emoji: string;
     description: string;
     traits: string[];
 }
 
 export interface WrapSnapshotData {
-    version: 1;
+    version: 2;
     year: number;
     generatedAt: string;
     source: WrappedSource;
@@ -157,6 +234,14 @@ export interface WrapSnapshotData {
         followers: number | null;
         publicRepos: number | null;
     };
+
+    records: WrappedRecords;
+
+    profile: WrappedGithubProfile | null;
+
+    collaborators: WrappedCollaborator[];
+
+    standing: WrappedStanding | null;
 }
 
 export const MONTH_LABELS = [
@@ -203,13 +288,15 @@ function round(value: number): number {
 }
 
 /**
- * Determine the first day of the year a snapshot actually covers. A Gardener who
- * joined in July should not be penalised for January–June.
+ * Determine the first day of the year a snapshot actually covers. GitHub account
+ * creation is the true start of a Gardener's code history; the Evergreeners join
+ * date is only a fallback for offline snapshots. This keeps streaks intact even
+ * for people who joined the platform mid-year.
  */
-function scopeStart(year: number, accountCreatedAt?: string | null): string {
+function scopeStart(year: number, historyStartedAt?: string | null): string {
     const jan1 = isoDate(year, 0, 1);
-    if (!accountCreatedAt) return jan1;
-    const created = new Date(accountCreatedAt);
+    if (!historyStartedAt) return jan1;
+    const created = new Date(historyStartedAt);
     if (Number.isNaN(created.getTime())) return jan1;
     const createdDate = created.toISOString().slice(0, 10);
     return createdDate > jan1 ? createdDate : jan1;
@@ -290,9 +377,14 @@ function computeStreaks(days: { date: string; count: number }[], start: string, 
     longestEnd: string | null;
     yearEnd: number;
     longestGapDays: number;
+    longestGapStart: string | null;
+    longestGapEnd: string | null;
 } {
     if (start > end) {
-        return { longest: 0, longestStart: null, longestEnd: null, yearEnd: 0, longestGapDays: 0 };
+        return {
+            longest: 0, longestStart: null, longestEnd: null,
+            yearEnd: 0, longestGapDays: 0, longestGapStart: null, longestGapEnd: null,
+        };
     }
 
     const counts = new Map(days.map((d) => [d.date, d.count]));
@@ -303,7 +395,10 @@ function computeStreaks(days: { date: string; count: number }[], start: string, 
     let runStart: string | null = null;
     let trailing = 0;
     let gap = 0;
+    let gapStart: string | null = null;
     let longestGap = 0;
+    let longestGapStart: string | null = null;
+    let longestGapEnd: string | null = null;
     let hasActive = false;
     let cursor = start;
 
@@ -312,8 +407,13 @@ function computeStreaks(days: { date: string; count: number }[], start: string, 
         if (count > 0) {
             // A gap only counts once activity resumes; this ignores leading and
             // trailing quiet stretches.
-            if (hasActive && gap > longestGap) longestGap = gap;
+            if (hasActive && gap > longestGap) {
+                longestGap = gap;
+                longestGapStart = gapStart;
+                longestGapEnd = addDays(cursor, -1);
+            }
             gap = 0;
+            gapStart = null;
             if (run === 0) runStart = cursor;
             run += 1;
             if (run > longest) {
@@ -323,6 +423,7 @@ function computeStreaks(days: { date: string; count: number }[], start: string, 
             }
             hasActive = true;
         } else {
+            if (gap === 0) gapStart = cursor;
             run = 0;
             runStart = null;
             gap += 1;
@@ -339,7 +440,15 @@ function computeStreaks(days: { date: string; count: number }[], start: string, 
         back = addDays(back, -1);
     }
 
-    return { longest, longestStart, longestEnd, yearEnd: trailing, longestGapDays: longestGap };
+    return {
+        longest,
+        longestStart,
+        longestEnd,
+        yearEnd: trailing,
+        longestGapDays: longestGap,
+        longestGapStart,
+        longestGapEnd,
+    };
 }
 
 function pickArchetype(input: {
@@ -363,7 +472,6 @@ function pickArchetype(input: {
         return {
             id: 'seedling',
             title: 'The Seedling',
-            emoji: '🌱',
             description: 'A quiet year in the garden. The soil is rested, and the next season is still yours to plant.',
             traits: ['Resting', 'Ready', 'Still growing'],
         };
@@ -371,11 +479,10 @@ function pickArchetype(input: {
 
     if (consistency >= 75 && longestStreak >= 30) {
         return {
-            id: 'evergreen',
-            title: 'The Evergreen',
-            emoji: '🌲',
+            id: 'constant',
+            title: 'The Constant',
             description: 'You did not wait for motivation. You built a rhythm that outlasted the seasons, and the garden stayed green.',
-            traits: ['Relentless', 'Consistent', 'Evergreen'],
+            traits: ['Relentless', 'Consistent', 'Unshaken'],
         };
     }
 
@@ -383,7 +490,6 @@ function pickArchetype(input: {
         return {
             id: 'streak_keeper',
             title: 'The Streak Keeper',
-            emoji: '🔥',
             description: 'A hundred days is not a habit. It is a decision repeated until it became part of who you are.',
             traits: ['Disciplined', 'Unbroken', 'On fire'],
         };
@@ -393,7 +499,6 @@ function pickArchetype(input: {
         return {
             id: 'daily_gardener',
             title: 'The Daily Gardener',
-            emoji: '🌿',
             description: 'You showed up so often that showing up stopped being a choice. The garden grew because you kept returning.',
             traits: ['Present', 'Patient', 'Proven'],
         };
@@ -403,7 +508,6 @@ function pickArchetype(input: {
         return {
             id: 'collaborator',
             title: 'The Collaborator',
-            emoji: '🤝',
             description: 'Your year was measured in reviews, conversations, and unblocked teammates. The work moved because you pushed it forward.',
             traits: ['Generous', 'Sharp', 'Team-first'],
         };
@@ -413,7 +517,6 @@ function pickArchetype(input: {
         return {
             id: 'monsoon',
             title: 'The Monsoon',
-            emoji: '🌧️',
             description: 'You saved it up and let it pour. One month carried the year, and the garden drank every drop.',
             traits: ['Explosive', 'Focused', 'Unstoppable'],
         };
@@ -423,7 +526,6 @@ function pickArchetype(input: {
         return {
             id: 'comeback',
             title: 'The Comeback',
-            emoji: '🌅',
             description: 'You stepped away, then came back stronger. The garden does not remember the gap; it remembers the return.',
             traits: ['Resilient', 'Honest', 'Back'],
         };
@@ -433,7 +535,6 @@ function pickArchetype(input: {
         return {
             id: 'grower',
             title: 'The Grower',
-            emoji: '📈',
             description: 'This year did not just repeat last year. It compounded it. You are clearly building something bigger than a streak.',
             traits: ['Rising', 'Building', 'Compounding'],
         };
@@ -442,7 +543,6 @@ function pickArchetype(input: {
     return {
         id: 'cultivator',
         title: 'The Cultivator',
-        emoji: '🌳',
         description: 'You kept the garden alive. Not every season is a harvest, but every season you showed up counts.',
         traits: ['Steady', 'Curious', 'Growing'],
     };
@@ -497,9 +597,53 @@ function buildNarrative(data: {
     return `${opener}${streakLine}${craft}${comparison} ${archetype.description}`;
 }
 
+function computeRecords(
+    days: { date: string; count: number; weekday: number }[],
+    start: string,
+    end: string,
+    longestGap: { start: string | null; end: string | null; days: number },
+): WrappedRecords {
+    const active = days.filter((day) => day.count > 0);
+    const topDays = [...active]
+        .sort((a, b) => b.count - a.count || a.date.localeCompare(b.date))
+        .slice(0, 5);
+
+    const counts = new Map(days.map((day) => [day.date, day.count]));
+    let busiestWeek: WrappedRecords['busiestWeek'] = null;
+    let cursor = start;
+    while (cursor <= end) {
+        let total = 0;
+        let probe = cursor;
+        for (let offset = 0; offset < 7 && probe <= end; offset += 1) {
+            total += counts.get(probe) || 0;
+            probe = addDays(probe, 1);
+        }
+        if (!busiestWeek || total > busiestWeek.total) {
+            busiestWeek = {
+                start: cursor,
+                end: addDays(probe, -1),
+                total,
+            };
+        }
+        cursor = addDays(cursor, 1);
+    }
+
+    return {
+        topDays,
+        busiestWeek: busiestWeek && busiestWeek.total > 0 ? busiestWeek : null,
+        longestGap: longestGap.days > 0 && longestGap.start && longestGap.end
+            ? { start: longestGap.start, end: longestGap.end, days: longestGap.days }
+            : null,
+        firstActive: active[0]?.date ?? null,
+        lastActive: active[active.length - 1]?.date ?? null,
+    };
+}
+
 export function computeWrappedStats(raw: WrappedRawYear, now: Date = new Date()): WrapSnapshotData {
     const year = raw.year;
-    const start = scopeStart(year, raw.accountCreatedAt);
+    // GitHub account creation (not the Evergreeners join date) defines how far
+    // back the year is in scope, so streaks that started on Jan 1 stay intact.
+    const start = scopeStart(year, raw.githubCreatedAt ?? raw.accountCreatedAt);
     const end = scopeEnd(year, now);
     const daysInScope = countScopeDays(start, end);
 
@@ -550,6 +694,11 @@ export function computeWrappedStats(raw: WrappedRawYear, now: Date = new Date())
     );
 
     const streak = computeStreaks(days, start, end);
+    const records = computeRecords(days, start, end, {
+        start: streak.longestGapStart,
+        end: streak.longestGapEnd,
+        days: streak.longestGapDays,
+    });
     const repoCount = raw.repositories.filter((r) => r.contributions > 0).length;
     const collaboration = raw.breakdown.pullRequests + raw.breakdown.issues + raw.breakdown.reviews;
     const commitTotal = raw.breakdown.commits > 0 ? raw.breakdown.commits : total;
@@ -616,7 +765,7 @@ export function computeWrappedStats(raw: WrappedRawYear, now: Date = new Date())
     });
 
     return {
-        version: 1,
+        version: 2,
         year,
         generatedAt: raw.generatedAt,
         source: raw.source,
@@ -670,6 +819,10 @@ export function computeWrappedStats(raw: WrappedRawYear, now: Date = new Date())
             followers: raw.followers,
             publicRepos: raw.publicRepos,
         },
+        records,
+        profile: raw.profile || null,
+        collaborators: raw.collaborators || [],
+        standing: raw.standing || null,
     };
 }
 

@@ -117,7 +117,77 @@ snapshot that is written once, stored forever, and rendered as a story.
 6. **Design for repeat years.** The route is `/wrapped/:year`; the archive is `/wrapped`.
    The yearly cron writes the previous year on Jan 2.
 
-## 4. Open questions (deliberately deferred)
+## 4. v2 upgrade research — sound, desktop, plurality (Dec 2026)
+
+The v2 pass asked three questions the v1 research did not: **should it have music, how
+does a story work on a desktop screen, and how do you show other people without turning
+into a leaderboard?**
+
+### 4.1 Music without shipping audio files
+
+| Finding | Consequence for us |
+| --- | --- |
+| Browsers block script-started audio. An `AudioContext` created before a gesture starts `suspended` and must be `resume()`d inside a click/keypress. Muted autoplay is allowed; unmuted autoplay is not. | The score **cannot** start on page load. We create the context lazily and start it on the first gesture (opening the story, pressing a key, tapping sound). The control shows `sound ready` until then, then `sound on`. |
+| Ambient engines in the wild are built from **detuned oscillator pairs + a low-passed sub + LFO-modulated filter/detune**, not from loops. Beating between slightly sharp oscillators is what makes a drone feel alive. | The pad is 3 detuned oscillators through a low-pass filter with a slow LFO on cutoff, plus a pentatonic motif that fires on a slow timer. No assets, no licensing, no CDN. |
+| Generated audio is worth it when **app state influences the sound**; static files are better when it does not. | Each scene gets its own root note/tempo feel from the palette, so the music tracks the story rather than looping over it. Volume is deliberately low and mutable in one click. |
+| Web Audio is universally supported; a drone needs only oscillators, a gain node and a filter. | Zero dependencies. The whole engine is ~200 lines in `src/lib/wrapped/music.ts`, so it also works offline inside the PWA. |
+
+Sources:
+
+- **MDN — Web Audio API best practices, autoplay policy** — create or resume the context
+  inside a user gesture; check `audioCtx.state === 'suspended'` and call `resume()`.
+  <https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices#autoplay_policy>
+- **MDN — Autoplay guide for media and Web Audio** — muted media may autoplay; audible
+  media needs interaction, an allowlist entry, or a permissions policy.
+  <https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Autoplay>
+- **DEV — "Making a Timer Notify Reliably"** — practical account of the audio autoplay
+  rules (audio needs a gesture; `play()` rejects with `NotAllowedError`; Web Audio starts
+  `suspended`), which is exactly the failure mode a "music starts automatically" feature
+  hits. <https://dev.to/wozo/making-a-timer-notify-reliably-notifications-api-audio-autoplay-rules-and-wake-lock-18j9>
+- **Aethvion Labs — Ambient Audio Engine** — procedural additive synthesis: multiple
+  oscillators with slow LFOs on frequency and amplitude; detuning creates interference;
+  noise through filters makes texture. <https://aethvionlabs.com/designandcreationtools/ambient-audio-engine>
+- **Static Bloom drone synth** — sine + slightly sharp triangle + low-passed saw sub +
+  filtered noise, two LFOs; notes that mobile browsers need a gesture to begin.
+  <https://www.supertibs.com/agent/ambient.html>
+- **DEV — "Generate Background Music from JSON in .NET"** — static assets are easier to
+  preview, ship and maintain; generate only when application state should drive the sound.
+  <https://dev.to/dharangutti/generate-background-music-from-json-in-net-1806>
+- **Samsung Internet Dev — Web Audio API, cool stuff** — oscillators synthesise sound from
+  scratch, "no audio files needed", which is why a zero-byte score is viable.
+  <https://medium.com/samsung-internet-dev/web-audio-api-cool-stuff-that-you-didnt-know-that-you-can-do-with-the-web-2-b4815c575df0>
+
+**Decision:** procedural ambient pad + pentatonic motif via Web Audio, gesture-gated, muted
+by default on first visit, preference persisted. No audio downloads, no licensing, no
+third-party player.
+
+### 4.2 Desktop is not a stretched phone
+
+The v1 player was a `100dvh` phone column. On a 1440 px screen that means a narrow strip
+with dead space either side, which reads as "mobile app" and undermines the "this is an
+event" feeling.
+
+- The recap format is **story-first**, but the artifact is consumed on laptops too. The
+  fix is not a different layout per slide — it is a **stage**: a bounded screen
+  (≤ 1180 × 860) centred on black, with its own border, shadow and edge affordances, like
+  a title sequence rather than a webpage.
+- Two-column slide bodies (`lg:grid-cols-*`) let a number and its explanation sit side by
+  side, so the eye has one focal point instead of a stack of centred text.
+- Keyboard and edge arrows only appear on the stage, because they are invisible on touch.
+
+### 4.3 Showing people without becoming a leaderboard
+
+From the v1 research, social comparison is one of the strongest Wrapped mechanics — but
+only when it is **a peer group, not a ranking of strangers**. Two rules carried into v2:
+
+1. **Same basis or nothing.** Rank only against wraps from the same year. If too few exist,
+   fall back to the Garden's all-time table and *say so on the slide*. Never mix a
+   year-scoped number with lifetime numbers and imply a fair comparison.
+2. **Neighbours, not the top 100.** Show the two people directly above and below you
+   ("closest rivals") plus the leader as a separate fact. The interesting number is the
+   gap you could close, not the person with 40× your contributions.
+
+## 5. Open questions (deliberately deferred)
 
 - **Time-of-day stats.** Requires commit-level timestamps or webhook history. Out of
   scope for v1; the badge system already has flags for late-night commits that can be

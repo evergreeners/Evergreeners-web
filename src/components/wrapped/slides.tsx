@@ -1,36 +1,36 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useReducedMotion } from 'framer-motion';
 import {
-    ArrowDownRight,
     ArrowRight,
     ArrowUpRight,
-    Boxes,
-    CalendarDays,
-    Flame,
     GitCommit,
     GitPullRequest,
     Github,
-    Layers,
     MessageSquare,
-    Minus,
-    Sparkles,
-    Star,
-    Trophy,
+    Users,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Logo } from '@/components/Logo';
 import type { WrapSnapshotData } from '@/lib/wrapped/types';
-import type { ArchetypeAccent } from '@/lib/wrapped/theme';
+import type { SceneId, ScenePalette } from '@/lib/wrapped/theme';
+import { scenePalette } from '@/lib/wrapped/theme';
 import {
+    compactNumber,
     comparisonSentence,
     formatDateRange,
     formatLongDate,
     formatNumber,
+    formatShortDate,
     monthAbbr,
+    weekdayAbbr,
 } from '@/lib/wrapped/format';
+import { SceneBackdrop } from './scenes';
+import { EvergreenSeal } from './EvergreenSeal';
 
 export interface SlideProps {
     data: WrapSnapshotData;
-    accent: ArchetypeAccent;
+    palette: ScenePalette;
     mode: 'owner' | 'public';
     views?: number;
     onShare?: () => void;
@@ -38,799 +38,1328 @@ export interface SlideProps {
     archiveHref?: string;
 }
 
+export type SlideViewProps = Omit<SlideProps, 'palette'>;
+
 export interface SlideDefinition {
     id: string;
     title: string;
-    Component: (props: SlideProps) => JSX.Element;
+    scene: SceneId;
+    Component: (props: SlideViewProps) => JSX.Element;
 }
 
-function Shell({
+// ─── Layout primitives ────────────────────────────────────────────────────────
+
+function Frame({
     children,
+    palette,
+    scene,
     className,
-    accent,
-    eyebrow,
+    align = 'stretch',
+    seed,
 }: {
     children: ReactNode;
+    palette: ScenePalette;
+    scene: SceneId;
     className?: string;
-    accent: ArchetypeAccent;
-    eyebrow?: string;
+    align?: 'center' | 'stretch';
+    seed?: number;
 }) {
     return (
-        <div
-            className={cn(
-                'relative flex h-full w-full flex-col overflow-y-auto no-scrollbar px-6 pb-24 pt-16 sm:px-8',
-                className,
-            )}
+        <section className="relative h-full w-full overflow-hidden" style={{ color: palette.ink }}>
+            <SceneBackdrop scene={scene} palette={palette} seed={seed} />
+            <div
+                className={cn(
+                    'relative z-10 flex h-full w-full flex-col overflow-y-auto no-scrollbar px-5 pb-16 pt-[74px] sm:px-8 lg:px-14 lg:pb-12 lg:pt-16',
+                    align === 'center' && 'justify-center',
+                    className,
+                )}
+            >
+                <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col lg:justify-center">
+                    {children}
+                </div>
+            </div>
+        </section>
+    );
+}
+
+function Eyebrow({ children, palette }: { children: ReactNode; palette: ScenePalette }) {
+    return (
+        <p
+            className="mb-3 font-mono text-[10px] font-bold uppercase tracking-[0.3em] lg:mb-4 lg:text-[11px]"
+            style={{ color: palette.accent }}
         >
-            {eyebrow ? (
-                <p
-                    className="mb-4 font-mono text-[10px] font-bold uppercase tracking-[0.28em]"
-                    style={{ color: accent.primary }}
-                >
-                    {eyebrow}
-                </p>
-            ) : null}
-            {children}
-        </div>
-    );
-}
-
-function Big({ children, className }: { children: ReactNode; className?: string }) {
-    return (
-        <div className={cn('font-black leading-[0.82] tracking-[-0.06em] text-white', className)}>
-            {children}
-        </div>
-    );
-}
-
-function Label({ children, color }: { children: ReactNode; color?: string }) {
-    return (
-        <p className="font-mono text-[10px] font-bold uppercase tracking-[0.24em]" style={{ color: color || '#71717a' }}>
             {children}
         </p>
     );
 }
 
-function CoverSlide({ data, accent }: SlideProps) {
+function Big({ children, className, style }: { children: ReactNode; className?: string; style?: React.CSSProperties }) {
     return (
-        <Shell accent={accent} className="justify-between">
-            <div className="flex items-center justify-between">
-                <Label color={accent.primary}>Evergreeners Wrapped</Label>
-                <span className="font-mono text-[10px] tracking-[0.2em] text-white/40">UTC</span>
-            </div>
+        <div
+            className={cn(
+                'font-black leading-[0.85] tracking-[-0.055em] tabular-nums',
+                className,
+            )}
+            style={style}
+        >
+            {children}
+        </div>
+    );
+}
 
-            <div className="flex flex-col items-center text-center">
-                <div
-                    className="mb-7 flex h-24 w-24 items-center justify-center rounded-full border text-4xl"
-                    style={{
-                        borderColor: `${accent.primary}55`,
-                        background: `radial-gradient(circle at 35% 30%, ${accent.primary}33, transparent 70%)`,
-                        boxShadow: `0 0 60px ${accent.glow}`,
-                    }}
-                >
-                    {data.gardener.avatarUrl ? (
-                        <img
-                            src={data.gardener.avatarUrl}
-                            alt={data.gardener.name}
-                            className="h-full w-full rounded-full object-cover"
-                        />
-                    ) : (
-                        <span>{data.identity.archetype.emoji}</span>
-                    )}
-                </div>
-                <p className="mb-2 font-mono text-xs uppercase tracking-[0.3em] text-white/50">
-                    {data.gardener.name}
-                </p>
-                <Big className="text-[7.5rem] sm:text-[8.5rem]" >{data.year}</Big>
-                <p
-                    className="mt-3 font-handwritten text-3xl"
-                    style={{ color: accent.primary }}
-                >
-                    your year, grown.
-                </p>
-            </div>
+function Muted({ children, palette, className }: { children: ReactNode; palette: ScenePalette; className?: string }) {
+    return <p className={cn('text-sm leading-relaxed lg:text-base', className)} style={{ color: palette.muted }}>{children}</p>;
+}
 
-            <div className="flex flex-col items-center gap-2 text-center">
-                <p className="max-w-[16rem] text-sm leading-relaxed text-white/55">
-                    {data.headline.totalContributions > 0
-                        ? 'A year of showing up, kept in one place. Tap through it.'
-                        : 'A quiet year in the garden. Tap through what still grew.'}
-                </p>
-                <span className="mt-3 flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.2em] text-white/35">
-                    Tap to begin <ArrowRight className="h-3 w-3" />
+function BrandBar({ palette, year, label }: { palette: ScenePalette; year: number; label?: string }) {
+    return (
+        <div className="mb-6 flex items-center justify-between gap-4 lg:mb-8">
+            <div className="flex items-center gap-2.5">
+                <span
+                    className="flex h-8 w-8 items-center justify-center rounded-md border bg-black/30 lg:h-9 lg:w-9"
+                    style={{ borderColor: `${palette.accent}44` }}
+                >
+                    <Logo className="h-5 w-5 lg:h-6 lg:w-6" />
+                </span>
+                <span className="font-mono text-[9px] font-bold uppercase tracking-[0.26em] lg:text-[10px]" style={{ color: palette.muted }}>
+                    Evergreeners {label || 'Wrapped'}
                 </span>
             </div>
-        </Shell>
+            <span className="font-mono text-[10px] font-bold tracking-[0.22em]" style={{ color: palette.accent }}>
+                {year}
+            </span>
+        </div>
     );
 }
 
-function BigNumberSlide({ data, accent }: SlideProps) {
-    const avg = data.headline.activeDays > 0
-        ? Math.round(data.headline.totalContributions / data.headline.activeDays)
-        : 0;
+function useCountUp(value: number, duration = 1200): number {
+    const reduced = useReducedMotion();
+    const [shown, setShown] = useState(reduced ? value : 0);
+
+    useEffect(() => {
+        if (reduced) {
+            setShown(value);
+            return;
+        }
+        let frame = 0;
+        const start = performance.now();
+        const tick = (now: number) => {
+            const progress = Math.min(1, (now - start) / duration);
+            setShown(Math.round(value * (1 - (1 - progress) ** 3)));
+            if (progress < 1) frame = requestAnimationFrame(tick);
+        };
+        frame = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(frame);
+    }, [duration, reduced, value]);
+
+    return shown;
+}
+
+function Avatar({
+    src,
+    name,
+    size = 44,
+    ring,
+}: {
+    src: string | null | undefined;
+    name: string;
+    size?: number;
+    ring: string;
+}) {
+    return src ? (
+        <img
+            src={src}
+            alt={name}
+            width={size}
+            height={size}
+            loading="lazy"
+            className="shrink-0 rounded-full object-cover"
+            style={{ width: size, height: size, boxShadow: `0 0 0 2px ${ring}` }}
+        />
+    ) : (
+        <span
+            className="grid shrink-0 place-items-center rounded-full font-mono text-xs font-bold uppercase"
+            style={{
+                width: size,
+                height: size,
+                backgroundColor: `${ring}22`,
+                color: ring,
+                boxShadow: `0 0 0 2px ${ring}55`,
+            }}
+        >
+            {name.slice(0, 1)}
+        </span>
+    );
+}
+
+function StatPill({ label, value, palette }: { label: string; value: string; palette: ScenePalette }) {
+    return (
+        <div
+            className="rounded-lg border px-3 py-2.5 backdrop-blur-sm lg:px-4 lg:py-3"
+            style={{ borderColor: `${palette.accent}26`, backgroundColor: 'rgba(0,0,0,0.28)' }}
+        >
+            <p className="font-mono text-[8px] font-bold uppercase tracking-[0.2em] lg:text-[9px]" style={{ color: palette.muted }}>
+                {label}
+            </p>
+            <p className="mt-1 text-lg font-black tabular-nums lg:text-2xl" style={{ color: palette.ink }}>{value}</p>
+        </div>
+    );
+}
+
+// ─── 01 · Cover ───────────────────────────────────────────────────────────────
+
+function CoverSlide({ data, palette }: SlideProps) {
+    return (
+        <Frame palette={palette} scene="dawn" align="center" seed={data.year}>
+            <div className="flex flex-col items-center text-center">
+                <span
+                    className="mb-8 flex h-20 w-20 items-center justify-center rounded-2xl border bg-black/30 lg:h-24 lg:w-24"
+                    style={{ borderColor: `${palette.accent}55`, boxShadow: `0 0 70px ${palette.accent}33` }}
+                >
+                    <Logo className="h-12 w-12 lg:h-14 lg:w-14" />
+                </span>
+                <Eyebrow palette={palette}>Evergreeners Wrapped</Eyebrow>
+                <h1 className="text-[clamp(2.4rem,10vw,5.5rem)] font-black leading-[0.88] tracking-[-0.055em]">
+                    Your year,
+                    <br />
+                    <span style={{ color: palette.accent }}>grown.</span>
+                </h1>
+                <Big className="mt-6 text-[clamp(3.4rem,17vw,9rem)] lg:mt-8" style={{ color: palette.ink }}>
+                    {data.year}
+                </Big>
+                <div className="mt-7 flex items-center gap-3 rounded-full border bg-black/30 py-2 pl-2 pr-5" style={{ borderColor: `${palette.accent}30` }}>
+                    <Avatar src={data.gardener.avatarUrl} name={data.gardener.name} size={38} ring={palette.accent} />
+                    <div className="text-left">
+                        <p className="text-sm font-bold leading-tight">{data.gardener.name}</p>
+                        <p className="font-mono text-[10px] leading-tight" style={{ color: palette.muted }}>
+                            @{data.gardener.username} · Gardener since {data.gardener.joinedYear}
+                        </p>
+                    </div>
+                </div>
+                <p className="mt-8 font-mono text-[9px] uppercase tracking-[0.3em]" style={{ color: palette.muted }}>
+                    22 moments · your Garden and your GitHub
+                </p>
+            </div>
+        </Frame>
+    );
+}
+
+// ─── 02 · Headline ────────────────────────────────────────────────────────────
+
+function HeadlineSlide({ data, palette }: SlideProps) {
+    const total = useCountUp(data.headline.totalContributions);
+    const source = data.source === 'github' ? 'GitHub contribution graph' : 'your synced Garden calendar';
 
     return (
-        <Shell accent={accent} eyebrow="The big number">
-            <div className="flex flex-1 flex-col justify-center">
-                <Big className="text-[5.2rem] sm:text-[6.4rem]">
-                    {formatNumber(data.headline.totalContributions)}
-                </Big>
-                <p className="mt-2 font-mono text-xs uppercase tracking-[0.28em] text-white/45">
-                    contributions
-                </p>
-                <p className="mt-6 max-w-[18rem] text-[15px] leading-relaxed text-white/70">
-                    {avg > 0
-                        ? `That is about ${avg} contributions every day you showed up.`
-                        : 'No contributions recorded. Rest is part of the practice.'}
-                </p>
-
-                {data.breakdown.restricted > 0 ? (
-                    <p className="mt-4 inline-flex w-fit rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[11px] text-white/50">
-                        + {formatNumber(data.breakdown.restricted)} private contributions
+        <Frame palette={palette} scene="signal" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The headline</Eyebrow>
+            <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-end lg:gap-14">
+                <div>
+                    <Big className="text-[clamp(4.5rem,26vw,15rem)]" style={{ color: palette.ink }}>
+                        {formatNumber(total)}
+                    </Big>
+                    <p className="mt-2 text-2xl font-black tracking-tight lg:text-4xl" style={{ color: palette.accent }}>
+                        contributions.
                     </p>
-                ) : null}
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 border-t border-white/10 pt-5">
-                <div>
-                    <Label color={accent.primary}>Active days</Label>
-                    <p className="mt-1 text-3xl font-black text-white">{data.headline.activeDays}</p>
-                    <p className="text-[11px] text-white/40">of {data.headline.daysInScope} in scope</p>
                 </div>
-                <div>
-                    <Label color={accent.primary}>Consistency</Label>
-                    <p className="mt-1 text-3xl font-black text-white">{data.headline.consistency}%</p>
-                    <p className="text-[11px] text-white/40">days you showed up</p>
+                <div className="space-y-3">
+                    <Muted palette={palette}>
+                        Counted from {source}. Every commit, pull request, issue and review that touched a repository in {data.year}.
+                    </Muted>
+                    <div className="grid grid-cols-2 gap-2.5">
+                        <StatPill label="Active days" value={`${data.headline.activeDays}`} palette={palette} />
+                        <StatPill label="Days in scope" value={`${data.headline.daysInScope}`} palette={palette} />
+                        <StatPill label="Consistency" value={`${data.headline.consistency}%`} palette={palette} />
+                        <StatPill label="Garden score" value={`${data.headline.evergreenScore}`} palette={palette} />
+                    </div>
                 </div>
             </div>
-        </Shell>
+        </Frame>
     );
 }
 
-function HeatmapSlide({ data, accent }: SlideProps) {
-    const counts = new Map(data.calendar.days.map((day) => [day.date, day.count]));
+// ─── 03 · Consistency ring ────────────────────────────────────────────────────
+
+function ConsistencySlide({ data, palette }: SlideProps) {
+    const value = useCountUp(data.headline.consistency);
+    const circumference = 2 * Math.PI * 62;
+    const offset = circumference - (Math.min(100, data.headline.consistency) / 100) * circumference;
+
+    return (
+        <Frame palette={palette} scene="orbit" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <div className="grid gap-8 lg:grid-cols-2 lg:items-center lg:gap-16">
+                <div className="relative mx-auto h-56 w-56 shrink-0 lg:h-72 lg:w-72">
+                    <svg viewBox="0 0 160 160" className="h-full w-full -rotate-90">
+                        <circle cx="80" cy="80" r="62" fill="none" stroke={`${palette.accent}22`} strokeWidth="9" />
+                        <circle
+                            cx="80"
+                            cy="80"
+                            r="62"
+                            fill="none"
+                            stroke={palette.accent}
+                            strokeWidth="9"
+                            strokeLinecap="round"
+                            strokeDasharray={circumference}
+                            strokeDashoffset={offset}
+                            style={{ transition: 'stroke-dashoffset 1.4s cubic-bezier(0.22,1,0.36,1)' }}
+                        />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center">
+                        <Big className="text-6xl lg:text-7xl">{value}%</Big>
+                        <span className="font-mono text-[9px] uppercase tracking-[0.24em]" style={{ color: palette.muted }}>of the year</span>
+                    </div>
+                </div>
+                <div>
+                    <Eyebrow palette={palette}>Your rhythm</Eyebrow>
+                    <h2 className="text-[clamp(1.9rem,6vw,3.4rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                        {data.headline.activeDays} days you showed up.
+                    </h2>
+                    <Muted palette={palette} className="mt-4 max-w-md">
+                        Out of {data.headline.daysInScope} days in scope. Consistency is not about the size of a day; it is about the return.
+                    </Muted>
+                    <div className="mt-6 grid grid-cols-2 gap-2.5">
+                        <StatPill label="Best month" value={data.headline.bestMonth.label} palette={palette} />
+                        <StatPill label="Favourite day" value={weekdayAbbr(data.headline.favouriteWeekday.weekday)} palette={palette} />
+                    </div>
+                </div>
+            </div>
+        </Frame>
+    );
+}
+
+// ─── 04 · Longest streak ──────────────────────────────────────────────────────
+
+function StreakSlide({ data, palette }: SlideProps) {
+    const streak = data.streaks.longest;
+    const range = formatDateRange(data.streaks.longestStart, data.streaks.longestEnd);
+
+    return (
+        <Frame palette={palette} scene="ember" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The long run</Eyebrow>
+            <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-center lg:gap-14">
+                <div>
+                    <div className="flex items-end gap-3">
+                        <Big className="text-[clamp(5rem,25vw,12rem)]" style={{ color: palette.accent }}>
+                            {streak}
+                        </Big>
+                        <p className="pb-3 text-2xl font-black lg:pb-6 lg:text-4xl">days</p>
+                    </div>
+                    <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.24em]" style={{ color: palette.muted }}>
+                        {range || 'No active run recorded'}
+                    </p>
+                </div>
+                <div className="space-y-3">
+                    <Muted palette={palette}>
+                        {streak >= 30
+                            ? `${streak} days in a row is not luck. Something kept pulling you back to the work.`
+                            : streak > 0
+                                ? 'Short runs still count. The return is the habit.'
+                                : 'No streak this year — the calendar is still yours to fill.'}
+                    </Muted>
+                    <div className="grid grid-cols-2 gap-2.5">
+                        <StatPill label="Streak at year end" value={`${data.streaks.yearEnd}d`} palette={palette} />
+                        <StatPill label="Longest pause" value={`${data.streaks.longestGapDays}d`} palette={palette} />
+                    </div>
+                    <p className="font-mono text-[9px] leading-relaxed tracking-wide" style={{ color: palette.muted }}>
+                        Counted inside {data.year} only, from your GitHub history start — so a January run is never cut short.
+                    </p>
+                </div>
+            </div>
+        </Frame>
+    );
+}
+
+// ─── 05 · Calendar heatmap ────────────────────────────────────────────────────
+
+function CalendarSlide({ data, palette }: SlideProps) {
+    const [selected, setSelected] = useState<{ date: string; count: number } | null>(null);
     const year = data.year;
-    const first = new Date(Date.UTC(year, 0, 1));
-    const lastDay = data.calendar.days.length
-        ? new Date(`${data.calendar.days[data.calendar.days.length - 1].date}T00:00:00Z`)
-        : new Date(Date.UTC(year, 11, 31));
-    const offset = first.getUTCDay();
-    const totalDays = Math.floor((Date.UTC(lastDay.getUTCFullYear(), lastDay.getUTCMonth(), lastDay.getUTCDate()) - first.getTime()) / 86400000) + 1;
-    const cells: { date: string; count: number }[] = [];
-    for (let i = 0; i < offset; i += 1) cells.push({ date: '', count: -1 });
-    for (let i = 0; i < totalDays; i += 1) {
-        const date = new Date(first.getTime() + i * 86400000).toISOString().slice(0, 10);
-        cells.push({ date, count: counts.get(date) || 0 });
-    }
+    const counts = useMemo(() => new Map(data.calendar.days.map((day) => [day.date, day.count])), [data.calendar.days]);
     const max = Math.max(1, ...data.calendar.days.map((day) => day.count));
 
-    const level = (count: number) => {
-        if (count <= 0) return 'rgba(255,255,255,0.05)';
+    const weeks = useMemo(() => {
+        const first = new Date(Date.UTC(year, 0, 1));
+        const startOffset = first.getUTCDay();
+        const cells: ({ date: string; count: number } | null)[][] = [];
+        let current: ({ date: string; count: number } | null)[] = Array.from({ length: startOffset }, () => null);
+        for (let day = 0; day < 366; day += 1) {
+            const date = new Date(Date.UTC(year, 0, 1 + day));
+            if (date.getUTCFullYear() !== year) break;
+            const iso = date.toISOString().slice(0, 10);
+            current.push({ date: iso, count: counts.get(iso) || 0 });
+            if (current.length === 7) {
+                cells.push(current);
+                current = [];
+            }
+        }
+        if (current.length) cells.push([...current, ...Array.from({ length: 7 - current.length }, () => null)]);
+        return cells;
+    }, [counts, year]);
+
+    const shade = (count: number) => {
+        if (count <= 0) return `${palette.accent}14`;
         const ratio = count / max;
-        if (ratio < 0.25) return `${accent.primary}44`;
-        if (ratio < 0.5) return `${accent.primary}77`;
-        if (ratio < 0.75) return `${accent.primary}aa`;
-        return accent.primary;
+        return `${palette.accent}${Math.round(40 + ratio * 200).toString(16).padStart(2, '0')}`;
     };
 
     return (
-        <Shell accent={accent} eyebrow="The garden">
-            <h2 className="text-3xl font-black leading-tight tracking-tight text-white">
-                Every square is a day<br />you kept going.
-            </h2>
-            <p className="mt-2 text-sm text-white/55">
-                {formatNumber(data.headline.totalContributions)} contributions across {data.headline.activeDays} active days.
-            </p>
-
-            <div className="mt-8 overflow-hidden rounded-2xl border border-white/10 bg-black/30 p-4">
-                <div
-                    className="grid grid-flow-col grid-rows-7 gap-[3px]"
-                    aria-label={`Contribution heatmap for ${year}`}
-                >
-                    {cells.map((cell, index) => (
-                        <div
-                            key={`${cell.date}-${index}`}
-                            title={cell.date ? `${cell.date}: ${cell.count} contributions` : undefined}
-                            className="h-[9px] w-[9px] rounded-[2px] sm:h-[10px] sm:w-[10px]"
-                            style={{ backgroundColor: cell.count < 0 ? 'transparent' : level(cell.count) }}
-                        />
-                    ))}
-                </div>
-                <div className="mt-4 flex items-center justify-between">
-                    <div className="flex gap-1">
-                        {['Jan', 'Mar', 'May', 'Jul', 'Sep', 'Nov'].map((month) => (
-                            <span key={month} className="w-9 font-mono text-[8px] uppercase tracking-wider text-white/30">
-                                {month}
-                            </span>
+        <Frame palette={palette} scene="constellation" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The whole year at once</Eyebrow>
+            <div className="grid gap-6 lg:grid-cols-[1.35fr_0.65fr] lg:items-center lg:gap-12">
+                <div>
+                    <div
+                        className="flex gap-[3px] overflow-hidden rounded-md border p-2 lg:gap-1 lg:p-3"
+                        style={{ borderColor: `${palette.accent}22`, backgroundColor: 'rgba(0,0,0,0.35)' }}
+                    >
+                        {weeks.map((week, weekIndex) => (
+                            <div key={weekIndex} className="grid flex-1 grid-rows-7 gap-[3px] lg:gap-1">
+                                {week.map((day, dayIndex) =>
+                                    day ? (
+                                        <button
+                                            key={day.date}
+                                            type="button"
+                                            onClick={() => setSelected(day)}
+                                            onMouseEnter={() => setSelected(day)}
+                                            aria-label={`${day.date}: ${day.count} contributions`}
+                                            className="aspect-[1/1.35] w-full rounded-[1px] transition-transform hover:scale-[1.25]"
+                                            style={{ backgroundColor: shade(day.count) }}
+                                        />
+                                    ) : (
+                                        <span key={`empty-${dayIndex}`} className="aspect-square w-full" />
+                                    ),
+                                )}
+                            </div>
                         ))}
                     </div>
-                    <div className="flex items-center gap-1.5 text-[9px] text-white/30">
-                        Less
-                        {[0.05, 0.25, 0.5, 0.75, 1].map((opacity, index) => (
-                            <span
-                                key={index}
-                                className="h-2 w-2 rounded-[1px]"
-                                style={{ backgroundColor: index === 0 ? 'rgba(255,255,255,0.05)' : `${accent.primary}${['44', '77', 'aa', 'ff'][index - 1]}` }}
-                            />
-                        ))}
-                        More
+                    <div className="mt-3 flex items-center justify-between font-mono text-[9px] uppercase tracking-[0.18em]" style={{ color: palette.muted }}>
+                        <span>Jan</span>
+                        <span>Apr</span>
+                        <span>Jul</span>
+                        <span>Oct</span>
+                        <span>Dec</span>
                     </div>
                 </div>
-            </div>
-
-            <div className="mt-6 flex items-center gap-2 text-sm text-white/60">
-                <CalendarDays className="h-4 w-4" style={{ color: accent.primary }} />
-                <span>
-                    First contribution {data.calendar.days.find((day) => day.count > 0)?.date
-                        ? formatLongDate(data.calendar.days.find((day) => day.count > 0)!.date)
-                        : '— not recorded'}
-                </span>
-            </div>
-        </Shell>
-    );
-}
-
-function StreakSlide({ data, accent }: SlideProps) {
-    return (
-        <Shell accent={accent} eyebrow="The streak" className="justify-between">
-            <div className="flex flex-1 flex-col justify-center">
-                <Flame
-                    className="mb-6 h-10 w-10"
-                    style={{ color: accent.primary, filter: `drop-shadow(0 0 24px ${accent.glow})` }}
-                />
-                <Big className="text-[6rem] sm:text-[7rem]">
-                    {data.streaks.longest}
-                    <span className="text-[2rem] font-bold text-white/40">d</span>
-                </Big>
-                <p className="mt-2 font-mono text-xs uppercase tracking-[0.28em] text-white/45">
-                    longest streak
-                </p>
-                <p className="mt-5 max-w-[18rem] text-[15px] leading-relaxed text-white/70">
-                    {data.streaks.longest > 0
-                        ? `${formatDateRange(data.streaks.longestStart, data.streaks.longestEnd)}. Not a sprint — a rhythm.`
-                        : 'No streak this year. The next one starts the day you return.'}
-                </p>
-            </div>
-
-            <div className="space-y-3 border-t border-white/10 pt-5">
-                <div className="flex items-center justify-between">
-                    <span className="text-sm text-white/50">Streak at year end</span>
-                    <span className="font-mono text-sm font-bold text-white">{data.streaks.yearEnd} days</span>
-                </div>
-                <div className="flex items-center justify-between">
-                    <span className="text-sm text-white/50">Longest break</span>
-                    <span className="font-mono text-sm font-bold text-white">{data.streaks.longestGapDays} days</span>
-                </div>
-                <div className="flex items-center justify-between">
-                    <span className="text-sm text-white/50">Active days</span>
-                    <span className="font-mono text-sm font-bold text-white">{data.streaks.activeDays}</span>
-                </div>
-            </div>
-        </Shell>
-    );
-}
-
-function PeakSlide({ data, accent }: SlideProps) {
-    const maxMonth = Math.max(1, ...data.calendar.monthly.map((month) => month.total));
-
-    return (
-        <Shell accent={accent} eyebrow="The peak">
-            <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
-                <Label color={accent.primary}>Busiest day</Label>
-                <p className="mt-2 text-5xl font-black text-white">
-                    {data.headline.busiestDay.count}
-                </p>
-                <p className="mt-1 text-sm text-white/55">
-                    contributions on {formatLongDate(data.headline.busiestDay.date)}
-                </p>
-            </div>
-
-            <div className="mt-4 grid grid-cols-2 gap-3">
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <Label>Best month</Label>
-                    <p className="mt-2 text-xl font-black text-white">{data.headline.bestMonth.label}</p>
-                    <p className="text-xs text-white/45">{formatNumber(data.headline.bestMonth.total)} contributions</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <Label>Your day</Label>
-                    <p className="mt-2 text-xl font-black text-white">
-                        {data.headline.favouriteWeekday.label}
+                <div className="rounded-xl border p-4 backdrop-blur-sm lg:p-5" style={{ borderColor: `${palette.accent}26`, backgroundColor: 'rgba(0,0,0,0.3)' }}>
+                    <p className="font-mono text-[9px] uppercase tracking-[0.22em]" style={{ color: palette.accent }}>
+                        {selected ? formatLongDate(selected.date) : 'Hover a square'}
                     </p>
-                    <p className="text-xs text-white/45">{formatNumber(data.headline.favouriteWeekday.total)} contributions</p>
+                    <Big className="mt-2 text-4xl lg:text-5xl">
+                        {selected ? formatNumber(selected.count) : data.headline.activeDays}
+                    </Big>
+                    <p className="mt-1 text-xs" style={{ color: palette.muted }}>
+                        {selected ? 'contributions on that day' : 'active days this year'}
+                    </p>
+                    <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => (
+                            <span
+                                key={ratio}
+                                className="h-2.5 w-2.5 rounded-[1px]"
+                                style={{ backgroundColor: shade(ratio * max) }}
+                            />
+                        ))}
+                        <span className="ml-1 font-mono text-[9px]" style={{ color: palette.muted }}>quiet → loud</span>
+                    </div>
                 </div>
             </div>
+        </Frame>
+    );
+}
 
-            <div className="mt-6">
-                <Label color={accent.primary}>The year in months</Label>
-                <div className="mt-3 flex h-28 items-end gap-1.5">
-                    {data.calendar.monthly.map((month) => (
-                        <div key={month.month} className="flex flex-1 flex-col items-center gap-1.5">
-                            <div
-                                className="w-full rounded-t-[3px]"
+// ─── 06 · Months ──────────────────────────────────────────────────────────────
+
+function MonthsSlide({ data, palette }: SlideProps) {
+    const [selected, setSelected] = useState<number | null>(null);
+    const monthly = data.calendar.monthly;
+    const max = Math.max(1, ...monthly.map((month) => month.total));
+    const active = selected !== null ? monthly[selected] : null;
+
+    return (
+        <Frame palette={palette} scene="terrace">
+            <BrandBar palette={palette} year={data.year} />
+            <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                    <Eyebrow palette={palette}>Month by month</Eyebrow>
+                    <h2 className="text-[clamp(1.7rem,5.5vw,3rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                        {active ? `${active.label} had ${formatNumber(active.total)}.` : `Your loudest month was ${data.headline.bestMonth.label}.`}
+                    </h2>
+                </div>
+                <p className="font-mono text-[10px] uppercase tracking-[0.2em]" style={{ color: palette.muted }}>
+                    {formatNumber(data.headline.bestMonth.total)} peak
+                </p>
+            </div>
+            <div className="flex flex-1 items-end gap-1.5 lg:gap-2.5" style={{ minHeight: 180 }}>
+                {monthly.map((month, index) => {
+                    const height = Math.max(4, (month.total / max) * 100);
+                    const isBest = month.month === data.headline.bestMonth.month;
+                    return (
+                        <button
+                            key={month.month}
+                            type="button"
+                            onClick={() => setSelected(index === selected ? null : index)}
+                            onMouseEnter={() => setSelected(index)}
+                            className="group flex h-full flex-1 flex-col justify-end gap-2"
+                            aria-label={`${month.label}: ${month.total} contributions`}
+                        >
+                            <span
+                                className="w-full rounded-t-[3px] transition-all duration-500"
                                 style={{
-                                    height: `${Math.max(4, (month.total / maxMonth) * 88)}px`,
-                                    backgroundColor: month.total === maxMonth ? accent.primary : `${accent.primary}55`,
+                                    height: `${height}%`,
+                                    minHeight: 6,
+                                    backgroundColor: isBest ? palette.accent : `${palette.accent}55`,
+                                    boxShadow: selected === index ? `0 0 0 1px ${palette.ink}` : undefined,
                                 }}
-                                title={`${month.label}: ${month.total}`}
                             />
-                            <span className="font-mono text-[8px] uppercase text-white/30">
+                            <span className="font-mono text-[8px] uppercase tracking-wider lg:text-[10px]" style={{ color: isBest ? palette.accent : palette.muted }}>
                                 {monthAbbr(month.month).slice(0, 1)}
+                                <span className="hidden lg:inline">{monthAbbr(month.month).slice(1)}</span>
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+            <p className="mt-4 font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: palette.muted }}>
+                Tap a month · {active ? `${formatNumber(active.total)} contributions` : 'the shape of your year'}
+            </p>
+        </Frame>
+    );
+}
+
+// ─── 07 · Weekday rhythm ──────────────────────────────────────────────────────
+
+function RhythmSlide({ data, palette }: SlideProps) {
+    const weekdays = data.calendar.weekdays;
+    const max = Math.max(1, ...weekdays.map((day) => day.total));
+    const favourite = data.headline.favouriteWeekday;
+
+    return (
+        <Frame palette={palette} scene="rhythm" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <div className="grid gap-7 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-14">
+                <div>
+                    <Eyebrow palette={palette}>Your week has a shape</Eyebrow>
+                    <h2 className="text-[clamp(1.9rem,6vw,3.4rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                        {favourite.label} is your day.
+                    </h2>
+                    <Muted palette={palette} className="mt-3">
+                        {formatNumber(favourite.total)} contributions landed on {favourite.label}s — your most reliable slot in the week.
+                    </Muted>
+                </div>
+                <div className="space-y-2.5">
+                    {weekdays.map((day) => (
+                        <div key={day.weekday} className="flex items-center gap-3">
+                            <span className="w-9 font-mono text-[10px] uppercase tracking-wider" style={{ color: palette.muted }}>
+                                {weekdayAbbr(day.weekday)}
+                            </span>
+                            <div className="h-3.5 flex-1 overflow-hidden rounded-[2px]" style={{ backgroundColor: `${palette.accent}14` }}>
+                                <div
+                                    className="h-full rounded-[2px] transition-[width] duration-700"
+                                    style={{
+                                        width: `${Math.max(3, (day.total / max) * 100)}%`,
+                                        backgroundColor: day.weekday === favourite.weekday ? palette.accent : `${palette.accent}66`,
+                                    }}
+                                />
+                            </div>
+                            <span className="w-12 text-right font-mono text-[10px] tabular-nums" style={{ color: palette.muted }}>
+                                {compactNumber(day.total)}
                             </span>
                         </div>
                     ))}
                 </div>
             </div>
-        </Shell>
+        </Frame>
     );
 }
 
-function CraftSlide({ data, accent }: SlideProps) {
-    return (
-        <Shell accent={accent} eyebrow="The craft">
-            <h2 className="text-3xl font-black leading-tight tracking-tight text-white">
-                What you reached for<br />most often.
-            </h2>
+// ─── 08 · Peaks ───────────────────────────────────────────────────────────────
 
-            {data.languages.length === 0 ? (
-                <div className="mt-10 rounded-2xl border border-dashed border-white/15 p-6 text-sm text-white/50">
-                    No language breakdown was recorded for this year. Your repositories still know.
+function PeaksSlide({ data, palette }: SlideProps) {
+    const records = data.records;
+    const topDays = records?.topDays || [];
+    const busiest = data.headline.busiestDay;
+
+    return (
+        <Frame palette={palette} scene="peak" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The peaks</Eyebrow>
+            <div className="grid gap-8 lg:grid-cols-[1fr_1fr] lg:items-center lg:gap-14">
+                <div>
+                    <Big className="text-[clamp(3.6rem,15vw,7rem)]">{formatNumber(busiest.count)}</Big>
+                    <p className="mt-1 text-lg font-bold lg:text-2xl">on {formatLongDate(busiest.date)}</p>
+                    <Muted palette={palette} className="mt-3 max-w-sm">
+                        Your single busiest day. {records?.busiestWeek ? `The week of ${formatShortDate(records.busiestWeek.start)} carried ${formatNumber(records.busiestWeek.total)} in total.` : ''}
+                    </Muted>
                 </div>
-            ) : (
-                <div className="mt-8 space-y-5">
-                    {data.languages.map((language, index) => (
+                <div className="space-y-2">
+                    {topDays.map((day, index) => (
+                        <div
+                            key={day.date}
+                            className="flex items-center gap-3 rounded-lg border px-3 py-2.5"
+                            style={{ borderColor: `${palette.accent}1f`, backgroundColor: 'rgba(0,0,0,0.25)' }}
+                        >
+                            <span className="font-mono text-[10px]" style={{ color: palette.accent }}>{String(index + 1).padStart(2, '0')}</span>
+                            <span className="flex-1 text-sm font-semibold">{formatLongDate(day.date)}</span>
+                            <span className="font-mono text-sm tabular-nums" style={{ color: palette.accent }}>{formatNumber(day.count)}</span>
+                        </div>
+                    ))}
+                </div>
+            </div>
+        </Frame>
+    );
+}
+
+// ─── 09 · Languages ───────────────────────────────────────────────────────────
+
+function LanguagesSlide({ data, palette }: SlideProps) {
+    const languages = data.languages.slice(0, 6);
+    if (languages.length === 0) {
+        return (
+            <Frame palette={palette} scene="prism" align="center">
+                <BrandBar palette={palette} year={data.year} />
+                <Eyebrow palette={palette}>The craft</Eyebrow>
+                <h2 className="text-3xl font-black">No language data recorded.</h2>
+                <Muted palette={palette} className="mt-3">Reconnect GitHub and regenerate to fill this room.</Muted>
+            </Frame>
+        );
+    }
+
+    return (
+        <Frame palette={palette} scene="prism" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The craft</Eyebrow>
+            <div className="grid gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-center lg:gap-14">
+                <div>
+                    <Big className="text-[clamp(2.6rem,9vw,4.6rem)] leading-[0.9]">{languages[0].name}</Big>
+                    <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.22em]" style={{ color: palette.accent }}>
+                        carried {languages[0].percent}% of your year
+                    </p>
+                    <div className="mt-5 flex h-3 overflow-hidden rounded-[2px]">
+                        {languages.map((language) => (
+                            <span
+                                key={language.name}
+                                style={{ width: `${Math.max(3, language.percent)}%`, backgroundColor: language.color }}
+                                title={`${language.name} ${language.percent}%`}
+                            />
+                        ))}
+                    </div>
+                </div>
+                <div className="space-y-3">
+                    {languages.map((language) => (
                         <div key={language.name}>
-                            <div className="mb-2 flex items-baseline justify-between">
-                                <div className="flex items-center gap-2">
-                                    <span
-                                        className="h-2.5 w-2.5 rounded-full"
-                                        style={{ backgroundColor: language.color }}
-                                    />
-                                    <span className={cn('text-sm', index === 0 ? 'font-bold text-white' : 'text-white/70')}>
-                                        {language.name}
-                                    </span>
-                                </div>
-                                <span className="font-mono text-xs text-white/40">{language.percent}%</span>
+                            <div className="flex items-center justify-between text-sm">
+                                <span className="flex items-center gap-2 font-semibold">
+                                    <span className="h-2.5 w-2.5 rounded-[1px]" style={{ backgroundColor: language.color }} />
+                                    {language.name}
+                                </span>
+                                <span className="font-mono text-xs tabular-nums" style={{ color: palette.muted }}>{language.percent}%</span>
                             </div>
-                            <div className="h-2 overflow-hidden rounded-full bg-white/[0.06]">
+                            <div className="mt-1 h-1.5 overflow-hidden rounded-[1px]" style={{ backgroundColor: `${palette.accent}12` }}>
                                 <div
-                                    className="h-full rounded-full"
-                                    style={{
-                                        width: `${Math.max(3, language.percent)}%`,
-                                        backgroundColor: language.color,
-                                        boxShadow: index === 0 ? `0 0 18px ${accent.glow}` : undefined,
-                                    }}
+                                    className="h-full rounded-[1px]"
+                                    style={{ width: `${Math.max(2, (language.percent / (languages[0].percent || 1)) * 100)}%`, backgroundColor: language.color }}
                                 />
                             </div>
                         </div>
                     ))}
                 </div>
-            )}
-
-            <p className="mt-8 text-xs leading-relaxed text-white/35">
-                Weighted by the repositories you contributed to, not raw bytes.
-            </p>
-        </Shell>
+            </div>
+        </Frame>
     );
 }
 
-function WorkSlide({ data, accent }: SlideProps) {
-    return (
-        <Shell accent={accent} eyebrow="The work">
-            <h2 className="text-3xl font-black leading-tight tracking-tight text-white">
-                The rooms where<br />the year happened.
-            </h2>
+// ─── 10 · Repositories ────────────────────────────────────────────────────────
 
-            {data.repositories.length === 0 ? (
-                <div className="mt-10 rounded-2xl border border-dashed border-white/15 p-6 text-sm text-white/50">
-                    No repository breakdown for this year. Private work stays private.
-                </div>
-            ) : (
-                <div className="mt-7 space-y-3">
-                    {data.repositories.map((repo, index) => (
-                        <a
-                            key={repo.nameWithOwner}
-                            href={repo.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 transition-colors hover:border-white/25 hover:bg-white/[0.06]"
-                        >
-                            <span
-                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-mono text-xs font-bold"
-                                style={{
-                                    backgroundColor: index === 0 ? `${accent.primary}22` : 'rgba(255,255,255,0.05)',
-                                    color: index === 0 ? accent.primary : 'rgba(255,255,255,0.45)',
-                                }}
-                            >
-                                {String(index + 1).padStart(2, '0')}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold text-white">{repo.nameWithOwner}</p>
-                                <div className="mt-0.5 flex items-center gap-3 text-[11px] text-white/40">
-                                    {repo.contributions > 0 ? (
-                                        <span className="flex items-center gap-1">
-                                            <GitCommit className="h-3 w-3" /> {formatNumber(repo.contributions)}
-                                        </span>
-                                    ) : null}
-                                    {repo.stars > 0 ? (
-                                        <span className="flex items-center gap-1">
-                                            <Star className="h-3 w-3" /> {formatNumber(repo.stars)}
-                                        </span>
-                                    ) : null}
-                                    {repo.language ? (
-                                        <span className="flex items-center gap-1">
-                                            <span
-                                                className="h-1.5 w-1.5 rounded-full"
-                                                style={{ backgroundColor: repo.color || accent.primary }}
-                                            />
-                                            {repo.language}
-                                        </span>
-                                    ) : null}
-                                </div>
-                            </div>
-                            <ArrowUpRight className="h-4 w-4 shrink-0 text-white/20 transition-colors group-hover:text-white/60" />
-                        </a>
-                    ))}
-                </div>
-            )}
-        </Shell>
+function RepositoriesSlide({ data, palette }: SlideProps) {
+    const repositories = data.repositories.slice(0, 5);
+    return (
+        <Frame palette={palette} scene="archive">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The rooms you worked in</Eyebrow>
+            <h2 className="mb-5 text-[clamp(1.7rem,5.5vw,3rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                {repositories.length} repositories carried the year.
+            </h2>
+            <div className="grid gap-2.5 lg:grid-cols-2 lg:gap-3">
+                {repositories.map((repo, index) => (
+                    <a
+                        key={repo.nameWithOwner}
+                        href={repo.url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="group flex items-center gap-3 rounded-xl border px-3.5 py-3 transition-colors lg:px-4 lg:py-4"
+                        style={{ borderColor: `${palette.accent}1f`, backgroundColor: 'rgba(0,0,0,0.28)' }}
+                    >
+                        <span className="font-mono text-[10px]" style={{ color: palette.accent }}>{String(index + 1).padStart(2, '0')}</span>
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold lg:text-base">{repo.nameWithOwner}</p>
+                            <p className="mt-0.5 flex items-center gap-2 font-mono text-[9px]" style={{ color: palette.muted }}>
+                                {repo.language ? (
+                                    <span className="flex items-center gap-1">
+                                        <span className="h-2 w-2 rounded-[1px]" style={{ backgroundColor: repo.color || palette.accent }} />
+                                        {repo.language}
+                                    </span>
+                                ) : null}
+                                {repo.stars > 0 ? <span>{compactNumber(repo.stars)} stars</span> : null}
+                            </p>
+                        </div>
+                        <span className="font-mono text-xs tabular-nums" style={{ color: palette.accent }}>
+                            {repo.contributions > 0 ? formatNumber(repo.contributions) : 'synced'}
+                        </span>
+                        <ArrowUpRight className="h-3.5 w-3.5 opacity-40 transition-opacity group-hover:opacity-100" />
+                    </a>
+                ))}
+            </div>
+        </Frame>
     );
 }
 
-function CollaborationSlide({ data, accent }: SlideProps) {
-    const total = data.breakdown.pullRequests + data.breakdown.issues + data.breakdown.reviews;
+// ─── 11 · Collaboration mix ───────────────────────────────────────────────────
+
+function CollaborationSlide({ data, palette }: SlideProps) {
+    const { breakdown } = data;
+    const stats = [
+        { label: 'Commits', value: breakdown.commits, icon: GitCommit },
+        { label: 'Pull requests', value: breakdown.pullRequests, icon: GitPullRequest },
+        { label: 'Issues', value: breakdown.issues, icon: MessageSquare },
+        { label: 'Reviews', value: breakdown.reviews, icon: Users },
+    ];
+    const social = breakdown.pullRequests + breakdown.issues + breakdown.reviews;
 
     return (
-        <Shell accent={accent} eyebrow="The collaboration">
-            <h2 className="text-3xl font-black leading-tight tracking-tight text-white">
-                Code is a team sport.
+        <Frame palette={palette} scene="flow" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>Beyond the commit</Eyebrow>
+            <h2 className="mb-6 text-[clamp(1.8rem,6vw,3.2rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                {social > 0 ? `${formatNumber(social)} moments of working with people.` : 'A year of deep, solo craft.'}
             </h2>
-
-            <div className="mt-8 grid grid-cols-3 gap-2">
-                {[
-                    { label: 'Pull requests', value: data.breakdown.pullRequests, icon: GitPullRequest },
-                    { label: 'Issues', value: data.breakdown.issues, icon: MessageSquare },
-                    { label: 'Reviews', value: data.breakdown.reviews, icon: Layers },
-                ].map((item) => (
-                    <div key={item.label} className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 text-center">
-                        <item.icon className="mx-auto mb-2 h-4 w-4" style={{ color: accent.primary }} />
-                        <p className="text-2xl font-black text-white">{formatNumber(item.value)}</p>
-                        <p className="mt-1 text-[9px] uppercase tracking-wider text-white/40">{item.label}</p>
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+                {stats.map((stat) => (
+                    <div
+                        key={stat.label}
+                        className="rounded-xl border p-3.5 lg:p-5"
+                        style={{ borderColor: `${palette.accent}22`, backgroundColor: 'rgba(0,0,0,0.28)' }}
+                    >
+                        <stat.icon className="h-4 w-4" style={{ color: palette.accent }} />
+                        <Big className="mt-3 text-3xl lg:text-5xl">{formatNumber(stat.value)}</Big>
+                        <p className="mt-1 font-mono text-[9px] uppercase tracking-[0.18em]" style={{ color: palette.muted }}>{stat.label}</p>
                     </div>
                 ))}
             </div>
-
-            <p className="mt-5 text-sm leading-relaxed text-white/60">
-                {total > 0
-                    ? `${formatNumber(total)} moments of opening a door for someone else, or asking someone to open one for you.`
-                    : 'A solo season. You kept the work moving on your own terms.'}
+            <p className="mt-5 font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: palette.muted }}>
+                {breakdown.restricted > 0 ? `${formatNumber(breakdown.restricted)} private contributions included` : 'All contributions counted'}
             </p>
-
-            <div className="mt-7 space-y-3">
-                {data.highlights.popularPullRequest ? (
-                    <a
-                        href={data.highlights.popularPullRequest.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition-colors hover:bg-white/[0.06]"
-                    >
-                        <Label color={accent.primary}>A pull request that mattered</Label>
-                        <p className="mt-1 line-clamp-2 text-sm font-medium text-white">
-                            {data.highlights.popularPullRequest.title}
-                        </p>
-                        <p className="mt-1 font-mono text-[10px] text-white/35">
-                            {data.highlights.popularPullRequest.repo}
-                        </p>
-                    </a>
-                ) : null}
-                {data.highlights.popularIssue ? (
-                    <a
-                        href={data.highlights.popularIssue.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="block rounded-2xl border border-white/10 bg-white/[0.03] p-4 transition-colors hover:bg-white/[0.06]"
-                    >
-                        <Label color={accent.primary}>An issue worth remembering</Label>
-                        <p className="mt-1 line-clamp-2 text-sm font-medium text-white">
-                            {data.highlights.popularIssue.title}
-                        </p>
-                        <p className="mt-1 font-mono text-[10px] text-white/35">
-                            {data.highlights.popularIssue.repo}
-                        </p>
-                    </a>
-                ) : null}
-            </div>
-        </Shell>
+        </Frame>
     );
 }
 
-function DeltaSlide({ data, accent }: SlideProps) {
-    const previous = data.comparison.previousTotal || 0;
-    const current = data.headline.totalContributions;
-    const max = Math.max(previous, current, 1);
-    const direction = data.comparison.direction;
-    const isFirstYear = direction === 'new' || data.comparison.previousTotal === null;
-    const DirectionIcon = direction === 'up'
-        ? ArrowUpRight
-        : direction === 'down'
-            ? ArrowDownRight
-            : Minus;
-    const heading = isFirstYear
-        ? 'Your first year in the garden.'
-        : direction === 'down'
-            ? 'A quieter season.'
-            : direction === 'flat'
-                ? 'A steady season.'
-                : 'Bigger than last year.';
+// ─── 12 · Signature work ──────────────────────────────────────────────────────
+
+function SignatureSlide({ data, palette }: SlideProps) {
+    const { popularIssue, popularPullRequest } = data.highlights;
+    return (
+        <Frame palette={palette} scene="spotlight" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The ones that mattered</Eyebrow>
+            <div className="grid gap-3 lg:grid-cols-2 lg:gap-4">
+                {[
+                    { label: 'Signature pull request', item: popularPullRequest, icon: GitPullRequest },
+                    { label: 'Signature issue', item: popularIssue, icon: MessageSquare },
+                ].map(({ label, item, icon: Icon }) => (
+                    <a
+                        key={label}
+                        href={item?.url || '#'}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className={cn(
+                            'flex flex-col rounded-2xl border p-4 transition-colors lg:p-5',
+                            !item && 'pointer-events-none opacity-60',
+                        )}
+                        style={{ borderColor: `${palette.accent}26`, backgroundColor: 'rgba(0,0,0,0.32)' }}
+                    >
+                        <div className="mb-3 flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: palette.accent }}>
+                            <Icon className="h-3.5 w-3.5" />
+                            {label}
+                        </div>
+                        <p className="line-clamp-3 text-base font-bold leading-snug lg:text-xl">
+                            {item?.title || 'No standout activity recorded for this year.'}
+                        </p>
+                        <p className="mt-auto pt-3 font-mono text-[9px]" style={{ color: palette.muted }}>
+                            {item?.repo || 'GitHub'}
+                        </p>
+                    </a>
+                ))}
+            </div>
+            <Muted palette={palette} className="mt-5 max-w-2xl">
+                GitHub picks these from the most-discussed work you touched this year — the threads where your name carried furthest.
+            </Muted>
+        </Frame>
+    );
+}
+
+// ─── 13 · GitHub twin ─────────────────────────────────────────────────────────
+
+function TwinSlide({ data, palette }: SlideProps) {
+    const profile = data.profile;
+    if (!profile) {
+        return (
+            <Frame palette={palette} scene="twin" align="center">
+                <BrandBar palette={palette} year={data.year} />
+                <Eyebrow palette={palette}>The GitHub twin</Eyebrow>
+                <h2 className="text-[clamp(1.9rem,6vw,3.2rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                    This wrap came from your synced Garden, not GitHub.
+                </h2>
+                <Muted palette={palette} className="mt-4 max-w-lg">
+                    Reconnect GitHub and regenerate {data.year} to unlock the twin profile: account age, stars, followers, organizations and lifetime merged work.
+                </Muted>
+                <Link
+                    to="/settings"
+                    className="mt-6 inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs font-bold"
+                    style={{ backgroundColor: palette.accent, color: '#04120c' }}
+                >
+                    <Github className="h-4 w-4" /> Connect GitHub
+                </Link>
+            </Frame>
+        );
+    }
+
+    const facts = [
+        { label: 'Account age', value: profile.accountAgeYears !== null ? `${profile.accountAgeYears}y` : '—' },
+        { label: 'Public repos', value: formatNumber(profile.publicRepos) },
+        { label: 'Followers', value: formatNumber(profile.followers) },
+        { label: 'Following', value: formatNumber(profile.following) },
+        { label: 'Stars earned', value: formatNumber(profile.totalStars) },
+        { label: 'Top repo stars', value: profile.topStarredRepos[0] ? formatNumber(profile.topStarredRepos[0].stars) : '—' },
+    ];
 
     return (
-        <Shell accent={accent} eyebrow="The delta">
-            <h2 className="text-3xl font-black leading-tight tracking-tight text-white">
-                {heading}
-            </h2>
-            <p className="mt-3 text-sm leading-relaxed text-white/60">
-                {comparisonSentence(data)}
-            </p>
+        <Frame palette={palette} scene="twin">
+            <BrandBar palette={palette} year={data.year} label="Twin" />
+            <div className="grid gap-7 lg:grid-cols-[0.85fr_1.15fr] lg:items-center lg:gap-12">
+                <div>
+                    <Eyebrow palette={palette}>The GitHub twin</Eyebrow>
+                    <h2 className="text-[clamp(1.9rem,6vw,3.4rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                        @{profile.login}
+                    </h2>
+                    <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.2em]" style={{ color: palette.muted }}>
+                        {profile.createdAt ? `on GitHub since ${formatLongDate(profile.createdAt)}` : 'GitHub identity'}
+                    </p>
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                        {profile.organizations.slice(0, 6).map((org) => (
+                            <span
+                                key={org.login}
+                                className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold"
+                                style={{ borderColor: `${palette.accent}33`, color: palette.muted }}
+                            >
+                                {org.avatarUrl ? (
+                                    <img src={org.avatarUrl} alt="" className="h-4 w-4 rounded-sm" loading="lazy" />
+                                ) : null}
+                                {org.login}
+                            </span>
+                        ))}
+                    </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-3 lg:gap-3">
+                    {facts.map((fact) => (
+                        <StatPill key={fact.label} label={fact.label} value={fact.value} palette={palette} />
+                    ))}
+                </div>
+            </div>
+            {profile.topStarredRepos.length > 0 ? (
+                <div className="mt-6">
+                    <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.24em]" style={{ color: palette.accent }}>Most starred work</p>
+                    <div className="flex flex-wrap gap-2">
+                        {profile.topStarredRepos.slice(0, 4).map((repo) => (
+                            <a
+                                key={repo.nameWithOwner}
+                                href={repo.url}
+                                target="_blank"
+                                rel="noreferrer noopener"
+                                className="flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-semibold"
+                                style={{ borderColor: `${palette.accent}26`, backgroundColor: 'rgba(0,0,0,0.28)' }}
+                            >
+                                {repo.nameWithOwner}
+                                <span className="font-mono text-[10px]" style={{ color: palette.accent }}>{compactNumber(repo.stars)}</span>
+                            </a>
+                        ))}
+                    </div>
+                </div>
+            ) : null}
+        </Frame>
+    );
+}
 
-            <div className="mt-9 space-y-6">
-                {!isFirstYear ? (
-                    <div>
-                        <div className="mb-2 flex items-center justify-between">
-                            <Label>{data.year - 1}</Label>
-                            <span className="font-mono text-xs text-white/50">{formatNumber(previous)}</span>
+// ─── 14 · Twin contrast ───────────────────────────────────────────────────────
+
+function MirrorSlide({ data, palette }: SlideProps) {
+    const profile = data.profile;
+    const lifetime = profile?.lifetime;
+    const here = [
+        { label: 'Contributions', value: formatNumber(data.headline.totalContributions) },
+        { label: 'Active days', value: formatNumber(data.headline.activeDays) },
+        { label: 'Garden score', value: formatNumber(data.headline.evergreenScore) },
+        { label: 'Longest streak', value: `${data.streaks.longest}d` },
+    ];
+    const there = [
+        { label: 'Merged PRs', value: lifetime ? formatNumber(lifetime.mergedPullRequests) : '—' },
+        { label: 'Issues opened', value: lifetime ? formatNumber(lifetime.issues) : '—' },
+        { label: 'PRs reviewed', value: lifetime ? formatNumber(lifetime.reviews) : '—' },
+        { label: 'Stars earned', value: profile ? formatNumber(profile.totalStars) : '—' },
+    ];
+
+    return (
+        <Frame palette={palette} scene="mirror" align="center">
+            <BrandBar palette={palette} year={data.year} label="Twin" />
+            <Eyebrow palette={palette}>Two sides of the same Gardener</Eyebrow>
+            <div className="grid gap-3 lg:grid-cols-2 lg:gap-5">
+                {[
+                    { title: 'Here, in the Garden', sub: `${data.year} inside Evergreeners`, rows: here, accent: palette.accent },
+                    { title: 'There, on GitHub', sub: 'lifetime public footprint', rows: there, accent: palette.secondary },
+                ].map((side) => (
+                    <div
+                        key={side.title}
+                        className="rounded-2xl border p-4 lg:p-5"
+                        style={{ borderColor: `${palette.accent}26`, backgroundColor: 'rgba(0,0,0,0.3)' }}
+                    >
+                        <p className="text-sm font-black lg:text-base">{side.title}</p>
+                        <p className="mb-3 font-mono text-[9px] uppercase tracking-[0.18em]" style={{ color: palette.muted }}>{side.sub}</p>
+                        <div className="space-y-2">
+                            {side.rows.map((row) => (
+                                <div key={row.label} className="flex items-center justify-between border-b pb-1.5 text-sm" style={{ borderColor: `${palette.accent}14` }}>
+                                    <span style={{ color: palette.muted }}>{row.label}</span>
+                                    <span className="font-mono text-sm font-bold tabular-nums">{row.value}</span>
+                                </div>
+                            ))}
                         </div>
-                        <div className="h-3 overflow-hidden rounded-full bg-white/[0.06]">
+                    </div>
+                ))}
+            </div>
+            <Muted palette={palette} className="mt-4 text-center">
+                {profile
+                    ? 'The Garden measures this year. GitHub keeps the lifetime ledger.'
+                    : 'Connect GitHub to complete the other half of this mirror.'}
+            </Muted>
+        </Frame>
+    );
+}
+
+// ─── 15 · People ──────────────────────────────────────────────────────────────
+
+function PeopleSlide({ data, palette }: SlideProps) {
+    const collaborators = (data.collaborators || []).slice(0, 8);
+
+    if (collaborators.length === 0) {
+        return (
+            <Frame palette={palette} scene="chorus" align="center">
+                <BrandBar palette={palette} year={data.year} />
+                <Eyebrow palette={palette}>The people</Eyebrow>
+                <h2 className="text-[clamp(1.9rem,6vw,3.2rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                    No review threads to trace this year.
+                </h2>
+                <Muted palette={palette} className="mt-4 max-w-lg">
+                    Collaborators appear when you review, reply, or get reviewed on GitHub. The Garden got quieter, not smaller.
+                </Muted>
+            </Frame>
+        );
+    }
+
+    return (
+        <Frame palette={palette} scene="chorus">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The people in your year</Eyebrow>
+            <h2 className="mb-5 text-[clamp(1.8rem,5.5vw,3rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                {collaborators.length === 1 ? 'One name kept showing up.' : `${collaborators.length} names kept showing up.`}
+            </h2>
+            <div className="grid gap-2 lg:grid-cols-2 lg:gap-2.5">
+                {collaborators.map((person, index) => (
+                    <a
+                        key={person.login}
+                        href={person.url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="flex items-center gap-3 rounded-xl border px-3 py-2.5"
+                        style={{ borderColor: `${palette.accent}1f`, backgroundColor: 'rgba(0,0,0,0.26)' }}
+                    >
+                        <Avatar src={person.avatarUrl} name={person.name || person.login} size={34} ring={palette.accent} />
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold">{person.name || person.login}</p>
+                            <p className="truncate font-mono text-[9px]" style={{ color: palette.muted }}>@{person.login}</p>
+                        </div>
+                        <div className="text-right font-mono text-[9px]" style={{ color: palette.muted }}>
+                            <p style={{ color: palette.accent }}>{person.interactions} signals</p>
+                            <p>{person.reviews}r · {person.comments}c</p>
+                        </div>
+                        <span className="font-mono text-[9px]" style={{ color: `${palette.muted}88` }}>{String(index + 1).padStart(2, '0')}</span>
+                    </a>
+                ))}
+            </div>
+        </Frame>
+    );
+}
+
+// ─── 16 · Standing ────────────────────────────────────────────────────────────
+
+function StandingSlide({ data, palette }: SlideProps) {
+    const standing = data.standing;
+
+    if (!standing) {
+        return (
+            <Frame palette={palette} scene="arena" align="center">
+                <BrandBar palette={palette} year={data.year} />
+                <Eyebrow palette={palette}>Garden standings</Eyebrow>
+                <h2 className="text-[clamp(1.9rem,6vw,3.2rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                    Not enough wraps yet to rank {data.year}.
+                </h2>
+                <Muted palette={palette} className="mt-4 max-w-lg">
+                    Standings appear once other Gardeners generate their {data.year} wrap. Yours is already counted.
+                </Muted>
+            </Frame>
+        );
+    }
+
+    return (
+        <Frame palette={palette} scene="arena">
+            <BrandBar palette={palette} year={data.year} />
+            <div className="grid gap-7 lg:grid-cols-[0.9fr_1.1fr] lg:items-center lg:gap-12">
+                <div>
+                    <Eyebrow palette={palette}>
+                        {standing.basis === 'year' ? `Garden standings · ${data.year}` : 'All-time Garden standings'}
+                    </Eyebrow>
+                    <div className="flex items-end gap-3">
+                        <Big className="text-[clamp(4rem,16vw,8rem)]" style={{ color: palette.accent }}>#{standing.rank}</Big>
+                        <p className="pb-2 text-sm font-bold lg:pb-4 lg:text-base" style={{ color: palette.muted }}>
+                            of {standing.totalRanked}
+                        </p>
+                    </div>
+                    <p className="mt-2 text-lg font-bold lg:text-2xl">
+                        Ahead of {standing.percentile}% of wrapped Gardeners.
+                    </p>
+                    {standing.basis === 'lifetime' ? (
+                        <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.18em]" style={{ color: palette.muted }}>
+                            All-time public contributions · {data.year} wraps are still filling in
+                        </p>
+                    ) : null}
+                    {standing.leader ? (
+                        <div className="mt-5 flex items-center gap-3 rounded-xl border p-3" style={{ borderColor: `${palette.accent}26`, backgroundColor: 'rgba(0,0,0,0.3)' }}>
+                            <Avatar src={standing.leader.avatarUrl} name={standing.leader.name} size={38} ring={palette.accent} />
+                            <div>
+                                <p className="font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: palette.muted }}>Leading the Garden</p>
+                                <p className="text-sm font-bold">{standing.leader.name} · {formatNumber(standing.leader.total)}</p>
+                            </div>
+                        </div>
+                    ) : null}
+                </div>
+                <div>
+                    <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.24em]" style={{ color: palette.accent }}>Closest rivals</p>
+                    <div className="space-y-1.5">
+                        {standing.rivals.map((rival) => (
                             <div
-                                className="h-full rounded-full bg-white/25"
-                                style={{ width: `${Math.max(2, (previous / max) * 100)}%` }}
+                                key={rival.username}
+                                className="flex items-center gap-3 rounded-lg border px-3 py-2"
+                                style={{ borderColor: `${palette.accent}1a`, backgroundColor: 'rgba(0,0,0,0.24)' }}
+                            >
+                                <Avatar src={rival.avatarUrl} name={rival.name} size={28} ring={palette.muted} />
+                                <span className="min-w-0 flex-1 truncate text-sm font-semibold">{rival.name}</span>
+                                <span className="font-mono text-[10px] tabular-nums" style={{ color: palette.muted }}>{formatNumber(rival.total)}</span>
+                                <span
+                                    className="w-16 text-right font-mono text-[10px] font-bold tabular-nums"
+                                    style={{ color: rival.delta >= 0 ? palette.accent : palette.muted }}
+                                >
+                                    {rival.delta >= 0 ? '+' : ''}{formatNumber(rival.delta)}
+                                </span>
+                            </div>
+                        ))}
+                        {standing.rivals.length === 0 ? (
+                            <Muted palette={palette}>No rivals inside reach this year.</Muted>
+                        ) : null}
+                    </div>
+                </div>
+            </div>
+        </Frame>
+    );
+}
+
+// ─── 17 · Community ───────────────────────────────────────────────────────────
+
+function CommunitySlide({ data, palette }: SlideProps) {
+    const community = data.standing?.community;
+    return (
+        <Frame palette={palette} scene="garden" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The whole Garden</Eyebrow>
+            <h2 className="text-[clamp(1.9rem,6vw,3.4rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                You were not growing alone.
+            </h2>
+            <div className="mt-6 grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
+                <StatPill label="Gardeners wrapped" value={community ? formatNumber(community.gardeners) : '—'} palette={palette} />
+                <StatPill label="Garden contributions" value={community ? compactNumber(community.totalContributions) : '—'} palette={palette} />
+                <StatPill label="Avg active days" value={community && community.averageActiveDays > 0 ? String(community.averageActiveDays) : '—'} palette={palette} />
+                <StatPill label="Your share" value={community && community.totalContributions > 0 ? `${Math.max(1, Math.round((data.headline.totalContributions / community.totalContributions) * 100))}%` : '—'} palette={palette} />
+            </div>
+            <Muted palette={palette} className="mt-5 max-w-xl">
+                Every public {data.year} wrap adds to this garden. {community ? `Together you logged ${formatNumber(community.totalContributions)} contributions across ${community.gardeners} Gardeners.` : 'Generate your wrap to plant your square.'}
+            </Muted>
+        </Frame>
+    );
+}
+
+// ─── 18 · Records / comeback ──────────────────────────────────────────────────
+
+function RecordsSlide({ data, palette }: SlideProps) {
+    const records = data.records;
+    const gap = records?.longestGap;
+    return (
+        <Frame palette={palette} scene="tunnel" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The honest bits</Eyebrow>
+            <div className="grid gap-8 lg:grid-cols-[1fr_1fr] lg:items-center lg:gap-14">
+                <div>
+                    <h2 className="text-[clamp(1.8rem,6vw,3.2rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                        {gap ? `${gap.days} quiet days, then you came back.` : 'You never really stopped.'}
+                    </h2>
+                    <Muted palette={palette} className="mt-3">
+                        {gap
+                            ? `The longest pause ran ${formatDateRange(gap.start, gap.end)}. The garden does not remember the gap — it remembers the return.`
+                            : 'No long gaps recorded. The rhythm held from start to finish.'}
+                    </Muted>
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                    <StatPill label="First active day" value={formatShortDate(records?.firstActive) || '—'} palette={palette} />
+                    <StatPill label="Last active day" value={formatShortDate(records?.lastActive) || '—'} palette={palette} />
+                    <StatPill label="Longest pause" value={gap ? `${gap.days}d` : '0d'} palette={palette} />
+                    <StatPill label="Busiest week" value={records?.busiestWeek ? compactNumber(records.busiestWeek.total) : '—'} palette={palette} />
+                </div>
+            </div>
+        </Frame>
+    );
+}
+
+// ─── 19 · Year over year ──────────────────────────────────────────────────────
+
+function ComparisonSlide({ data, palette }: SlideProps) {
+    const { comparison } = data;
+    const previous = comparison.previousTotal;
+    const current = data.headline.totalContributions;
+    const max = Math.max(1, previous || 0, current);
+
+    return (
+        <Frame palette={palette} scene="rise" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>Against last year</Eyebrow>
+            <h2 className="text-[clamp(1.8rem,6vw,3.2rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                {comparison.direction === 'new' && previous === null
+                    ? 'Your first wrap. No baseline yet.'
+                    : comparisonSentence(data)}
+            </h2>
+            <div className="mt-6 grid gap-3 lg:grid-cols-2 lg:gap-5">
+                {[
+                    { label: String(data.year - 1), value: previous ?? 0, muted: true },
+                    { label: String(data.year), value: current, muted: false },
+                ].map((bar) => (
+                    <div key={bar.label} className="rounded-xl border p-4" style={{ borderColor: `${palette.accent}22`, backgroundColor: 'rgba(0,0,0,0.26)' }}>
+                        <div className="flex items-end justify-between">
+                            <span className="font-mono text-[10px] uppercase tracking-[0.2em]" style={{ color: palette.muted }}>{bar.label}</span>
+                            <span className="font-mono text-sm font-bold tabular-nums">{previous === null && bar.muted ? '—' : formatNumber(bar.value)}</span>
+                        </div>
+                        <div className="mt-3 h-3 overflow-hidden rounded-[2px]" style={{ backgroundColor: `${palette.accent}12` }}>
+                            <div
+                                className="h-full rounded-[2px] transition-[width] duration-700"
+                                style={{
+                                    width: `${previous === null && bar.muted ? 0 : Math.max(2, (bar.value / max) * 100)}%`,
+                                    backgroundColor: bar.muted ? `${palette.accent}55` : palette.accent,
+                                }}
                             />
                         </div>
                     </div>
-                ) : null}
-                <div>
-                    <div className="mb-2 flex items-center justify-between">
-                        <Label color={accent.primary}>{data.year}</Label>
-                        <span className="font-mono text-xs" style={{ color: accent.primary }}>
-                            {formatNumber(current)}
-                        </span>
-                    </div>
-                    <div className="h-3 overflow-hidden rounded-full bg-white/[0.06]">
-                        <div
-                            className="h-full rounded-full"
-                            style={{
-                                width: `${Math.max(2, (current / max) * 100)}%`,
-                                backgroundColor: accent.primary,
-                                boxShadow: `0 0 24px ${accent.glow}`,
-                            }}
-                        />
-                    </div>
-                </div>
+                ))}
             </div>
-
-            {data.comparison.deltaPercent !== null ? (
-                <div
-                    className="mt-8 inline-flex w-fit items-center gap-2 rounded-full border px-3 py-1.5 font-mono text-xs"
-                    style={{ borderColor: `${accent.primary}44`, color: accent.primary }}
-                >
-                    <DirectionIcon className="h-3.5 w-3.5" />
-                    {data.comparison.deltaPercent > 0 ? '+' : ''}{data.comparison.deltaPercent}% vs {data.year - 1}
-                </div>
+            {comparison.deltaPercent !== null ? (
+                <p className="mt-4 font-mono text-[10px] uppercase tracking-[0.24em]" style={{ color: palette.accent }}>
+                    {comparison.deltaPercent >= 0 ? '+' : ''}{comparison.deltaPercent}% year over year
+                </p>
             ) : null}
-        </Shell>
+        </Frame>
     );
 }
 
-function IdentitySlide({ data, accent }: SlideProps) {
-    return (
-        <Shell accent={accent} eyebrow="The verdict">
-            <div className="flex flex-1 flex-col justify-center">
-                <div
-                    className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border text-3xl"
-                    style={{
-                        borderColor: `${accent.primary}44`,
-                        backgroundColor: `${accent.primary}12`,
-                    }}
-                >
-                    {data.identity.archetype.emoji}
-                </div>
-                <Big className="text-[3.6rem] sm:text-[4.2rem]">
-                    {data.identity.archetype.title}
-                </Big>
-                <p className="mt-4 max-w-[19rem] text-[15px] leading-relaxed text-white/70">
-                    {data.identity.narrative}
-                </p>
+// ─── 20 · Identity ────────────────────────────────────────────────────────────
 
-                <div className="mt-6 flex flex-wrap gap-2">
-                    {data.identity.archetype.traits.map((trait) => (
+function IdentitySlide({ data, palette }: SlideProps) {
+    const archetype = data.identity.archetype;
+    return (
+        <Frame palette={palette} scene="crest" align="center">
+            <BrandBar palette={palette} year={data.year} />
+            <div className="flex flex-col items-center text-center">
+                <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border lg:h-20 lg:w-20" style={{ borderColor: `${palette.accent}44`, backgroundColor: 'rgba(0,0,0,0.3)' }}>
+                    <EvergreenSeal size={44} color={palette.accent} />
+                </div>
+                <Eyebrow palette={palette}>Your {data.year} archetype</Eyebrow>
+                <h2 className="text-[clamp(2.2rem,9vw,4.8rem)] font-black leading-[0.92] tracking-[-0.05em]">
+                    {archetype.title}
+                </h2>
+                <div className="mt-4 flex flex-wrap justify-center gap-1.5">
+                    {archetype.traits.map((trait) => (
                         <span
                             key={trait}
-                            className="rounded-full border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider"
-                            style={{ borderColor: `${accent.primary}33`, color: accent.primary }}
+                            className="rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-[0.18em]"
+                            style={{ borderColor: `${palette.accent}44`, color: palette.muted }}
                         >
                             {trait}
                         </span>
                     ))}
                 </div>
+                <p className="mt-6 max-w-2xl text-sm leading-relaxed lg:text-lg" style={{ color: palette.muted }}>
+                    {data.identity.narrative}
+                </p>
+                <p className="mt-5 font-mono text-[9px] uppercase tracking-[0.24em]" style={{ color: `${palette.muted}aa` }}>
+                    Garden score {data.headline.evergreenScore} · {data.identity.narrativeSource === 'ai' ? 'written from your year' : 'built from your numbers'}
+                </p>
             </div>
-
-            <p className="border-t border-white/10 pt-4 text-[11px] leading-relaxed text-white/35">
-                {data.identity.narrativeSource === 'ai'
-                    ? 'Narrative written by AI from your year\'s stats.'
-                    : 'Narrative generated from your year\'s stats.'}
-            </p>
-        </Shell>
+        </Frame>
     );
 }
 
-function HonoursSlide({ data, accent }: SlideProps) {
+// ─── 21 · Honours ─────────────────────────────────────────────────────────────
+
+function HonoursSlide({ data, palette }: SlideProps) {
+    const { badges, goalsCompleted, questsCompleted } = data.honours;
     return (
-        <Shell accent={accent} eyebrow="The honours">
-            <h2 className="text-3xl font-black leading-tight tracking-tight text-white">
-                What you earned<br />along the way.
+        <Frame palette={palette} scene="vault">
+            <BrandBar palette={palette} year={data.year} />
+            <Eyebrow palette={palette}>The vault</Eyebrow>
+            <h2 className="mb-5 text-[clamp(1.7rem,5.5vw,2.9rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                {badges.length > 0 ? `${badges.length} badges earned this year.` : 'No badges this year — the work still counts.'}
             </h2>
-
-            <div className="mt-6 grid grid-cols-2 gap-3">
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <Trophy className="mb-2 h-4 w-4" style={{ color: accent.primary }} />
-                    <p className="text-3xl font-black text-white">{data.honours.badges.length}</p>
-                    <p className="text-[10px] uppercase tracking-wider text-white/40">Badges earned</p>
-                </div>
-                <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-                    <Boxes className="mb-2 h-4 w-4" style={{ color: accent.primary }} />
-                    <p className="text-3xl font-black text-white">
-                        {data.honours.goalsCompleted + data.honours.questsCompleted}
-                    </p>
-                    <p className="text-[10px] uppercase tracking-wider text-white/40">Goals & quests</p>
-                </div>
-            </div>
-
-            {data.honours.badges.length > 0 ? (
-                <div className="mt-5 space-y-2">
-                    {data.honours.badges.slice(0, 6).map((badge) => (
-                        <div
-                            key={badge.id}
-                            className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5"
-                        >
-                            <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: accent.primary }} />
-                            <span className="flex-1 truncate text-sm text-white/80">{badge.name}</span>
-                            <span className="font-mono text-[9px] uppercase tracking-wider text-white/30">
-                                {badge.rarity}
-                            </span>
-                        </div>
-                    ))}
-                    {data.honours.badges.length > 6 ? (
-                        <p className="pl-1 text-[11px] text-white/35">
-                            +{data.honours.badges.length - 6} more on your badge wall
-                        </p>
-                    ) : null}
-                </div>
-            ) : (
-                <div className="mt-6 rounded-2xl border border-dashed border-white/15 p-5 text-sm text-white/50">
-                    A quiet shelf this year. Next year's has room.
-                </div>
-            )}
-
-            {data.breakdown.restricted > 0 ? (
-                <p className="mt-5 text-[11px] leading-relaxed text-white/35">
-                    Includes {formatNumber(data.breakdown.restricted)} private contributions that GitHub counts without revealing.
-                </p>
-            ) : null}
-        </Shell>
-    );
-}
-
-function FinalSlide({ data, accent, mode, views, onShare, onReplay, archiveHref }: SlideProps) {
-    return (
-        <Shell accent={accent} eyebrow="The card" className="justify-between">
-            <div className="flex flex-1 flex-col justify-center">
-                <div
-                    className="relative overflow-hidden rounded-3xl border p-5"
-                    style={{
-                        borderColor: `${accent.primary}55`,
-                        background: `linear-gradient(155deg, ${accent.secondary}66, #050505 65%)`,
-                        boxShadow: `0 24px 80px ${accent.glow}`,
-                    }}
-                >
-                    <div className="flex items-start justify-between">
-                        <span className="font-mono text-[9px] uppercase tracking-[0.24em] text-white/50">
-                            Evergreeners Wrapped
-                        </span>
-                        <span className="font-mono text-xs font-bold" style={{ color: accent.primary }}>
-                            {data.year}
-                        </span>
+            <div className="grid grid-cols-3 gap-2 lg:grid-cols-4 lg:gap-3">
+                {badges.slice(0, 8).map((badge) => (
+                    <div
+                        key={badge.id}
+                        className="flex flex-col items-center gap-2 rounded-xl border p-2.5 text-center lg:p-3"
+                        style={{ borderColor: `${palette.accent}22`, backgroundColor: 'rgba(0,0,0,0.3)' }}
+                    >
+                        <EvergreenSeal size={30} color={palette.accent} />
+                        <p className="line-clamp-2 text-[10px] font-bold leading-tight lg:text-xs">{badge.name}</p>
+                        <p className="font-mono text-[8px] uppercase tracking-wider" style={{ color: palette.muted }}>{badge.rarity}</p>
                     </div>
-                    <p className="mt-8 text-5xl font-black tracking-tight text-white">
-                        {formatNumber(data.headline.totalContributions)}
-                    </p>
-                    <p className="font-mono text-[9px] uppercase tracking-[0.24em] text-white/40">
-                        contributions
-                    </p>
-                    <div className="mt-5 grid grid-cols-3 gap-2 border-t border-white/10 pt-3">
-                        <div>
-                            <p className="text-sm font-bold text-white">{data.headline.activeDays}</p>
-                            <p className="text-[8px] uppercase tracking-wider text-white/35">active days</p>
-                        </div>
-                        <div>
-                            <p className="text-sm font-bold text-white">{data.streaks.longest}d</p>
-                            <p className="text-[8px] uppercase tracking-wider text-white/35">streak</p>
-                        </div>
-                        <div>
-                            <p className="text-sm font-bold text-white">{data.headline.evergreenScore}</p>
-                            <p className="text-[8px] uppercase tracking-wider text-white/35">evergreen</p>
-                        </div>
+                ))}
+                {badges.length === 0 ? (
+                    <div className="col-span-3 rounded-xl border p-4 text-center lg:col-span-4" style={{ borderColor: `${palette.accent}22` }}>
+                        <Muted palette={palette}>Badges unlock from streaks, quests and Garden milestones. Yours start whenever you do.</Muted>
                     </div>
-                    <div className="mt-4 flex items-end justify-between">
-                        <div>
-                            <p className="text-sm font-bold text-white">{data.identity.archetype.title}</p>
-                            <p className="font-mono text-[9px] text-white/40">@{data.gardener.username}</p>
-                        </div>
-                        <span className="text-xl">{data.identity.archetype.emoji}</span>
-                    </div>
-                </div>
-
-                <p className="mt-5 text-center text-sm text-white/45">
-                    {mode === 'owner'
-                        ? 'One tap to make it yours to post.'
-                        : `${data.gardener.name}'s year, kept evergreen.`}
-                </p>
-                {mode === 'public' && views ? (
-                    <p className="mt-1 text-center font-mono text-[10px] uppercase tracking-wider text-white/25">
-                        {formatNumber(views)} views
-                    </p>
                 ) : null}
             </div>
-
-            <div className="space-y-2.5">
-                {mode === 'owner' ? (
-                    <button
-                        type="button"
-                        onClick={onShare}
-                        className="flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-bold text-black transition-transform active:scale-[0.98]"
-                        style={{ backgroundColor: accent.primary, boxShadow: `0 12px 40px ${accent.glow}` }}
-                    >
-                        <Sparkles className="h-4 w-4" /> Share this year
-                    </button>
-                ) : (
-                    <Link
-                        to="/signup"
-                        className="flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-bold text-black transition-transform active:scale-[0.98]"
-                        style={{ backgroundColor: accent.primary, boxShadow: `0 12px 40px ${accent.glow}` }}
-                    >
-                        <Sparkles className="h-4 w-4" /> Make your own Wrapped
-                    </Link>
-                )}
-                <div className="flex gap-2.5">
-                    <button
-                        type="button"
-                        onClick={onReplay}
-                        className="flex flex-1 items-center justify-center gap-2 rounded-full border border-white/15 px-4 py-2.5 text-xs font-medium text-white/70 transition-colors hover:bg-white/[0.06]"
-                    >
-                        <Flame className="h-3.5 w-3.5" /> Replay
-                    </button>
-                    {mode === 'owner' && archiveHref ? (
-                        <Link
-                            to={archiveHref}
-                            className="flex flex-1 items-center justify-center gap-2 rounded-full border border-white/15 px-4 py-2.5 text-xs font-medium text-white/70 transition-colors hover:bg-white/[0.06]"
-                        >
-                            <Github className="h-3.5 w-3.5" /> All years
-                        </Link>
-                    ) : null}
-                </div>
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <StatPill label="Goals completed" value={String(goalsCompleted)} palette={palette} />
+                <StatPill label="Quests completed" value={String(questsCompleted)} palette={palette} />
             </div>
-        </Shell>
+        </Frame>
     );
+}
+
+// ─── 22 · Finale ──────────────────────────────────────────────────────────────
+
+function FinaleSlide({ data, palette, mode, views, onShare, onReplay, archiveHref = '/wrapped' }: SlideProps) {
+    const stats = [
+        { label: 'Contributions', value: compactNumber(data.headline.totalContributions) },
+        { label: 'Active days', value: String(data.headline.activeDays) },
+        { label: 'Longest streak', value: `${data.streaks.longest}d` },
+        { label: 'Garden score', value: String(data.headline.evergreenScore) },
+    ];
+
+    return (
+        <Frame palette={palette} scene="finale" align="center">
+            <div className="flex flex-col items-center text-center">
+                <span className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border bg-black/30" style={{ borderColor: `${palette.accent}55` }}>
+                    <Logo className="h-10 w-10" />
+                </span>
+                <Eyebrow palette={palette}>{mode === 'public' ? `Shared by @${data.gardener.username}` : 'That was your year'}</Eyebrow>
+                <h2 className="text-[clamp(2.1rem,8vw,4.2rem)] font-black leading-[0.92] tracking-[-0.05em]">
+                    {data.identity.archetype.title}, <span style={{ color: palette.accent }}>{data.year}</span>.
+                </h2>
+                <div className="mt-6 grid w-full max-w-xl grid-cols-2 gap-2 lg:grid-cols-4">
+                    {stats.map((stat) => (
+                        <div key={stat.label} className="rounded-lg border px-2 py-2.5" style={{ borderColor: `${palette.accent}22`, backgroundColor: 'rgba(0,0,0,0.28)' }}>
+                            <p className="font-mono text-[8px] uppercase tracking-[0.16em]" style={{ color: palette.muted }}>{stat.label}</p>
+                            <p className="mt-0.5 font-mono text-base font-bold tabular-nums lg:text-lg">{stat.value}</p>
+                        </div>
+                    ))}
+                </div>
+                <div className="mt-7 flex flex-wrap items-center justify-center gap-2.5">
+                    {mode === 'owner' ? (
+                        <>
+                            <button
+                                type="button"
+                                onClick={onShare}
+                                className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold transition-transform active:scale-95"
+                                style={{ backgroundColor: palette.accent, color: '#06120b' }}
+                            >
+                                Share this year <ArrowRight className="h-4 w-4" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={onReplay}
+                                className="inline-flex items-center gap-2 rounded-full border px-5 py-2.5 text-sm font-bold transition-colors"
+                                style={{ borderColor: `${palette.accent}55`, color: palette.ink }}
+                            >
+                                Watch again
+                            </button>
+                            <Link
+                                to={archiveHref}
+                                className="inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-xs font-semibold"
+                                style={{ color: palette.muted }}
+                            >
+                                All years <ArrowUpRight className="h-3.5 w-3.5" />
+                            </Link>
+                        </>
+                    ) : (
+                        <Link
+                            to="/signup"
+                            className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold"
+                            style={{ backgroundColor: palette.accent, color: '#06120b' }}
+                        >
+                            Grow your own Wrapped <ArrowRight className="h-4 w-4" />
+                        </Link>
+                    )}
+                </div>
+                <p className="mt-5 font-mono text-[9px] uppercase tracking-[0.24em]" style={{ color: `${palette.muted}aa` }}>
+                    {mode === 'public' && views ? `${formatNumber(views)} ${views === 1 ? 'view' : 'views'} · ` : ''}evergreeners.dev
+                </p>
+            </div>
+        </Frame>
+    );
+}
+
+// ─── Registry ─────────────────────────────────────────────────────────────────
+
+function withScene(scene: SceneId, Component: (props: SlideProps) => JSX.Element) {
+    function SceneSlide(props: SlideViewProps) {
+        return <Component {...props} palette={scenePalette(scene)} />;
+    }
+    return SceneSlide;
 }
 
 export const SLIDES: SlideDefinition[] = [
-    { id: 'cover', title: 'Cover', Component: CoverSlide },
-    { id: 'number', title: 'The big number', Component: BigNumberSlide },
-    { id: 'garden', title: 'The garden', Component: HeatmapSlide },
-    { id: 'streak', title: 'The streak', Component: StreakSlide },
-    { id: 'peak', title: 'The peak', Component: PeakSlide },
-    { id: 'craft', title: 'The craft', Component: CraftSlide },
-    { id: 'work', title: 'The work', Component: WorkSlide },
-    { id: 'collaboration', title: 'The collaboration', Component: CollaborationSlide },
-    { id: 'delta', title: 'The delta', Component: DeltaSlide },
-    { id: 'identity', title: 'The verdict', Component: IdentitySlide },
-    { id: 'honours', title: 'The honours', Component: HonoursSlide },
-    { id: 'final', title: 'The card', Component: FinalSlide },
+    { id: 'cover', title: 'Your year, grown', scene: 'dawn', Component: withScene('dawn', CoverSlide) },
+    { id: 'headline', title: 'The headline', scene: 'signal', Component: withScene('signal', HeadlineSlide) },
+    { id: 'consistency', title: 'Your rhythm', scene: 'orbit', Component: withScene('orbit', ConsistencySlide) },
+    { id: 'streak', title: 'The long run', scene: 'ember', Component: withScene('ember', StreakSlide) },
+    { id: 'calendar', title: 'The year at once', scene: 'constellation', Component: withScene('constellation', CalendarSlide) },
+    { id: 'months', title: 'Month by month', scene: 'terrace', Component: withScene('terrace', MonthsSlide) },
+    { id: 'rhythm', title: 'Your week', scene: 'rhythm', Component: withScene('rhythm', RhythmSlide) },
+    { id: 'peaks', title: 'The peaks', scene: 'peak', Component: withScene('peak', PeaksSlide) },
+    { id: 'languages', title: 'The craft', scene: 'prism', Component: withScene('prism', LanguagesSlide) },
+    { id: 'repositories', title: 'The rooms', scene: 'archive', Component: withScene('archive', RepositoriesSlide) },
+    { id: 'collaboration', title: 'Beyond the commit', scene: 'flow', Component: withScene('flow', CollaborationSlide) },
+    { id: 'signature', title: 'The ones that mattered', scene: 'spotlight', Component: withScene('spotlight', SignatureSlide) },
+    { id: 'twin', title: 'Your GitHub twin', scene: 'twin', Component: withScene('twin', TwinSlide) },
+    { id: 'mirror', title: 'Two sides', scene: 'mirror', Component: withScene('mirror', MirrorSlide) },
+    { id: 'people', title: 'Your people', scene: 'chorus', Component: withScene('chorus', PeopleSlide) },
+    { id: 'standing', title: 'Garden standings', scene: 'arena', Component: withScene('arena', StandingSlide) },
+    { id: 'community', title: 'The whole Garden', scene: 'garden', Component: withScene('garden', CommunitySlide) },
+    { id: 'records', title: 'The honest bits', scene: 'tunnel', Component: withScene('tunnel', RecordsSlide) },
+    { id: 'comparison', title: 'Against last year', scene: 'rise', Component: withScene('rise', ComparisonSlide) },
+    { id: 'identity', title: 'Your archetype', scene: 'crest', Component: withScene('crest', IdentitySlide) },
+    { id: 'honours', title: 'The vault', scene: 'vault', Component: withScene('vault', HonoursSlide) },
+    { id: 'finale', title: 'Your year, grown', scene: 'finale', Component: withScene('finale', FinaleSlide) },
 ];

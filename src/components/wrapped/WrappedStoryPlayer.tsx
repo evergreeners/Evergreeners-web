@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ChevronLeft, Pause, Play, Share2, X } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import {
+    ChevronLeft,
+    ChevronRight,
+    Pause,
+    Play,
+    Share2,
+    Volume2,
+    VolumeX,
+    X,
+} from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import { accentForArchetype } from '@/lib/wrapped/theme';
 import type { WrapSnapshotData } from '@/lib/wrapped/types';
+import { useWrappedMusic } from '@/lib/wrapped/use-wrapped-music';
 import { SLIDES } from './slides';
 import { ShareSheet } from './ShareSheet';
 
@@ -18,7 +27,7 @@ interface WrappedStoryPlayerProps {
     onClose?: () => void;
 }
 
-const SLIDE_DURATION_MS = 7000;
+const SLIDE_DURATION_MS = 9000;
 
 export function WrappedStoryPlayer({
     data,
@@ -30,8 +39,14 @@ export function WrappedStoryPlayer({
     onClose,
 }: WrappedStoryPlayerProps) {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
     const reducedMotion = useReducedMotion();
-    const [index, setIndex] = useState(0);
+    const [index, setIndex] = useState(() => {
+        const requested = Number(searchParams.get('moment'));
+        return Number.isInteger(requested) && requested >= 1
+            ? Math.min(SLIDES.length - 1, requested - 1)
+            : 0;
+    });
     const [progress, setProgress] = useState(0);
     const [paused, setPaused] = useState(false);
     const [shareOpen, setShareOpen] = useState(false);
@@ -39,8 +54,9 @@ export function WrappedStoryPlayer({
     const containerRef = useRef<HTMLDivElement>(null);
     const pausedRef = useRef(paused);
     const progressRef = useRef(0);
+    const dragStart = useRef<{ x: number; y: number } | null>(null);
+    const music = useWrappedMusic();
 
-    const accent = accentForArchetype(data.identity.archetype.id);
     const slide = SLIDES[index];
     const isLast = index === SLIDES.length - 1;
 
@@ -57,7 +73,8 @@ export function WrappedStoryPlayer({
     const next = useCallback(() => goTo(index + 1), [goTo, index]);
     const previous = useCallback(() => goTo(index - 1), [goTo, index]);
 
-    // Auto-advance. Disabled for reduced motion, while paused, and on the last slide.
+    // Auto-advance. Disabled for reduced motion, while paused, while sharing,
+    // and on the last slide.
     useEffect(() => {
         if (reducedMotion || paused || shareOpen || isLast) return;
         let frame = 0;
@@ -84,12 +101,14 @@ export function WrappedStoryPlayer({
     // Keyboard controls.
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
-            if (event.key === 'ArrowRight' || event.key === ' ') {
+            if (event.key === 'ArrowRight' || event.key === ' ' || event.key === 'Enter') {
                 event.preventDefault();
                 next();
             } else if (event.key === 'ArrowLeft') {
                 event.preventDefault();
                 previous();
+            } else if (event.key.toLowerCase() === 'm') {
+                music.toggle();
             } else if (event.key === 'Escape') {
                 if (onClose) onClose();
                 else navigate(archiveHref);
@@ -97,65 +116,71 @@ export function WrappedStoryPlayer({
         };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
-    }, [archiveHref, navigate, next, onClose, previous]);
+    }, [archiveHref, music, navigate, next, onClose, previous]);
 
-    function handleTap(event: React.MouseEvent<HTMLDivElement>) {
-        const target = event.target as HTMLElement;
-        if (target.closest('a,button,input,select,textarea')) return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        const x = event.clientX - rect.left;
-        if (x < rect.width * 0.28) previous();
-        else next();
-    }
-
-    function handlePointerDown() {
+    function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
+        if ((event.target as HTMLElement).closest('a,button,input,select,textarea')) return;
+        dragStart.current = { x: event.clientX, y: event.clientY };
         setPaused(true);
     }
 
-    function handlePointerUp() {
+    function handlePointerUp(event: React.PointerEvent<HTMLDivElement>) {
+        const start = dragStart.current;
+        dragStart.current = null;
         setPaused(false);
+        if (!start) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        // Horizontal swipe advances; taps on the outer thirds also advance.
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+            if (dx < 0) next();
+            else previous();
+            return;
+        }
+        if (Math.abs(dx) > 12 || Math.abs(dy) > 12) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        if (x < rect.width * 0.22) previous();
+        else if (x > rect.width * 0.5) next();
     }
 
     const close = onClose || (() => navigate(mode === 'owner' ? archiveHref : '/'));
     const CurrentSlide = slide.Component;
 
     return (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black lg:bg-[#020403]">
+            <div
+                className="pointer-events-none absolute inset-0 opacity-70 [background:radial-gradient(60%_50%_at_50%_0%,rgba(34,197,94,0.16),transparent_70%)]"
+                aria-hidden
+            />
             <div
                 ref={containerRef}
-                className="relative h-[100dvh] w-full overflow-hidden bg-black sm:h-[min(100dvh-2rem,920px)] sm:max-w-[440px] sm:rounded-[2rem] sm:border sm:border-white/10"
-                style={{
-                    background: `radial-gradient(circle at 50% 0%, ${accent.glow}, transparent 55%), #030303`,
-                }}
-                onClick={handleTap}
+                className={cn(
+                    'relative h-[100dvh] w-full overflow-hidden bg-black',
+                    'lg:h-[min(92dvh,860px)] lg:w-[min(94vw,1180px)] lg:rounded-[1.75rem] lg:border lg:border-white/10 lg:shadow-[0_40px_120px_rgba(0,0,0,0.7)]',
+                )}
                 onPointerDown={handlePointerDown}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
                 role="region"
-                aria-label={`${data.year} Year Wrap`}
+                aria-label={`${data.year} Evergreeners Wrapped`}
             >
-                {/* Ambient glow */}
-                <div
-                    className="pointer-events-none absolute -bottom-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full blur-3xl"
-                    style={{ backgroundColor: accent.glow }}
-                    aria-hidden
-                />
-
                 {/* Progress */}
-                <div className="absolute inset-x-0 top-0 z-30 flex gap-1 px-3 pt-3">
+                <div className="absolute inset-x-0 top-0 z-30 flex gap-[3px] px-3 pt-3 lg:px-6 lg:pt-4">
                     {SLIDES.map((item, itemIndex) => (
                         <button
                             key={item.id}
                             type="button"
                             aria-label={`Go to ${item.title}`}
+                            aria-current={itemIndex === index ? 'step' : undefined}
                             onClick={() => goTo(itemIndex)}
-                            className="group h-1 flex-1 overflow-hidden rounded-full bg-white/15"
+                            className="group h-1 flex-1 overflow-hidden rounded-full bg-white/15 lg:h-[3px]"
                         >
                             <span
                                 className="block h-full rounded-full transition-[width] duration-100"
                                 style={{
                                     width: itemIndex < index ? '100%' : itemIndex === index ? `${progress * 100}%` : '0%',
-                                    backgroundColor: accent.primary,
+                                    backgroundColor: '#4ade80',
                                 }}
                             />
                         </button>
@@ -163,7 +188,7 @@ export function WrappedStoryPlayer({
                 </div>
 
                 {/* Controls */}
-                <div className="absolute inset-x-0 top-5 z-30 flex items-center justify-between px-4 pt-2">
+                <div className="absolute inset-x-0 top-5 z-30 flex items-center justify-between px-4 pt-2 lg:top-7 lg:px-7">
                     <button
                         type="button"
                         onClick={close}
@@ -174,6 +199,21 @@ export function WrappedStoryPlayer({
                     </button>
 
                     <div className="flex items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={music.toggle}
+                            className={cn(
+                                'flex h-9 items-center gap-1.5 rounded-full bg-black/40 px-3 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white',
+                                !music.enabled && 'text-white/40',
+                            )}
+                            aria-label={music.enabled ? 'Mute ambience' : 'Play ambience'}
+                            aria-pressed={music.enabled}
+                        >
+                            {music.enabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                            <span className="hidden font-mono text-[9px] uppercase tracking-widest lg:inline">
+                                {music.enabled ? (music.started ? 'sound on' : 'sound ready') : 'muted'}
+                            </span>
+                        </button>
                         {!reducedMotion && !isLast ? (
                             <button
                                 type="button"
@@ -208,15 +248,14 @@ export function WrappedStoryPlayer({
                 <AnimatePresence mode="wait" initial={false}>
                     <motion.div
                         key={slide.id}
-                        initial={reducedMotion ? false : { opacity: 0, y: 18 }}
+                        initial={reducedMotion ? false : { opacity: 0, y: 22 }}
                         animate={{ opacity: 1, y: 0 }}
-                        exit={reducedMotion ? undefined : { opacity: 0, y: -12 }}
-                        transition={{ duration: reducedMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+                        exit={reducedMotion ? undefined : { opacity: 0, y: -16 }}
+                        transition={{ duration: reducedMotion ? 0 : 0.34, ease: [0.22, 1, 0.36, 1] }}
                         className="h-full w-full"
                     >
                         <CurrentSlide
                             data={data}
-                            accent={accent}
                             mode={mode}
                             views={views}
                             onShare={() => setShareOpen(true)}
@@ -226,23 +265,35 @@ export function WrappedStoryPlayer({
                     </motion.div>
                 </AnimatePresence>
 
-                {/* Back affordance on the left edge */}
-                {index > 0 ? (
-                    <button
-                        type="button"
-                        onClick={previous}
-                        className="absolute left-0 top-1/2 z-20 flex h-16 w-8 -translate-y-1/2 items-center justify-start pl-1 text-white/20 transition-colors hover:text-white/60"
-                        aria-label="Previous card"
-                    >
-                        <ChevronLeft className="h-4 w-4" />
-                    </button>
-                ) : null}
+                {/* Edge navigation */}
+                <button
+                    type="button"
+                    onClick={previous}
+                    disabled={index === 0}
+                    className={cn(
+                        'absolute left-2 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/35 text-white/60 backdrop-blur transition-all hover:bg-black/60 hover:text-white lg:flex',
+                        index === 0 && 'pointer-events-none opacity-0',
+                    )}
+                    aria-label="Previous moment"
+                >
+                    <ChevronLeft className="h-5 w-5" />
+                </button>
+                <button
+                    type="button"
+                    onClick={next}
+                    disabled={isLast}
+                    className={cn(
+                        'absolute right-2 top-1/2 z-20 hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/35 text-white/60 backdrop-blur transition-all hover:bg-black/60 hover:text-white lg:flex',
+                        isLast && 'pointer-events-none opacity-0',
+                    )}
+                    aria-label="Next moment"
+                >
+                    <ChevronRight className="h-5 w-5" />
+                </button>
 
                 {/* Slide counter */}
-                <div className="absolute inset-x-0 bottom-4 z-20 flex justify-center">
-                    <span className={cn(
-                        'rounded-full bg-black/40 px-2.5 py-1 font-mono text-[9px] tracking-widest text-white/35 backdrop-blur',
-                    )}>
+                <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+                    <span className="rounded-full bg-black/40 px-2.5 py-1 font-mono text-[9px] tracking-widest text-white/35 backdrop-blur">
                         {String(index + 1).padStart(2, '0')} / {String(SLIDES.length).padStart(2, '0')}
                     </span>
                 </div>

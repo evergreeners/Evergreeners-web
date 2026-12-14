@@ -62,7 +62,7 @@ export function ordinal(value: number): string {
 }
 
 export function shareText(name: string, year: number, total: number, url: string): string {
-    return `${name}'s ${year} in code: ${formatNumber(total)} contributions. My Evergreeners Wrapped is out 🌲\n${url}`;
+    return `${name}'s ${year} in code: ${formatNumber(total)} contributions. My Evergreeners Wrapped is out.\n${url}`;
 }
 
 /** Human sentence for the year-over-year comparison slide. */
