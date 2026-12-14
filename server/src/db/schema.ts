@@ -278,6 +278,17 @@ export const wrappedSnapshots = mySchema.table('wrapped_snapshots', {
     yearIdx: index('wrapped_snapshots_year_idx').on(table.year),
 }));
 
+export const wrappedReleases = mySchema.table('wrapped_releases', {
+    year: integer('year').primaryKey(),
+    isLive: boolean('is_live').default(false).notNull(),
+    launchedAt: timestamp('launched_at'),
+    emailSubject: text('email_subject'),
+    emailBody: text('email_body'),
+    emailedAt: timestamp('emailed_at'),
+    emailedCount: integer('emailed_count').default(0).notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 // ─── The Eye: Watchlist ────────────────────────────────────────────────────────
 
 export const watchlist = mySchema.table('watchlist', {

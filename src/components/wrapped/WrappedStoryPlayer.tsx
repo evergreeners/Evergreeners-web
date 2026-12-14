@@ -216,22 +216,22 @@ export function WrappedStoryPlayer({
                 </div>
 
                 {/* Controls */}
-                <div className="absolute inset-x-0 top-5 z-30 flex items-center justify-between px-4 pt-2 lg:top-7 lg:px-7">
+                <div className="absolute inset-x-0 top-5 z-30 flex items-center justify-between gap-2 px-3 pt-2 sm:px-4 lg:top-7 lg:px-7">
                     <button
                         type="button"
                         onClick={close}
-                        className="flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/40 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white sm:h-9 sm:w-9"
                         aria-label="Close"
                     >
                         <X className="h-4 w-4" />
                     </button>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 sm:gap-1.5">
                         <button
                             type="button"
                             onClick={music.toggle}
                             className={cn(
-                                'flex h-9 items-center gap-1.5 rounded-full bg-black/40 px-3 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white',
+                                'flex h-8 items-center gap-1.5 rounded-full bg-black/40 px-2.5 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white sm:h-9 sm:px-3',
                                 !music.enabled && 'text-white/40',
                             )}
                             aria-label={music.enabled ? 'Mute ambience' : 'Play ambience'}
@@ -256,7 +256,7 @@ export function WrappedStoryPlayer({
                             type="button"
                             onClick={saveCurrentSlide}
                             disabled={savingSlide}
-                            className="flex h-9 items-center gap-1.5 rounded-full bg-black/40 px-3 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white disabled:opacity-50"
+                            className="flex h-8 items-center gap-1.5 rounded-full bg-black/40 px-2.5 text-white/70 backdrop-blur transition-colors hover:bg-black/60 hover:text-white disabled:opacity-50 sm:h-9 sm:px-3"
                             aria-label="Save slide as image"
                             title="Save slide as PNG"
                         >

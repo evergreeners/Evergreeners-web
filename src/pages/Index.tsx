@@ -21,6 +21,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Plus, Eye, ArrowRight } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { useWrappedStatus } from "@/lib/wrapped/use-wrapped-status";
 
 interface Goal {
   id: number;
@@ -34,6 +35,7 @@ interface Goal {
 
 export default function Index() {
   const { data: session } = useSession();
+  const wrappedStatus = useWrappedStatus();
   const sessionUser = session?.user as any;
   const authToken = (session?.session as any)?.token;
 
@@ -303,29 +305,38 @@ export default function Index() {
               </div>
             </Section>
 
-            {/* Year Wrap teaser */}
-            <Section className="animate-fade-up" style={{ animationDelay: "0.18s" }}>
-              <Link
-                to="/wrapped"
-                className="group relative block overflow-hidden rounded-2xl border border-primary/25 bg-primary/[0.06] p-4 transition-colors hover:bg-primary/[0.1]"
-              >
-                <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/20 blur-2xl" />
-                <div className="relative flex items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10">
-                    <Logo className="h-5 w-5" />
+            {/* Year Wrap teaser — hidden until admin enables or launches */}
+            {wrappedStatus.canView && (
+              <Section className="animate-fade-up" style={{ animationDelay: "0.18s" }}>
+                <Link
+                  to="/wrapped"
+                  className="group relative block overflow-hidden rounded-2xl border border-primary/25 bg-primary/[0.06] p-4 transition-colors hover:bg-primary/[0.1]"
+                >
+                  <div className="pointer-events-none absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/20 blur-2xl" />
+                  <div className="relative flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/30 bg-primary/10">
+                      <Logo className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-bold leading-tight text-foreground">
+                          Evergreeners Wrapped
+                        </p>
+                        {!wrappedStatus.isLive && wrappedStatus.isAdmin && (
+                          <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-amber-300">
+                            Preview
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        23 moments, your Garden and your GitHub.
+                      </p>
+                    </div>
+                    <ArrowRight className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-bold leading-tight text-foreground">
-                      Evergreeners Wrapped
-                    </p>
-                    <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      23 moments, your Garden and your GitHub.
-                    </p>
-                  </div>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </Link>
-            </Section>
+                </Link>
+              </Section>
+            )}
 
             {/* Current Goal */}
             <Section

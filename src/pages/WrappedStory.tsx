@@ -7,6 +7,7 @@ import { useSession } from '@/lib/auth-client';
 import { fetchWrapped } from '@/lib/wrapped/api';
 import { WrappedStoryPlayer } from '@/components/wrapped/WrappedStoryPlayer';
 import { WrappedLoader } from '@/components/wrapped/WrappedLoader';
+import { useWrappedStatus } from '@/lib/wrapped/use-wrapped-status';
 
 export default function WrappedStory() {
     const { year: yearParam } = useParams<{ year: string }>();
@@ -14,11 +15,12 @@ export default function WrappedStory() {
     const navigate = useNavigate();
     const { data: session } = useSession();
     const token = session?.session?.token;
+    const wrappedStatus = useWrappedStatus();
 
     const { data, isLoading, error, refetch, isRefetching } = useQuery({
         queryKey: ['wrapped', year, token],
         queryFn: () => fetchWrapped(year, token!),
-        enabled: Boolean(token) && Number.isInteger(year),
+        enabled: Boolean(token) && Number.isInteger(year) && wrappedStatus.canView,
         staleTime: 5 * 60 * 1000,
         retry: 0,
     });
@@ -33,7 +35,16 @@ export default function WrappedStory() {
         return <WrappedError title="That year does not exist." message="Pick a year from your wrap archive." />;
     }
 
-    if (isLoading) {
+    if (!wrappedStatus.isLoading && !wrappedStatus.canView) {
+        return (
+            <WrappedError
+                title="Year Wrap isn't live yet."
+                message="Check back soon — as soon as it goes live, this page unlocks automatically."
+            />
+        );
+    }
+
+    if (isLoading || wrappedStatus.isLoading) {
         return <WrappedLoader year={year} />;
     }
 

@@ -3685,6 +3685,189 @@ Return valid JSON matching this exact schema:
                 return reply.status(500).send({ success: false, error: err.message || 'Failed to generate AI broadcast copy.' });
             }
         });
+
+        // GET /api/admin/wrapped — inspect Year Wrap release state & recipient counts
+        adminInstance.get('/api/admin/wrapped', async (req, reply) => {
+            const { getDefaultWrappedEmail, getWrappedRelease } = await import('./lib/wrapped-release.js');
+            const year = Number((req.query as any)?.year) || new Date().getUTCFullYear();
+            try {
+                const [release, snapshotRows, userRows] = await Promise.all([
+                    getWrappedRelease(year),
+                    db.select({ count: sql<number>`count(*)::int` })
+                        .from(schema.wrappedSnapshots)
+                        .where(eq(schema.wrappedSnapshots.year, year)),
+                    db.select({ count: sql<number>`count(*)::int` })
+                        .from(schema.users)
+                        .where(isNotNull(schema.users.email)),
+                ]);
+                return {
+                    success: true,
+                    release,
+                    defaultEmail: getDefaultWrappedEmail(year),
+                    stats: {
+                        snapshotCount: Number(snapshotRows[0]?.count || 0),
+                        userCount: Number(userRows[0]?.count || 0),
+                    },
+                };
+            } catch (err: any) {
+                console.error('Admin wrapped fetch error:', err);
+                return reply.status(500).send({ success: false, error: err.message });
+            }
+        });
+
+        // PATCH /api/admin/wrapped — toggle live visibility or save email draft
+        adminInstance.patch<{
+            Body: {
+                year?: number;
+                isLive?: boolean;
+                emailSubject?: string;
+                emailBody?: string;
+            };
+        }>('/api/admin/wrapped', async (req, reply) => {
+            const { upsertWrappedRelease } = await import('./lib/wrapped-release.js');
+            const year = Number(req.body?.year) || new Date().getUTCFullYear();
+            try {
+                const release = await upsertWrappedRelease(year, {
+                    isLive: req.body?.isLive,
+                    emailSubject: req.body?.emailSubject,
+                    emailBody: req.body?.emailBody,
+                });
+                return { success: true, release };
+            } catch (err: any) {
+                console.error('Admin wrapped update error:', err);
+                return reply.status(500).send({ success: false, error: err.message });
+            }
+        });
+
+        // POST /api/admin/wrapped/test-email — send a preview email to the admin
+        adminInstance.post<{
+            Body: {
+                year?: number;
+                subject?: string;
+                body?: string;
+                toEmail?: string;
+            };
+        }>('/api/admin/wrapped/test-email', async (req, reply) => {
+            const { getWrappedRelease, renderWrappedEmailTemplate } = await import('./lib/wrapped-release.js');
+            const { sendCustomBroadcastEmail } = await import('./lib/email.js');
+            const year = Number(req.body?.year) || new Date().getUTCFullYear();
+            const adminUser = (req as any).user as { name?: string; email?: string } | undefined;
+            const targetEmail = (req.body?.toEmail || adminUser?.email || '').trim();
+            if (!targetEmail) {
+                return reply.status(400).send({ success: false, error: 'No destination email available.' });
+            }
+            try {
+                const release = await getWrappedRelease(year);
+                const subjectTpl = req.body?.subject?.trim() || release.emailSubject;
+                const bodyTpl = req.body?.body?.trim() || release.emailBody;
+                const appUrl = (process.env.APP_URL || process.env.FRONTEND_URL || 'https://evergreeners.dev').replace(/\/$/, '');
+                const wrapUrl = `${appUrl}/wrapped/${year}`;
+                const vars = {
+                    name: adminUser?.name || 'Evergreener',
+                    year,
+                    wrapUrl,
+                };
+                const subject = renderWrappedEmailTemplate(subjectTpl, vars);
+                const message = renderWrappedEmailTemplate(bodyTpl, vars);
+
+                const result = await sendCustomBroadcastEmail({
+                    to: targetEmail,
+                    subject: `[TEST] ${subject}`,
+                    headline: `${year} Year Wrap`,
+                    previewText: `Preview of your ${year} Evergreeners Year Wrap email`,
+                    message,
+                    buttonText: `Open ${year} Year Wrap`,
+                    buttonUrl: wrapUrl,
+                });
+
+                if ((result as any)?.error) {
+                    return reply.status(500).send({ success: false, error: (result as any).error.message || 'Email send failed' });
+                }
+                return { success: true, to: targetEmail };
+            } catch (err: any) {
+                console.error('Admin wrapped test-email error:', err);
+                return reply.status(500).send({ success: false, error: err.message });
+            }
+        });
+
+        // POST /api/admin/wrapped/launch — go live in real time and optionally email all Evergreeners
+        adminInstance.post<{
+            Body: {
+                year?: number;
+                subject?: string;
+                body?: string;
+                sendEmails?: boolean;
+            };
+        }>('/api/admin/wrapped/launch', async (req, reply) => {
+            const { upsertWrappedRelease, getWrappedRelease, renderWrappedEmailTemplate } = await import('./lib/wrapped-release.js');
+            const { sendCustomBroadcastEmail } = await import('./lib/email.js');
+            const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+            const year = Number(req.body?.year) || new Date().getUTCFullYear();
+
+            try {
+                const current = await getWrappedRelease(year);
+                const subjectTpl = req.body?.subject?.trim() || current.emailSubject;
+                const bodyTpl = req.body?.body?.trim() || current.emailBody;
+
+                let release = await upsertWrappedRelease(year, {
+                    isLive: true,
+                    launchedAt: new Date(),
+                    emailSubject: subjectTpl,
+                    emailBody: bodyTpl,
+                });
+
+                let sentCount = 0;
+                let failedCount = 0;
+
+                if (req.body?.sendEmails !== false) {
+                    const recipients = await db
+                        .select({
+                            name: schema.users.name,
+                            email: schema.users.email,
+                        })
+                        .from(schema.users)
+                        .where(isNotNull(schema.users.email));
+
+                    const appUrl = (process.env.APP_URL || process.env.FRONTEND_URL || 'https://evergreeners.dev').replace(/\/$/, '');
+                    const wrapUrl = `${appUrl}/wrapped/${year}`;
+
+                    for (const recipient of recipients) {
+                        if (!recipient.email) continue;
+                        try {
+                            const vars = {
+                                name: recipient.name || 'Evergreener',
+                                year,
+                                wrapUrl,
+                            };
+                            const res = await sendCustomBroadcastEmail({
+                                to: recipient.email,
+                                subject: renderWrappedEmailTemplate(subjectTpl, vars),
+                                headline: `Your ${year} Year Wrap is ready`,
+                                previewText: `23 moments from your ${year} in code`,
+                                message: renderWrappedEmailTemplate(bodyTpl, vars),
+                                buttonText: `Open ${year} Year Wrap`,
+                                buttonUrl: wrapUrl,
+                            });
+                            if ((res as any)?.error) failedCount += 1;
+                            else sentCount += 1;
+                        } catch {
+                            failedCount += 1;
+                        }
+                        await sleep(150);
+                    }
+
+                    release = await upsertWrappedRelease(year, {
+                        emailedAt: new Date(),
+                        emailedCount: sentCount,
+                    });
+                }
+
+                return { success: true, release, sentCount, failedCount };
+            } catch (err: any) {
+                console.error('Admin wrapped launch error:', err);
+                return reply.status(500).send({ success: false, error: err.message });
+            }
+        });
     });
 
     // GET /api/community/events

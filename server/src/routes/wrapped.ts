@@ -3,6 +3,13 @@
 // existing auth (cookie or Bearer token) is reused unchanged.
 
 import type { FastifyInstance, FastifyPluginOptions, FastifyRequest } from 'fastify';
+import { eq } from 'drizzle-orm';
+import { db } from '../db/index.js';
+import * as schema from '../db/schema.js';
+import {
+    getWrappedRelease,
+    subscribeWrappedRelease,
+} from '../lib/wrapped-release.js';
 import {
     createWrappedShare,
     getCommunityWrapped,
@@ -140,10 +147,101 @@ export async function wrappedRoutes(app: FastifyInstance, opts: WrappedRoutesOpt
         return session?.session?.userId || null;
     }
 
+    async function isAdminUser(userId: string | null): Promise<boolean> {
+        if (!userId) return false;
+        const [u] = await db
+            .select({ role: schema.users.role })
+            .from(schema.users)
+            .where(eq(schema.users.id, userId))
+            .limit(1);
+        return u?.role === 'admin';
+    }
+
+    async function canAccessWrapped(userId: string | null, year: number): Promise<{ allowed: boolean; isLive: boolean; isAdmin: boolean }> {
+        const [release, isAdmin] = await Promise.all([
+            getWrappedRelease(year),
+            isAdminUser(userId),
+        ]);
+        return { allowed: release.isLive || isAdmin, isLive: release.isLive, isAdmin };
+    }
+
+    // GET /api/wrapped/status — live release state for the current (or requested) year
+    app.get('/api/wrapped/status', async (req, reply) => {
+        const queryYear = readYear((req.query as any)?.year) || new Date().getUTCFullYear();
+        const userId = await userIdOrNull(req);
+        try {
+            const [release, isAdmin] = await Promise.all([
+                getWrappedRelease(queryYear),
+                isAdminUser(userId),
+            ]);
+            reply.header('Cache-Control', 'no-store');
+            return {
+                year: release.year,
+                isLive: release.isLive,
+                launchedAt: release.launchedAt,
+                isAdmin,
+            };
+        } catch (error) {
+            req.log.error({ err: error }, 'wrapped status failed');
+            return reply.status(500).send({ message: 'Failed to load wrap status' });
+        }
+    });
+
+    // GET /api/wrapped/events — real-time SSE stream for Year Wrap release toggles
+    app.get('/api/wrapped/events', async (req, reply) => {
+        const currentYear = readYear((req.query as any)?.year) || new Date().getUTCFullYear();
+        reply.raw.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+            'X-Accel-Buffering': 'no',
+        });
+
+        const sendEvent = (event: string, data: unknown) => {
+            reply.raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        };
+
+        try {
+            const initial = await getWrappedRelease(currentYear);
+            sendEvent('release-updated', {
+                year: initial.year,
+                isLive: initial.isLive,
+                launchedAt: initial.launchedAt,
+            });
+        } catch {
+            // Ignore initial lookup failure; stream remains open
+        }
+
+        const unsubscribe = subscribeWrappedRelease((state) => {
+            sendEvent('release-updated', {
+                year: state.year,
+                isLive: state.isLive,
+                launchedAt: state.launchedAt,
+            });
+        });
+
+        const keepAlive = setInterval(() => {
+            reply.raw.write(': ping\n\n');
+        }, 25000);
+
+        req.raw.on('close', () => {
+            clearInterval(keepAlive);
+            unsubscribe();
+        });
+
+        return reply;
+    });
+
     // GET /api/wrapped — archive list
     app.get('/api/wrapped', async (req, reply) => {
         const userId = await userIdOrNull(req);
         if (!userId) return reply.status(401).send({ message: 'Unauthorized' });
+
+        const currentYear = new Date().getUTCFullYear();
+        const gate = await canAccessWrapped(userId, currentYear);
+        if (!gate.allowed) {
+            return reply.status(403).send({ message: 'Year Wrap is not live yet.' });
+        }
 
         try {
             return await listWrappedYears(userId);
@@ -177,6 +275,11 @@ export async function wrappedRoutes(app: FastifyInstance, opts: WrappedRoutesOpt
         const year = readYear((req.params as any).year);
         if (!year) return reply.status(400).send({ message: 'Invalid year' });
 
+        const gate = await canAccessWrapped(userId, year);
+        if (!gate.allowed) {
+            return reply.status(403).send({ message: 'Year Wrap is not live yet.' });
+        }
+
         try {
             const result = await getWrappedSnapshot(userId, year);
             return {
@@ -202,6 +305,11 @@ export async function wrappedRoutes(app: FastifyInstance, opts: WrappedRoutesOpt
 
         const year = readYear((req.params as any).year);
         if (!year) return reply.status(400).send({ message: 'Invalid year' });
+
+        const gate = await canAccessWrapped(userId, year);
+        if (!gate.allowed) {
+            return reply.status(403).send({ message: 'Year Wrap is not live yet.' });
+        }
 
         try {
             const result = await getWrappedSnapshot(userId, year, { force: true });

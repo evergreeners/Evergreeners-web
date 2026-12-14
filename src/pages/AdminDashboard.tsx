@@ -28,6 +28,7 @@ import {
 import { getApiUrl } from '@/lib/api-config';
 import { useSession } from '@/lib/auth-client';
 import { buildCommitGridMatrix } from '@/lib/commit-grid';
+import { AdminWrappedTab } from '@/components/admin/AdminWrappedTab';
 import { optimizeEmailImage, formatBytes, ImageOptimizationResult } from '@/lib/image-optimizer';
 import { toast } from 'sonner';
 import './AdminDashboard.css';
@@ -114,7 +115,7 @@ export interface BroadcastUser {
     role: string | null;
 }
 
-type Tab = 'stories' | 'courses' | 'academy' | 'broadcast';
+type Tab = 'stories' | 'courses' | 'academy' | 'broadcast' | 'wrapped';
 
 const EMPTY_LESSON: Lesson = {
     id: '', week: 1, weekTitle: '', title: '', duration: '', description: '', content: '', lab: '', sortOrder: 0,
@@ -1018,6 +1019,10 @@ export default function AdminDashboard() {
                         <Mail size={14} className="inline mr-1.5 align-[-2px]" />
                         Broadcast Emails
                     </button>
+                    <button className={`admin-tab ${tab === 'wrapped' ? 'active' : ''}`} onClick={() => setTab('wrapped')}>
+                        <Sparkles size={14} className="inline mr-1.5 align-[-2px]" />
+                        Year Wrap
+                    </button>
                 </div>
 
                 {tab === 'stories' && (
@@ -1475,6 +1480,13 @@ export default function AdminDashboard() {
                             </>
                         )}
                     </div>
+                )}
+
+                {tab === 'wrapped' && (
+                    <AdminWrappedTab
+                        token={session?.session?.token}
+                        adminEmail={session?.user?.email}
+                    />
                 )}
 
                 {tab === 'broadcast' && (

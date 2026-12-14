@@ -965,13 +965,13 @@ function MirrorSlide({ data, palette }: SlideProps) {
 
 const FLOAT_ANCHORS: { x: number; y: number; float: string; duration: string }[] = [
     { x: 50, y: 46, float: 'wrap-float-c', duration: '7s' },
-    { x: 20, y: 24, float: 'wrap-float-a', duration: '8s' },
-    { x: 80, y: 22, float: 'wrap-float-b', duration: '9s' },
-    { x: 18, y: 70, float: 'wrap-float-b', duration: '7.8s' },
-    { x: 80, y: 72, float: 'wrap-float-a', duration: '8.6s' },
+    { x: 25, y: 24, float: 'wrap-float-a', duration: '8s' },
+    { x: 75, y: 22, float: 'wrap-float-b', duration: '9s' },
+    { x: 24, y: 70, float: 'wrap-float-b', duration: '7.8s' },
+    { x: 75, y: 72, float: 'wrap-float-a', duration: '8.6s' },
     { x: 50, y: 14, float: 'wrap-float-c', duration: '6.8s' },
     { x: 50, y: 84, float: 'wrap-float-a', duration: '9.2s' },
-    { x: 32, y: 48, float: 'wrap-float-b', duration: '7.4s' },
+    { x: 34, y: 48, float: 'wrap-float-b', duration: '7.4s' },
 ];
 
 function PeopleSlide({ data, palette }: SlideProps) {
@@ -1038,8 +1038,8 @@ function PeopleSlide({ data, palette }: SlideProps) {
                             <div
                                 className={cn(
                                     pos.float,
-                                    'flex items-center gap-2.5 rounded-full border px-3 py-1.5 backdrop-blur-md transition hover:scale-105',
-                                    isLead ? 'px-4 py-2 shadow-[0_0_28px_rgba(0,0,0,0.45)]' : '',
+                                    'flex items-center gap-1.5 rounded-full border px-2 py-1 backdrop-blur-md transition hover:scale-105 sm:gap-2.5 sm:px-3 sm:py-1.5',
+                                    isLead ? 'px-3 py-1.5 shadow-[0_0_28px_rgba(0,0,0,0.45)] sm:px-4 sm:py-2' : '',
                                 )}
                                 style={{
                                     animationDuration: pos.duration,
@@ -1055,10 +1055,10 @@ function PeopleSlide({ data, palette }: SlideProps) {
                                     ring={palette.accent}
                                 />
                                 <div className="min-w-0">
-                                    <p className="max-w-[110px] truncate text-xs font-bold leading-tight lg:max-w-[140px]">
+                                    <p className="max-w-[82px] truncate text-[11px] font-bold leading-tight sm:max-w-[120px] sm:text-xs lg:max-w-[140px]">
                                         {person.name || person.login}
                                     </p>
-                                    <p className="font-mono text-[9px]" style={{ color: palette.accent }}>
+                                    <p className="max-w-[82px] truncate font-mono text-[8px] sm:max-w-none sm:text-[9px]" style={{ color: palette.accent }}>
                                         @{person.login} · {person.interactions}
                                     </p>
                                 </div>
@@ -1160,8 +1160,8 @@ function FriendsSlide({ data, palette }: SlideProps) {
                             <div
                                 className={cn(
                                     pos.float,
-                                    'flex items-center gap-2.5 rounded-full border backdrop-blur-md transition hover:scale-105',
-                                    isHero ? 'px-4 py-2.5 shadow-[0_0_36px_rgba(0,0,0,0.55)]' : 'px-3 py-1.5',
+                                    'flex items-center gap-1.5 rounded-full border backdrop-blur-md transition hover:scale-105 sm:gap-2.5',
+                                    isHero ? 'px-3 py-1.5 shadow-[0_0_36px_rgba(0,0,0,0.55)] sm:px-4 sm:py-2.5' : 'px-2 py-1 sm:px-3 sm:py-1.5',
                                 )}
                                 style={{
                                     animationDuration: pos.duration,
@@ -1177,10 +1177,10 @@ function FriendsSlide({ data, palette }: SlideProps) {
                                     ring={palette.accent}
                                 />
                                 <div className="min-w-0">
-                                    <p className="max-w-[120px] truncate text-xs font-bold leading-tight lg:max-w-[155px]">
+                                    <p className="max-w-[84px] truncate text-[11px] font-bold leading-tight sm:max-w-[125px] sm:text-xs lg:max-w-[155px]">
                                         {friend.name || friend.login}
                                     </p>
-                                    <p className="font-mono text-[9px]" style={{ color: palette.accent }}>
+                                    <p className="max-w-[84px] truncate font-mono text-[8px] sm:max-w-none sm:text-[9px]" style={{ color: palette.accent }}>
                                         @{friend.login} · {friendLabel(friend.kind)}
                                         {friend.onEvergreeners ? ' · EG' : ''}
                                     </p>

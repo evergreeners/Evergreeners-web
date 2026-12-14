@@ -28,6 +28,7 @@ import {
 import { formatNumber, formatShortDate } from '@/lib/wrapped/format';
 import { accentForArchetype } from '@/lib/wrapped/theme';
 import { EvergreenSeal } from '@/components/wrapped/EvergreenSeal';
+import { useWrappedStatus } from '@/lib/wrapped/use-wrapped-status';
 import type { WrappedYearEntry } from '@/lib/wrapped/types';
 import { cn } from '@/lib/utils';
 
@@ -173,11 +174,12 @@ export default function Wrapped() {
     const token = session?.session?.token;
     const queryClient = useQueryClient();
     const [communityYear, setCommunityYear] = useState<number | null>(null);
+    const wrappedStatus = useWrappedStatus();
 
     const { data, isLoading, error } = useQuery({
         queryKey: ['wrappedArchive', token],
         queryFn: () => fetchWrappedArchive(token!),
-        enabled: Boolean(token),
+        enabled: Boolean(token) && wrappedStatus.canView,
         staleTime: 60 * 1000,
     });
 
@@ -199,6 +201,33 @@ export default function Wrapped() {
     function refresh() {
         queryClient.invalidateQueries({ queryKey: ['wrappedArchive'] });
         queryClient.invalidateQueries({ queryKey: ['wrappedCommunity'] });
+    }
+
+    if (!wrappedStatus.isLoading && !wrappedStatus.canView) {
+        return (
+            <div className="min-h-screen bg-background custom-scrollbar">
+                <Header />
+                <main className="container flex max-w-2xl flex-col items-center justify-center pb-32 pt-32 text-center">
+                    <EvergreenSeal size={60} color="#4ade80" />
+                    <p className="mt-6 font-mono text-[10px] uppercase tracking-[0.28em] text-primary">
+                        Evergreeners Wrapped · {wrappedStatus.year}
+                    </p>
+                    <h1 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
+                        Your Year Wrap isn&apos;t live yet.
+                    </h1>
+                    <p className="mt-3 max-w-md text-sm text-muted-foreground">
+                        We&apos;re getting everything ready. As soon as it&apos;s released, this page unlocks automatically.
+                    </p>
+                    <Link
+                        to="/"
+                        className="mt-6 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-black"
+                    >
+                        Back to Dashboard <ArrowRight className="h-4 w-4" />
+                    </Link>
+                </main>
+                <FloatingNav />
+            </div>
+        );
     }
 
     return (
