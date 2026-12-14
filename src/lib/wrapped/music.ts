@@ -1,9 +1,14 @@
-// ─── Evergreeners Wrapped: procedural ambience ────────────────────────────────
-// Zero audio files, zero dependencies. A slow four-chord pad plus a sparse
-// pentatonic motif, generated with the Web Audio API. Browsers only allow audio
-// after a gesture, so the engine is started by the first tap/keypress.
+// ─── Evergreeners Wrapped: soundtrack + procedural fallback ────────────────────
+// Plays the shared Evergreeners / Divinebound track (/audio/falling_apart.mp3)
+// on loop with smooth fades, falling back to a Web Audio procedural pad if the
+// audio file cannot be loaded or decoded. Browsers only allow audio after a
+// gesture, so playback starts on the first tap/keypress.
 
 type AudioContextConstructor = typeof AudioContext;
+
+const TRACK_URL = '/audio/falling_apart.mp3';
+const TRACK_VOLUME = 0.3;
+const FADE_MS = 900;
 
 const CHORDS: number[][] = [
     // Dmaj9
@@ -36,6 +41,57 @@ export class WrappedAmbience {
     private step = 0;
     private disposed = false;
     private playing = false;
+    private audio: HTMLAudioElement | null = null;
+    private audioFailed = false;
+    private fadeTimer: number | null = null;
+
+    private clearFade(): void {
+        if (this.fadeTimer !== null) {
+            window.clearInterval(this.fadeTimer);
+            this.fadeTimer = null;
+        }
+    }
+
+    private fadeAudio(target: number, onDone?: () => void): void {
+        const audio = this.audio;
+        if (!audio) return;
+        this.clearFade();
+        const start = audio.volume;
+        const delta = target - start;
+        if (Math.abs(delta) < 0.005) {
+            audio.volume = target;
+            onDone?.();
+            return;
+        }
+        const steps = 18;
+        const stepMs = Math.max(20, Math.round(FADE_MS / steps));
+        let tick = 0;
+        this.fadeTimer = window.setInterval(() => {
+            tick += 1;
+            const progress = Math.min(1, tick / steps);
+            audio.volume = Math.max(0, Math.min(1, start + delta * progress));
+            if (progress >= 1) {
+                this.clearFade();
+                onDone?.();
+            }
+        }, stepMs);
+    }
+
+    private ensureAudio(): HTMLAudioElement | null {
+        if (this.audioFailed || typeof Audio === 'undefined') return null;
+        if (!this.audio) {
+            const el = new Audio(TRACK_URL);
+            el.loop = true;
+            el.preload = 'auto';
+            el.volume = 0;
+            el.addEventListener('error', () => {
+                this.audioFailed = true;
+                this.audio = null;
+            });
+            this.audio = el;
+        }
+        return this.audio;
+    }
 
     private build(): boolean {
         if (this.ctx) return true;
@@ -151,6 +207,20 @@ export class WrappedAmbience {
 
     async start(): Promise<void> {
         if (this.disposed) return;
+
+        const audio = this.ensureAudio();
+        if (audio && !this.audioFailed) {
+            try {
+                await audio.play();
+                this.playing = true;
+                this.fadeAudio(TRACK_VOLUME);
+                return;
+            } catch {
+                // Fall back to the procedural Web Audio pad if the MP3 is
+                // unavailable or blocked.
+            }
+        }
+
         if (!this.build() || !this.ctx || !this.master) return;
 
         try {
@@ -178,6 +248,14 @@ export class WrappedAmbience {
             this.timer = null;
         }
         this.playing = false;
+
+        if (this.audio && !this.audio.paused) {
+            const audio = this.audio;
+            this.fadeAudio(0, () => {
+                if (!this.playing) audio.pause();
+            });
+        }
+
         if (!this.ctx || !this.master) return;
 
         const now = this.ctx.currentTime;
@@ -195,6 +273,12 @@ export class WrappedAmbience {
     dispose(): void {
         this.stop();
         this.disposed = true;
+        this.clearFade();
+        if (this.audio) {
+            this.audio.pause();
+            this.audio.src = '';
+            this.audio = null;
+        }
         const ctx = this.ctx;
         this.ctx = null;
         this.master = null;

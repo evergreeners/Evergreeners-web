@@ -42,6 +42,8 @@ export default defineConfig(({ mode }) => ({
         // Exclude all /api routes from the Service Worker's navigation fallback
         // This ensures the browser actually hits the network for auth callbacks
         navigateFallbackDenylist: [/^\/api/],
+        // Keep large audio assets out of the upfront precache manifest
+        globIgnores: ['audio/**'],
       },
       manifest: {
         name: 'Evergreeners',
