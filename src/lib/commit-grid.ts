@@ -338,34 +338,60 @@ export function buildCommitGridMatrix(text: string, totalCols: number = 24): num
         return grid;
     }
 
-    // Measure total glyph width with 1-col gap between glyphs
-    const glyphs = cleanText.split('').map(char => BITMAP_FONT_7X4[char] || BITMAP_FONT_7X4[' ']);
-    const totalGlyphWidth = glyphs.reduce((sum, g) => sum + g[0].length, 0) + Math.max(0, glyphs.length - 1);
-    const dynamicCols = Math.max(totalCols, totalGlyphWidth + 2);
+    // Word-wrap into lines of <= 28 cols so long phrases never overflow horizontally
+    const words = cleanText.split(/\s+/).filter(Boolean);
+    const measureLine = (s: string) =>
+        s.split('').reduce((acc, ch, idx) => {
+            const g = BITMAP_FONT_7X4[ch] || BITMAP_FONT_7X4[' '];
+            return acc + g[0].length + (idx > 0 ? 1 : 0);
+        }, 0);
 
-    const grid: number[][] = Array.from({ length: 7 }, () => Array(dynamicCols).fill(0));
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (measureLine(candidate) <= 26) {
+            current = candidate;
+        } else {
+            if (current) lines.push(current);
+            current = word;
+        }
+    }
+    if (current) lines.push(current);
+    if (lines.length === 0) lines.push('2026');
 
-    // Center glyphs inside dynamicCols
-    let startCol = Math.max(1, Math.floor((dynamicCols - totalGlyphWidth) / 2));
+    const lineGlyphs = lines.map(line => {
+        const glyphs = line.split('').map(char => BITMAP_FONT_7X4[char] || BITMAP_FONT_7X4[' ']);
+        const width = glyphs.reduce((sum, g) => sum + g[0].length, 0) + Math.max(0, glyphs.length - 1);
+        return { glyphs, width };
+    });
 
-    for (const glyph of glyphs) {
-        const charWidth = glyph[0].length;
-        for (let r = 0; r < 7; r++) {
-            for (let c = 0; c < charWidth; c++) {
-                if (startCol + c < dynamicCols && glyph[r][c]) {
-                    grid[r][startCol + c] = 4;
+    const dynamicCols = Math.max(totalCols, ...lineGlyphs.map(l => l.width + 2));
+    const dynamicRows = lines.length * 7 + Math.max(0, lines.length - 1) * 2;
+    const grid: number[][] = Array.from({ length: dynamicRows }, () => Array(dynamicCols).fill(0));
+
+    lineGlyphs.forEach(({ glyphs, width }, lineIdx) => {
+        const baseRow = lineIdx * 9;
+        let startCol = Math.max(1, Math.floor((dynamicCols - width) / 2));
+        for (const glyph of glyphs) {
+            const charWidth = glyph[0].length;
+            for (let r = 0; r < 7; r++) {
+                for (let c = 0; c < charWidth; c++) {
+                    if (startCol + c < dynamicCols && glyph[r][c]) {
+                        grid[baseRow + r][startCol + c] = 4;
+                    }
                 }
             }
+            startCol += charWidth + 1;
         }
-        startCol += charWidth + 1;
-    }
+    });
 
     // Add subtle background commit scatter in outer unused columns
     for (let c = 0; c < dynamicCols; c++) {
-        const hasGlyph = grid.some(row => row[c] === 4);
-        if (!hasGlyph && (c < 3 || c >= dynamicCols - 3 || c % 5 === 0)) {
-            const r = (c * 3 + 2) % 7;
-            if (grid[r][c] === 0) {
+        for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+            const baseRow = lineIdx * 9;
+            const r = baseRow + ((c * 3 + lineIdx * 2) % 7);
+            if (grid[r][c] === 0 && (c < 2 || c >= dynamicCols - 2 || c % 5 === 0)) {
                 grid[r][c] = c % 2 === 0 ? 2 : 1;
             }
         }

@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2554,18 +2555,200 @@ export interface YearWrapEmailOptions {
     commitGrid?: CommitGridRenderOptions & { enabled?: boolean };
 }
 
+function crc32(buf: Buffer): number {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) {
+        c ^= buf[i];
+        for (let k = 0; k < 8; k++) {
+            c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+        }
+    }
+    return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    const typeBuf = Buffer.from(type, 'ascii');
+    const crcBuf = Buffer.alloc(4);
+    crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+    return Buffer.concat([len, typeBuf, data, crcBuf]);
+}
+
+function wrapGridLines(rawText: string, maxCols = 28): string[] {
+    const words = rawText.trim().toUpperCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return ['2026'];
+    const measure = (s: string) =>
+        s.split('').reduce((acc, ch, idx) => {
+            const g = BITMAP_FONT_7X4_SERVER[ch] || BITMAP_FONT_7X4_SERVER[' '];
+            return acc + g[0].length + (idx > 0 ? 1 : 0);
+        }, 0);
+
+    const lines: string[] = [];
+    let current = '';
+    for (const word of words) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (measure(candidate) <= maxCols - 2) {
+            current = candidate;
+        } else {
+            if (current) lines.push(current);
+            current = word;
+        }
+    }
+    if (current) lines.push(current);
+    return lines;
+}
+
+function renderCommitGridPng(rawText: string): Buffer {
+    const lines = wrapGridLines(rawText, 28);
+    const lineGlyphs = lines.map((line) => {
+        const glyphs = line.split('').map((ch) => BITMAP_FONT_7X4_SERVER[ch] || BITMAP_FONT_7X4_SERVER[' ']);
+        const width = glyphs.reduce((sum, g) => sum + g[0].length, 0) + Math.max(0, glyphs.length - 1);
+        return { glyphs, width };
+    });
+
+    const cols = Math.max(24, ...lineGlyphs.map((l) => l.width + 2));
+    const rows = lines.length * 7 + Math.max(0, lines.length - 1) * 2;
+    const grid: number[][] = Array.from({ length: rows }, () => Array(cols).fill(0));
+
+    lineGlyphs.forEach(({ glyphs, width }, lineIdx) => {
+        const baseRow = lineIdx * 9;
+        let startCol = Math.max(1, Math.floor((cols - width) / 2));
+        for (const glyph of glyphs) {
+            const w = glyph[0].length;
+            for (let r = 0; r < 7; r++) {
+                for (let c = 0; c < w; c++) {
+                    if (startCol + c < cols && glyph[r][c]) {
+                        grid[baseRow + r][startCol + c] = 4;
+                    }
+                }
+            }
+            startCol += w + 1;
+        }
+    });
+
+    for (let c = 0; c < cols; c++) {
+        for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+            const baseRow = lineIdx * 9;
+            const r = baseRow + ((c * 3 + lineIdx * 2) % 7);
+            if (grid[r][c] === 0 && (c < 2 || c >= cols - 2 || c % 5 === 0)) {
+                grid[r][c] = c % 2 === 0 ? 2 : 1;
+            }
+        }
+    }
+
+    const cell = 14;
+    const gap = 4;
+    const padX = 16;
+    const padY = 14;
+    const imgW = padX * 2 + cols * (cell + gap) - gap;
+    const imgH = padY * 2 + rows * (cell + gap) - gap;
+
+    const palette: Record<number, [number, number, number]> = {
+        0: [22, 27, 34],   // #161b22
+        1: [14, 68, 41],   // #0e4429
+        2: [0, 109, 50],   // #006d32
+        4: [57, 211, 83],  // #39d353
+    };
+    const bg: [number, number, number] = [13, 17, 23]; // #0d1117
+
+    const raw = Buffer.alloc(imgH * (1 + imgW * 3));
+    for (let y = 0; y < imgH; y++) {
+        const rowOff = y * (1 + imgW * 3);
+        raw[rowOff] = 0;
+        for (let x = 0; x < imgW; x++) {
+            const px = rowOff + 1 + x * 3;
+            raw[px] = bg[0];
+            raw[px + 1] = bg[1];
+            raw[px + 2] = bg[2];
+        }
+    }
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const rgb = palette[grid[r][c]] || palette[0];
+            const x0 = padX + c * (cell + gap);
+            const y0 = padY + r * (cell + gap);
+            for (let dy = 0; dy < cell; dy++) {
+                const rowOff = (y0 + dy) * (1 + imgW * 3);
+                for (let dx = 0; dx < cell; dx++) {
+                    // Clip 1px corners for rounded square look
+                    if ((dx === 0 || dx === cell - 1) && (dy === 0 || dy === cell - 1)) continue;
+                    const px = rowOff + 1 + (x0 + dx) * 3;
+                    raw[px] = rgb[0];
+                    raw[px + 1] = rgb[1];
+                    raw[px + 2] = rgb[2];
+                }
+            }
+        }
+    }
+
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(imgW, 0);
+    ihdr.writeUInt32BE(imgH, 4);
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 2; // RGB
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+
+    const idat = zlib.deflateSync(raw);
+    return Buffer.concat([
+        Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+        pngChunk('IHDR', ihdr),
+        pngChunk('IDAT', idat),
+        pngChunk('IEND', Buffer.alloc(0)),
+    ]);
+}
+
 export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
     const { to, year, subject, message, wrapUrl, commitGrid } = options;
 
     const gridEnabled = commitGrid?.enabled !== false;
-    const gridHtml = gridEnabled
-        ? generatePixelCommitGridHtml({
-            text: commitGrid?.text || String(year),
-            repoTag: commitGrid?.repoTag || `● git://evergreeners/wrap-${year}`,
-            subBadge: commitGrid?.subBadge || '23 moments',
-            footerNote: commitGrid?.footerNote || 'your Garden and your GitHub',
-        })
-        : '';
+    const rawGridText = (commitGrid?.text || String(year)).trim().toUpperCase();
+    const repoTag = commitGrid?.repoTag || `● git://evergreeners/wrap-${year}`;
+    const subBadge = commitGrid?.subBadge || '23 moments';
+    const footerNote = commitGrid?.footerNote || 'your Garden and your GitHub';
+
+    const attachments: Array<{ filename: string; content: Buffer; contentId: string; contentType: string }> = [];
+    let gridHtml = '';
+
+    if (gridEnabled) {
+        const pngBuffer = renderCommitGridPng(rawGridText);
+        attachments.push({
+            filename: 'year-wrap-grid.png',
+            content: pngBuffer,
+            contentId: 'wrapped-pixel-grid',
+            contentType: 'image/png',
+        });
+        gridHtml = `
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;background-color:#0d1117;border:1px solid #30363d;border-radius:10px;overflow:hidden;">
+          <tr>
+            <td style="padding:14px 16px 8px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:11px;color:#58a6ff;">
+                    ${repoTag}
+                  </td>
+                  <td align="right" style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:10px;color:#8b949e;">
+                    ${subBadge}
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:4px 12px 10px;">
+              <img src="cid:wrapped-pixel-grid" alt="${rawGridText}" style="display:block;width:100%;max-width:500px;height:auto;border-radius:6px;" />
+            </td>
+          </tr>
+          <tr>
+            <td align="right" style="padding:0 16px 12px;font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:10px;color:#39d353;">
+              ${footerNote}
+            </td>
+          </tr>
+        </table>`;
+    }
 
     const rawParagraphs = message
         .split(/\n\s*\n/)
@@ -2638,6 +2821,7 @@ export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
             to,
             subject,
             html: emailShell(body),
+            ...(attachments.length > 0 ? { attachments } : {}),
         });
         console.log(`Year Wrap email sent to ${to} [${subject}]:`, result.data?.id);
         return result;
