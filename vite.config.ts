@@ -20,6 +20,13 @@ export default defineConfig(({ mode }) => ({
         changeOrigin: true,
         secure: false,
       },
+      // Public Year Wrap preview page (OG HTML -> SPA redirect). The regex keeps
+      // /wrapped itself on the SPA.
+      "^/w/": {
+        target: "http://localhost:3000",
+        changeOrigin: true,
+        secure: false,
+      },
     },
     hmr: {
       overlay: false,

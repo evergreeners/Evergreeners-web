@@ -79,9 +79,12 @@ export function ShareSheet({ open, onOpenChange, data, token, slug, onSlugChange
         }
         try {
             const share = await createWrappedShare(data.year, token);
-            setPublicUrl(share.url);
+            // Build the URL against the current origin so dev and production both
+            // point at the host the reader is actually on.
+            const url = `${window.location.origin}/w/${share.slug}`;
+            setPublicUrl(url);
             onSlugChange(share.slug);
-            return share.url;
+            return url;
         } catch (error) {
             toast.error(error instanceof Error ? error.message : 'Could not create the link');
             return null;
