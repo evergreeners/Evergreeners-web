@@ -232,12 +232,12 @@ function CoverSlide({ data, palette }: SlideProps) {
                     <div className="text-left">
                         <p className="text-sm font-bold leading-tight">{data.gardener.name}</p>
                         <p className="font-mono text-[10px] leading-tight" style={{ color: palette.muted }}>
-                            @{data.gardener.username} · Gardener since {data.gardener.joinedYear}
+                            @{data.gardener.username} · Evergreener since {data.gardener.joinedYear}
                         </p>
                     </div>
                 </div>
                 <p className="mt-8 font-mono text-[9px] uppercase tracking-[0.3em]" style={{ color: palette.muted }}>
-                    22 moments · your Garden and your GitHub
+                    23 moments · your Garden and your GitHub
                 </p>
             </div>
         </Frame>
@@ -911,7 +911,7 @@ function MirrorSlide({ data, palette }: SlideProps) {
     return (
         <Frame palette={palette} scene="mirror" align="center">
             <BrandBar palette={palette} year={data.year} label="Twin" />
-            <Eyebrow palette={palette}>Two sides of the same Gardener</Eyebrow>
+            <Eyebrow palette={palette}>Two sides of the same Evergreener</Eyebrow>
             <div className="grid gap-3 lg:grid-cols-2 lg:gap-5">
                 {[
                     { title: 'Here, in the Garden', sub: `${data.year} inside Evergreeners`, rows: here, accent: palette.accent },
@@ -1032,7 +1032,7 @@ function FriendsSlide({ data, palette }: SlideProps) {
                     Your inner circle is waiting to be grown.
                 </h2>
                 <Muted palette={palette} className="mt-4 max-w-lg">
-                    Follow Gardeners on The Eye or trade PR reviews on GitHub to surface your close friends here next year.
+                    Follow Evergreeners on The Eye or trade PR reviews on GitHub to surface your close friends here next year.
                 </Muted>
             </Frame>
         );
@@ -1060,7 +1060,7 @@ function FriendsSlide({ data, palette }: SlideProps) {
                         <Avatar src={closest.avatarUrl} name={closest.name || closest.login} size={56} ring={palette.accent} />
                         <div className="min-w-0 flex-1">
                             <p className="font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: palette.accent }}>
-                                {friendLabel(closest.kind)}{closest.onEvergreeners ? ' · Gardener' : ''}
+                                {friendLabel(closest.kind)}{closest.onEvergreeners ? ' · Evergreener' : ''}
                             </p>
                             <p className="mt-0.5 truncate text-lg font-black">{closest.name || closest.login}</p>
                             <p className="truncate font-mono text-[10px]" style={{ color: palette.muted }}>
@@ -1097,7 +1097,7 @@ function FriendsSlide({ data, palette }: SlideProps) {
                     ))}
                     {circle.length === 0 && (
                         <Muted palette={palette}>
-                            One close connection anchored your year. Follow more Gardeners on The Eye to widen the circle.
+                            One close connection anchored your year. Follow more Evergreeners on The Eye to widen the circle.
                         </Muted>
                     )}
                 </div>
@@ -1120,7 +1120,7 @@ function StandingSlide({ data, palette }: SlideProps) {
                     Not enough wraps yet to rank {data.year}.
                 </h2>
                 <Muted palette={palette} className="mt-4 max-w-lg">
-                    Standings appear once other Gardeners generate their {data.year} wrap. Yours is already counted.
+                    Standings appear once other Evergreeners generate their {data.year} wrap. Yours is already counted.
                 </Muted>
             </Frame>
         );
@@ -1141,7 +1141,7 @@ function StandingSlide({ data, palette }: SlideProps) {
                         </p>
                     </div>
                     <p className="mt-2 text-lg font-bold lg:text-2xl">
-                        Ahead of {standing.percentile}% of wrapped Gardeners.
+                        Ahead of {standing.percentile}% of wrapped Evergreeners.
                     </p>
                     {standing.basis === 'lifetime' ? (
                         <p className="mt-2 font-mono text-[9px] uppercase tracking-[0.18em]" style={{ color: palette.muted }}>
@@ -1200,13 +1200,13 @@ function CommunitySlide({ data, palette }: SlideProps) {
                 You were not growing alone.
             </h2>
             <div className="mt-6 grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
-                <StatPill label="Gardeners wrapped" value={community ? formatNumber(community.gardeners) : '—'} palette={palette} />
+                <StatPill label="Evergreeners wrapped" value={community ? formatNumber(community.gardeners) : '—'} palette={palette} />
                 <StatPill label="Garden contributions" value={community ? compactNumber(community.totalContributions) : '—'} palette={palette} />
                 <StatPill label="Avg active days" value={community && community.averageActiveDays > 0 ? String(community.averageActiveDays) : '—'} palette={palette} />
                 <StatPill label="Your share" value={community && community.totalContributions > 0 ? `${Math.max(1, Math.round((data.headline.totalContributions / community.totalContributions) * 100))}%` : '—'} palette={palette} />
             </div>
             <Muted palette={palette} className="mt-5 max-w-xl">
-                Every public {data.year} wrap adds to this garden. {community ? `Together you logged ${formatNumber(community.totalContributions)} contributions across ${community.gardeners} Gardeners.` : 'Generate your wrap to plant your square.'}
+                Every public {data.year} wrap adds to this garden. {community ? `Together you logged ${formatNumber(community.totalContributions)} contributions across ${community.gardeners} Evergreeners.` : 'Generate your wrap to plant your square.'}
             </Muted>
         </Frame>
     );

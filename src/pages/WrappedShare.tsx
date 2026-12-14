@@ -69,7 +69,7 @@ export default function WrappedShare() {
                         This wrap is private.
                     </h1>
                     <p className="mt-2 text-sm leading-relaxed text-white/50">
-                        The link may have been revoked, or the Gardener made their profile private.
+                        The link may have been revoked, or the Evergreener made their profile private.
                     </p>
                     <Link
                         to="/"

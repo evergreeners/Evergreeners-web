@@ -319,7 +319,7 @@ export default function Index() {
                       Evergreeners Wrapped
                     </p>
                     <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      22 moments, your Garden and your GitHub.
+                      23 moments, your Garden and your GitHub.
                     </p>
                   </div>
                   <ArrowRight className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />

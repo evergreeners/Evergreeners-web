@@ -310,7 +310,7 @@ export default function Wrapped() {
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                                 <p className="text-2xl font-black text-white">{formatNumber(community.gardeners)}</p>
-                                <p className="text-[10px] uppercase tracking-wider text-white/35">gardeners unwrapped</p>
+                                <p className="text-[10px] uppercase tracking-wider text-white/35">evergreeners unwrapped</p>
                             </div>
                             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                                 <p className="text-2xl font-black text-white">{formatNumber(community.totalContributions)}</p>
