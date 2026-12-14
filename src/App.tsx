@@ -23,6 +23,9 @@ import Academy from "./pages/Academy";
 import AcademyDashboard from "./pages/AcademyDashboard";
 import AcademyVerify from "./pages/AcademyVerify";
 import AcademyLeaderboard from "./pages/AcademyLeaderboard";
+import Wrapped from "./pages/Wrapped";
+import WrappedStory from "./pages/WrappedStory";
+import WrappedShare from "./pages/WrappedShare";
 import ScrollToTop from "./components/ScrollToTop";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { PWAInstallPrompt } from "./components/PWAInstallPrompt";
@@ -113,8 +116,12 @@ const AppContents = () => {
           <Route path="/admin" element={<AdminDashboard />} />
           <Route path="/academy/dashboard" element={<AcademyDashboard />} />
           <Route path="/academy/leaderboard" element={<AcademyLeaderboard />} />
+          <Route path="/wrapped" element={<Wrapped />} />
+          <Route path="/wrapped/:year" element={<WrappedStory />} />
           <Route path="/repo/:owner/:repo" element={<RepoDetail />} />
         </Route>
+
+        <Route path="/wrapped/share/:slug" element={<WrappedShare />} />
 
         <Route path="/learn-git-branching" element={<Navigate to="/academy/dashboard" replace />} />
         <Route path="/learn-git-branching/*" element={<Navigate to="/academy/dashboard" replace />} />

@@ -9,6 +9,10 @@
       "destination": "https://evergreeners-web-production.up.railway.app/learn-git-branching/:path*"
     },
     {
+      "source": "/w/:slug",
+      "destination": "https://evergreeners-web-production.up.railway.app/w/:slug"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
