@@ -3,7 +3,7 @@
 > **Product name:** Evergreeners Wrapped
 > **Tagline:** *Your year, grown.*
 > **Routes:** `/wrapped` (archive) · `/wrapped/:year` (story) · `/w/:slug` (public link)
-> **Status:** v1 implementation
+> **Status:** v1 implemented — see `IMPLEMENTATION.md` for files, API contract and QA steps.
 
 ## 1. Goals
 
