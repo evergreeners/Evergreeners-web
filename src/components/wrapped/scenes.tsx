@@ -613,6 +613,7 @@ export function SceneBackdrop({ scene, palette, seed = 7 }: SceneProps) {
             {scene === 'twin' && <SplitPanels palette={palette} />}
             {scene === 'mirror' && <MirroredStripes accent={palette.accent} />}
             {scene === 'chorus' && <ChorusRing accent={palette.accent} seed={seed} />}
+            {scene === 'friends' && <ChorusRing accent={palette.accent} seed={seed + 7} />}
             {scene === 'arena' && <Podium accent={palette.accent} />}
             {scene === 'garden' && <GardenTiles accent={palette.accent} seed={seed} />}
             {scene === 'tunnel' && <Tunnel accent={palette.accent} />}

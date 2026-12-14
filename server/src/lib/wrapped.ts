@@ -2,7 +2,7 @@
 // See docs/features/year-wrap/PLAN.md and docs/features/year-wrap/DATA-MODEL.md.
 
 import { randomBytes } from 'crypto';
-import { and, eq, gte, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { BADGES } from '../badges/badge-definitions.js';
@@ -11,6 +11,7 @@ import {
     summarizeWrapped,
     type WrapSnapshotData,
     type WrappedCollaborator,
+    type WrappedFriend,
     type WrappedGithubProfile,
     type WrappedOrganization,
     type WrappedProfileRepo,
@@ -22,7 +23,7 @@ import {
 const GITHUB_GRAPHQL = 'https://api.github.com/graphql';
 const MIN_YEAR = 2008;
 const CURRENT_YEAR_REFRESH_MS = 6 * 60 * 60 * 1000;
-const SNAPSHOT_VERSION = 2;
+const SNAPSHOT_VERSION = 3;
 const COMMUNITY_CACHE_MS = 5 * 60 * 1000;
 
 export interface WrappedSnapshotRow {
@@ -349,10 +350,14 @@ export async function fetchGithubWrappedYear(
 
     // ── The people in your year ────────────────────────────────────────────────
     const collaboration = new Map<string, WrappedCollaborator>();
-    const addInteraction = (author: any, kind: 'review' | 'comment') => {
+    const fromThem = new Set<string>();
+    const toThem = new Set<string>();
+    const addInteraction = (author: any, kind: 'review' | 'comment', direction: 'from' | 'to') => {
         const login = typeof author?.login === 'string' ? author.login : '';
         if (!login || personKey(login) === personKey(username) || isBot(login)) return;
         const key = personKey(login);
+        if (direction === 'from') fromThem.add(key);
+        else toThem.add(key);
         const existing = collaboration.get(key) || {
             login,
             name: author.name || null,
@@ -361,20 +366,22 @@ export async function fetchGithubWrappedYear(
             interactions: 0,
             reviews: 0,
             comments: 0,
+            mutual: false,
         };
         existing.interactions += 1;
         if (kind === 'review') existing.reviews += 1;
         else existing.comments += 1;
+        existing.mutual = fromThem.has(key) && toThem.has(key);
         collaboration.set(key, existing);
     };
 
     for (const node of payload.data?.collabs?.nodes || []) {
-        for (const review of node?.reviews?.nodes || []) addInteraction(review?.author, 'review');
-        for (const comment of node?.comments?.nodes || []) addInteraction(comment?.author, 'comment');
+        for (const review of node?.reviews?.nodes || []) addInteraction(review?.author, 'review', 'from');
+        for (const comment of node?.comments?.nodes || []) addInteraction(comment?.author, 'comment', 'from');
     }
     // The other direction: people whose work you reviewed this year.
     for (const node of payload.data?.reviewed?.nodes || []) {
-        addInteraction(node?.author, 'review');
+        addInteraction(node?.author, 'review', 'to');
     }
 
     const collaborators = [...collaboration.values()]
@@ -598,6 +605,102 @@ type StandingRow = {
  * have wrapped that year; otherwise falls back to the Garden's all-time table so
  * the slide is never empty. Deltas are always computed against the same basis.
  */
+async function enrichFriends(
+    userId: string,
+    collaborators: WrappedCollaborator[],
+): Promise<{ collaborators: WrappedCollaborator[]; friends: WrappedFriend[] }> {
+    const watchRows = await db
+        .select({
+            githubUsername: schema.watchlist.githubUsername,
+            displayName: schema.watchlist.displayName,
+            avatarUrl: schema.watchlist.avatarUrl,
+        })
+        .from(schema.watchlist)
+        .where(eq(schema.watchlist.userId, userId));
+
+    const watchByKey = new Map(watchRows.map((row) => [personKey(row.githubUsername), row]));
+    const allKeys = Array.from(
+        new Set([
+            ...collaborators.map((c) => personKey(c.login)),
+            ...watchRows.map((w) => personKey(w.githubUsername)),
+        ]),
+    );
+
+    const evergreenSet = new Set<string>();
+    if (allKeys.length > 0) {
+        const matchingUsers = await db
+            .select({ username: schema.users.username })
+            .from(schema.users)
+            .where(inArray(sql`lower(${schema.users.username})`, allKeys));
+        for (const u of matchingUsers) {
+            if (u.username) evergreenSet.add(personKey(u.username));
+        }
+    }
+
+    const enrichedCollaborators = collaborators.map((c) => {
+        const key = personKey(c.login);
+        return {
+            ...c,
+            onEvergreeners: evergreenSet.has(key),
+            inWatchlist: watchByKey.has(key),
+        };
+    });
+
+    const friendMap = new Map<string, { friend: WrappedFriend; score: number }>();
+
+    for (const c of enrichedCollaborators) {
+        const key = personKey(c.login);
+        const kind: WrappedFriend['kind'] =
+            (c.mutual && c.interactions >= 2) || (c.inWatchlist && c.interactions >= 1)
+                ? 'close-friend'
+                : c.mutual
+                    ? 'mutual'
+                    : 'collaborator';
+        const score =
+            (c.mutual ? 100 : 0)
+            + (c.inWatchlist ? 60 : 0)
+            + (c.onEvergreeners ? 30 : 0)
+            + c.interactions * 5;
+        friendMap.set(key, {
+            score,
+            friend: {
+                login: c.login,
+                name: c.name,
+                avatarUrl: c.avatarUrl,
+                url: c.url,
+                kind,
+                interactions: c.interactions,
+                onEvergreeners: c.onEvergreeners,
+            },
+        });
+    }
+
+    for (const w of watchRows) {
+        const key = personKey(w.githubUsername);
+        if (friendMap.has(key)) continue;
+        const onEvergreeners = evergreenSet.has(key);
+        friendMap.set(key, {
+            score: 40 + (onEvergreeners ? 20 : 0),
+            friend: {
+                login: w.githubUsername,
+                name: w.displayName || null,
+                avatarUrl: w.avatarUrl || null,
+                url: `https://github.com/${w.githubUsername}`,
+                kind: 'watchlist',
+                interactions: 0,
+                onEvergreeners,
+            },
+        });
+    }
+
+    const friends = [...friendMap.values()]
+        .sort((a, b) => b.score - a.score || a.friend.login.localeCompare(b.friend.login))
+        .slice(0, 6)
+        .map((entry) => entry.friend);
+
+    return { collaborators: enrichedCollaborators, friends };
+}
+
 async function computeStanding(
     userId: string,
     year: number,
@@ -816,6 +919,13 @@ export async function generateWrappedSnapshot(
         if (standing) data = { ...data, standing };
     } catch (error) {
         console.warn('[Wrapped] Standing unavailable:', error instanceof Error ? error.message : error);
+    }
+
+    try {
+        const enriched = await enrichFriends(userId, data.collaborators || []);
+        data = { ...data, collaborators: enriched.collaborators, friends: enriched.friends };
+    } catch (error) {
+        console.warn('[Wrapped] Friends enrichment unavailable:', error instanceof Error ? error.message : error);
     }
 
     if (options.allowAI !== false) {

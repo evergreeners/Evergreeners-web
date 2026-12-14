@@ -998,6 +998,114 @@ function PeopleSlide({ data, palette }: SlideProps) {
     );
 }
 
+// ─── 15b · Close friends ──────────────────────────────────────────────────────
+
+function friendLabel(kind: 'close-friend' | 'mutual' | 'watchlist' | 'collaborator'): string {
+    switch (kind) {
+        case 'close-friend': return 'Close friend';
+        case 'mutual': return 'Mutual';
+        case 'watchlist': return 'Watchlist';
+        default: return 'Collaborator';
+    }
+}
+
+function FriendsSlide({ data, palette }: SlideProps) {
+    const friends = (data.friends && data.friends.length > 0
+        ? data.friends
+        : (data.collaborators || []).map((c) => ({
+            login: c.login,
+            name: c.name,
+            avatarUrl: c.avatarUrl,
+            url: c.url,
+            kind: (c.mutual ? 'mutual' : 'collaborator') as 'mutual' | 'collaborator',
+            interactions: c.interactions,
+            onEvergreeners: c.onEvergreeners,
+        }))
+    ).slice(0, 6);
+
+    if (friends.length === 0) {
+        return (
+            <Frame palette={palette} scene="friends" align="center">
+                <BrandBar palette={palette} year={data.year} />
+                <Eyebrow palette={palette}>Close friends</Eyebrow>
+                <h2 className="text-[clamp(1.9rem,6vw,3.2rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                    Your inner circle is waiting to be grown.
+                </h2>
+                <Muted palette={palette} className="mt-4 max-w-lg">
+                    Follow Gardeners on The Eye or trade PR reviews on GitHub to surface your close friends here next year.
+                </Muted>
+            </Frame>
+        );
+    }
+
+    const [closest, ...circle] = friends;
+    const mutualCount = friends.filter((f) => f.kind === 'close-friend' || f.kind === 'mutual').length;
+
+    return (
+        <Frame palette={palette} scene="friends">
+            <BrandBar palette={palette} year={data.year} />
+            <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
+                <div className="lg:col-span-5">
+                    <Eyebrow palette={palette}>Close friends</Eyebrow>
+                    <h2 className="mb-3 text-[clamp(1.8rem,5.5vw,2.9rem)] font-black leading-[0.95] tracking-[-0.04em]">
+                        {mutualCount > 0 ? 'The ones who built beside you.' : 'The circle you kept close.'}
+                    </h2>
+                    <a
+                        href={closest.url}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="mt-4 flex items-center gap-4 rounded-2xl border p-4 transition hover:brightness-110"
+                        style={{ borderColor: `${palette.accent}44`, backgroundColor: 'rgba(0,0,0,0.38)' }}
+                    >
+                        <Avatar src={closest.avatarUrl} name={closest.name || closest.login} size={56} ring={palette.accent} />
+                        <div className="min-w-0 flex-1">
+                            <p className="font-mono text-[9px] uppercase tracking-[0.2em]" style={{ color: palette.accent }}>
+                                {friendLabel(closest.kind)}{closest.onEvergreeners ? ' · Gardener' : ''}
+                            </p>
+                            <p className="mt-0.5 truncate text-lg font-black">{closest.name || closest.login}</p>
+                            <p className="truncate font-mono text-[10px]" style={{ color: palette.muted }}>
+                                @{closest.login}{closest.interactions > 0 ? ` · ${closest.interactions} signals` : ''}
+                            </p>
+                        </div>
+                    </a>
+                </div>
+                <div className="space-y-2 lg:col-span-7">
+                    <p className="mb-2 font-mono text-[9px] uppercase tracking-[0.24em]" style={{ color: palette.accent }}>
+                        {circle.length > 0 ? 'Inner circle' : 'Just the two of you'}
+                    </p>
+                    {circle.map((friend) => (
+                        <a
+                            key={friend.login}
+                            href={friend.url}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="flex items-center gap-3 rounded-xl border px-3 py-2.5 transition hover:brightness-110"
+                            style={{ borderColor: `${palette.accent}24`, backgroundColor: 'rgba(0,0,0,0.28)' }}
+                        >
+                            <Avatar src={friend.avatarUrl} name={friend.name || friend.login} size={32} ring={palette.accent} />
+                            <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-bold">{friend.name || friend.login}</p>
+                                <p className="truncate font-mono text-[9px]" style={{ color: palette.muted }}>@{friend.login}</p>
+                            </div>
+                            <span
+                                className="rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em]"
+                                style={{ borderColor: `${palette.accent}33`, color: palette.accent }}
+                            >
+                                {friendLabel(friend.kind)}
+                            </span>
+                        </a>
+                    ))}
+                    {circle.length === 0 && (
+                        <Muted palette={palette}>
+                            One close connection anchored your year. Follow more Gardeners on The Eye to widen the circle.
+                        </Muted>
+                    )}
+                </div>
+            </div>
+        </Frame>
+    );
+}
+
 // ─── 16 · Standing ────────────────────────────────────────────────────────────
 
 function StandingSlide({ data, palette }: SlideProps) {
@@ -1355,6 +1463,7 @@ export const SLIDES: SlideDefinition[] = [
     { id: 'twin', title: 'Your GitHub twin', scene: 'twin', Component: withScene('twin', TwinSlide) },
     { id: 'mirror', title: 'Two sides', scene: 'mirror', Component: withScene('mirror', MirrorSlide) },
     { id: 'people', title: 'Your people', scene: 'chorus', Component: withScene('chorus', PeopleSlide) },
+    { id: 'friends', title: 'Close friends', scene: 'friends', Component: withScene('friends', FriendsSlide) },
     { id: 'standing', title: 'Garden standings', scene: 'arena', Component: withScene('arena', StandingSlide) },
     { id: 'community', title: 'The whole Garden', scene: 'garden', Component: withScene('garden', CommunitySlide) },
     { id: 'records', title: 'The honest bits', scene: 'tunnel', Component: withScene('tunnel', RecordsSlide) },

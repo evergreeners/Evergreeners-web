@@ -91,6 +91,7 @@ export type SceneId =
     | 'twin'
     | 'mirror'
     | 'chorus'
+    | 'friends'
     | 'arena'
     | 'garden'
     | 'tunnel'
@@ -124,6 +125,7 @@ export const SCENE_PALETTES: Record<SceneId, ScenePalette> = {
     twin: { from: '#060a0c', to: '#1b2529', accent: '#5eead4', secondary: '#0f766e', ink: '#f2fbfa', muted: '#9fb8b8' },
     mirror: { from: '#0a0710', to: '#201235', accent: '#a78bfa', secondary: '#6d28d9', ink: '#faf7ff', muted: '#bcb0d8' },
     chorus: { from: '#0a050f', to: '#2d0f38', accent: '#f0abfc', secondary: '#a21caf', ink: '#fff5ff', muted: '#d6b3db' },
+    friends: { from: '#100618', to: '#351142', accent: '#f472b6', secondary: '#9d174d', ink: '#fff5fb', muted: '#ebb8d2' },
     arena: { from: '#0c0804', to: '#3d1f04', accent: '#fbbf24', secondary: '#b45309', ink: '#fffaef', muted: '#dcc099' },
     garden: { from: '#03110a', to: '#0d3d1f', accent: '#4ade80', secondary: '#15803d', ink: '#f4fff8', muted: '#9cd6b1' },
     tunnel: { from: '#050608', to: '#151c27', accent: '#94a3b8', secondary: '#334155', ink: '#f1f5f9', muted: '#a7b4c4' },

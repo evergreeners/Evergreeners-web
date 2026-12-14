@@ -102,6 +102,8 @@ export interface WrapSnapshotData {
 
     collaborators?: WrappedCollaborator[];
 
+    friends?: WrappedFriend[];
+
     standing?: WrappedStanding | null;
 }
 
@@ -152,6 +154,19 @@ export interface WrappedCollaborator {
     interactions: number;
     reviews: number;
     comments: number;
+    mutual?: boolean;
+    onEvergreeners?: boolean;
+    inWatchlist?: boolean;
+}
+
+export interface WrappedFriend {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+    url: string;
+    kind: 'close-friend' | 'mutual' | 'watchlist' | 'collaborator';
+    interactions: number;
+    onEvergreeners?: boolean;
 }
 
 export interface WrappedStandingPerson {

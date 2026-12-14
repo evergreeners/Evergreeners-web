@@ -66,6 +66,8 @@ export interface WrappedRawYear {
     profile?: WrappedGithubProfile | null;
     /** People the Gardener reviewed, replied to, or was reviewed by this year. */
     collaborators?: WrappedCollaborator[];
+    /** Close friends and inner circle (mutuals, watchlist Gardeners, top collaborators). */
+    friends?: WrappedFriend[];
     /** Where this Gardener stands among the public Garden for the year. */
     standing?: WrappedStanding | null;
 }
@@ -109,6 +111,19 @@ export interface WrappedCollaborator {
     interactions: number;
     reviews: number;
     comments: number;
+    mutual?: boolean;
+    onEvergreeners?: boolean;
+    inWatchlist?: boolean;
+}
+
+export interface WrappedFriend {
+    login: string;
+    name: string | null;
+    avatarUrl: string | null;
+    url: string;
+    kind: 'close-friend' | 'mutual' | 'watchlist' | 'collaborator';
+    interactions: number;
+    onEvergreeners?: boolean;
 }
 
 export interface WrappedStandingPerson {
@@ -240,6 +255,8 @@ export interface WrapSnapshotData {
     profile: WrappedGithubProfile | null;
 
     collaborators: WrappedCollaborator[];
+
+    friends?: WrappedFriend[];
 
     standing: WrappedStanding | null;
 }
@@ -822,6 +839,7 @@ export function computeWrappedStats(raw: WrappedRawYear, now: Date = new Date())
         records,
         profile: raw.profile || null,
         collaborators: raw.collaborators || [],
+        friends: raw.friends || [],
         standing: raw.standing || null,
     };
 }
