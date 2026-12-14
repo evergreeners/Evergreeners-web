@@ -2,7 +2,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Github, Command } from "lucide-react";
 import logo from "@/assets/logo.png";
 import { useState } from "react";
@@ -14,6 +14,9 @@ import "@/pages/auth/auth-animations.css";
 
 export default function Login() {
     const navigate = useNavigate();
+    const [searchParams] = useSearchParams();
+    const rawNext = searchParams.get("next") || "";
+    const targetPath = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard";
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
@@ -33,7 +36,7 @@ export default function Login() {
                 console.log("Login success");
                 // Force full reload to ensure session cookie is recognized by ProtectedRoute immediately.
                 localStorage.setItem("login_success", "true");
-                window.location.href = "/dashboard";
+                window.location.href = targetPath;
             },
             onError: async (ctx) => {
                 console.error("Login error object:", ctx);
@@ -72,7 +75,7 @@ export default function Login() {
         try {
             await signIn.social({
                 provider: "github",
-                callbackURL: `${window.location.origin}/dashboard`
+                callbackURL: `${window.location.origin}${targetPath}`
             });
         } catch (err) {
             console.error(err);

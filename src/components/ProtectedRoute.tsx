@@ -1,8 +1,9 @@
 import { useSession } from "@/lib/auth-client";
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 export default function ProtectedRoute() {
     const { data: session, isPending } = useSession();
+    const location = useLocation();
 
     // Show minimal loading UI - the initial-loader will still be visible
     // This prevents returning null which causes a blank screen
@@ -13,7 +14,9 @@ export default function ProtectedRoute() {
     }
 
     if (!session) {
-        return <Navigate to="/login" replace />;
+        const next = `${location.pathname}${location.search}`;
+        const target = next && next !== "/" ? `/login?next=${encodeURIComponent(next)}` : "/login";
+        return <Navigate to={target} replace />;
     }
 
     return <Outlet />;
