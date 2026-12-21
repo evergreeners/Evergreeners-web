@@ -2,15 +2,15 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "https://evergreeners-web-production.up.railway.app/api/$1"
+      "destination": "https://api.evergreeners.dev/api/$1"
     },
     {
       "source": "/learn-git-branching/:path*",
-      "destination": "https://evergreeners-web-production.up.railway.app/learn-git-branching/:path*"
+      "destination": "https://api.evergreeners.dev/learn-git-branching/:path*"
     },
     {
       "source": "/w/:slug",
-      "destination": "https://evergreeners-web-production.up.railway.app/w/:slug"
+      "destination": "https://api.evergreeners.dev/w/:slug"
     },
     {
       "source": "/(.*)",

@@ -1,0 +1,334 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Evergreeners Fastify backend on low-cost EC2 with GitHub Actions OIDC auto-deploy.
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: evergreeners
+  EnvironmentName:
+    Type: String
+    Default: prod
+  InstanceType:
+    Type: String
+    Default: t4g.micro
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+  DomainName:
+    Type: String
+    Default: api.evergreeners.dev
+  GitHubRepository:
+    Type: String
+    Default: evergreeners/Evergreeners-web
+  GitHubBranch:
+    Type: String
+    Default: main
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+
+Resources:
+  EcrRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub "${ProjectName}-backend"
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "description": "Keep the last 8 backend images",
+                "selection": {
+                  "tagStatus": "any",
+                  "countType": "imageCountMoreThan",
+                  "countNumber": 8
+                },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  BackendInstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${EnvironmentName}-backend-instance"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Policies:
+        - PolicyName: backend-runtime-access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource: !GetAtt EcrRepository.Arn
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectName}/${EnvironmentName}/env"
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.amazonaws.com"
+
+  BackendInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: !Sub "${ProjectName}-${EnvironmentName}-backend-instance"
+      Roles:
+        - !Ref BackendInstanceRole
+
+  BackendSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Evergreeners backend public HTTP/HTTPS ingress
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP for ACME validation and HTTPS redirect
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  BackendEip:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  BackendInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref BackendSecurityGroup
+      IamInstanceProfile: !Ref BackendInstanceProfile
+      Monitoring: false
+      CreditSpecification:
+        CPUCredits: standard
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 20
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+
+          dnf install -y docker unzip
+          systemctl enable --now docker
+
+          if ! command -v aws >/dev/null 2>&1; then
+            curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-aarch64.zip -o /tmp/awscliv2.zip
+            unzip -q -o /tmp/awscliv2.zip -d /tmp
+            /tmp/aws/install
+          fi
+
+          if ! rpm -q amazon-ssm-agent >/dev/null 2>&1; then
+            dnf install -y amazon-ssm-agent || true
+          fi
+          systemctl enable --now amazon-ssm-agent || true
+
+          mkdir -p /opt/evergreeners/caddy/data /opt/evergreeners/caddy/config
+
+          cat > /opt/evergreeners/Caddyfile <<'CADDY'
+          ${DomainName} {
+              encode zstd gzip
+              reverse_proxy 127.0.0.1:3000
+          }
+          CADDY
+
+          cat > /usr/local/bin/evergreeners-deploy <<'DEPLOY'
+          #!/bin/bash
+          set -euo pipefail
+          IMAGE="$1"
+          REGION="${AWS::Region}"
+          ACCOUNT_ID="${AWS::AccountId}"
+          REGISTRY="$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com"
+
+          mkdir -p /opt/evergreeners
+          aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null
+          aws ssm get-parameter \
+            --region "$REGION" \
+            --name "/${ProjectName}/${EnvironmentName}/env" \
+            --with-decryption \
+            --query Parameter.Value \
+            --output text > /opt/evergreeners/.env
+          chmod 600 /opt/evergreeners/.env
+
+          docker pull "$IMAGE"
+          docker rm -f evergreeners-backend >/dev/null 2>&1 || true
+          docker run -d \
+            --name evergreeners-backend \
+            --restart unless-stopped \
+            --env-file /opt/evergreeners/.env \
+            -p 127.0.0.1:3000:3000 \
+            "$IMAGE"
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health >/dev/null 2>&1; then
+              docker image prune -f >/dev/null 2>&1 || true
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Health check failed; recent backend logs:"
+          docker logs --tail 80 evergreeners-backend || true
+          exit 1
+          DEPLOY
+
+          chmod 755 /usr/local/bin/evergreeners-deploy
+
+          docker pull caddy:2-alpine
+          docker run -d \
+            --name evergreeners-caddy \
+            --restart unless-stopped \
+            --network host \
+            -v /opt/evergreeners/Caddyfile:/etc/caddy/Caddyfile:ro \
+            -v /opt/evergreeners/caddy/data:/data \
+            -v /opt/evergreeners/caddy/config:/config \
+            caddy:2-alpine
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${EnvironmentName}-backend"
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref EnvironmentName
+
+  BackendEipAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt BackendEip.AllocationId
+      InstanceId: !Ref BackendInstance
+
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+
+  GitHubDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectName}-${EnvironmentName}-github-deploy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref GitHubOidcProvider
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepository}:ref:refs/heads/${GitHubBranch}"
+      Policies:
+        - PolicyName: deploy-backend
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt EcrRepository.Arn
+              - Effect: Allow
+                Action:
+                  - ssm:SendCommand
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-RunShellScript"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${BackendInstance}"
+              - Effect: Allow
+                Action:
+                  - ssm:GetCommandInvocation
+                Resource: "*"
+
+Outputs:
+  BackendInstanceId:
+    Description: EC2 instance ID for the backend
+    Value: !Ref BackendInstance
+  ElasticIp:
+    Description: Stable public IPv4 address for api.evergreeners.dev
+    Value: !Ref BackendEip
+  EcrRepositoryUri:
+    Description: ECR repository URI
+    Value: !GetAtt EcrRepository.RepositoryUri
+  EcrRepositoryName:
+    Description: ECR repository name
+    Value: !Ref EcrRepository
+  GitHubDeployRoleArn:
+    Description: IAM role assumed by GitHub Actions via OIDC
+    Value: !GetAtt GitHubDeployRole.Arn
+  SsmEnvParameterName:
+    Description: SSM SecureString parameter holding production env vars
+    Value: !Sub "/${ProjectName}/${EnvironmentName}/env"
+  BackendDomain:
+    Description: Public backend hostname
+    Value: !Ref DomainName
+  HealthUrl:
+    Description: Public health check URL
+    Value: !Sub "https://${DomainName}/api/health"

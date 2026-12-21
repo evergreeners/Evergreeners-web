@@ -1,5 +1,7 @@
 # 🚀 Deployment Guide
 
+> **Current production backend:** deployed on AWS EC2 with automatic GitHub Actions deploys and HTTPS at `https://api.evergreeners.dev`. See [`docs/deployment/aws-backend.md`](docs/deployment/aws-backend.md). The Railway/Heroku instructions below are legacy fallback notes.
+
 Your application consists of three main parts:
 1.  **Frontend**: React + Vite (hosted on Vercel)
 2.  **Backend**: Fastify + Node.js (hosted on Railway)
