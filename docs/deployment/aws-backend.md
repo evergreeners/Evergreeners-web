@@ -4,6 +4,17 @@ This documents the production deployment of the Evergreeners Fastify backend on 
 
 Supabase remains the source of truth for PostgreSQL and `community-images` storage. This deployment does **not** replace Supabase, run database migrations, change the schema, or modify Supabase Storage.
 
+## Current Status
+
+Verified on 2026-12-21:
+
+- CloudFormation stack `evergreeners-backend-prod` is `CREATE_COMPLETE`.
+- First GitHub Actions deployment from commit `7ffcb14` succeeded: [run 50824876956](https://github.com/evergreeners/Evergreeners-web/actions/runs/50824876956).
+- Vercel production deployment rebuilt with the new `vercel.json` rewrites.
+- Direct `https://api.evergreeners.dev/api/health` returns `{"status":"ok",...}` over HTTPS with a Let's Encrypt certificate.
+- Proxied `https://evergreeners.dev/api/health` and `https://www.evergreeners.dev/api/health` return `{"status":"ok",...}`.
+- Read-only Supabase-backed endpoints (including `/api/community/stats` and `/api/leaderboard`) and `/api/auth/get-session` respond through the Vercel rewrite.
+
 ## Architecture
 
 ```text
@@ -175,7 +186,9 @@ aws cloudformation deploy \
 vercel dns add evergreeners.dev api A 16.192.19.117
 ```
 
-5. Update `vercel.json` rewrites to `https://api.evergreeners.dev` and push the workflow + backend container files to `main`. The push triggers the first GitHub Actions deployment.
+5. Update `vercel.json` rewrites to `https://api.evergreeners.dev` and push the workflow + backend container files to `main`. Completed in commit `7ffcb14`; the push triggered the first GitHub Actions deployment, which succeeded.
+
+The Vercel DNS zone has a wildcard ALIAS to Vercel plus an explicit `api` `A` record pointing at the Elastic IP. The explicit record takes precedence; allow up to the 60-second DNS TTL for resolvers with a cached wildcard answer to pick up the new value.
 
 ## Operations
 
@@ -235,9 +248,10 @@ Notes:
 
 ## Post-deployment Checklist
 
-- [ ] GitHub Actions deployment succeeds on push to `main`.
-- [ ] `https://api.evergreeners.dev/api/health` returns `status: ok`.
-- [ ] `https://evergreeners.dev/api/health` works through the Vercel rewrite.
-- [ ] Login / OAuth callback still works through the Vercel rewrite.
-- [ ] Supabase database and Storage bucket remain unchanged.
-- [ ] Cancel Railway service once the AWS backend is verified.
+- [x] GitHub Actions deployment succeeds on push to `main`.
+- [x] `https://api.evergreeners.dev/api/health` returns `status: ok`.
+- [x] `https://evergreeners.dev/api/health` works through the Vercel rewrite.
+- [x] Backend can reach Supabase for read-only API requests; no migrations or schema changes were run.
+- [ ] Manually confirm a full GitHub OAuth login in a browser after the cutover.
+- [ ] Rotate credentials that were pasted into chat (database password, Supabase service-role key, auth secret, API keys, GitHub tokens) in their provider dashboards, update `/evergreeners/prod/env`, and redeploy. See the env update steps above.
+- [ ] Cancel the Railway service once the AWS backend has been watched in production for a while (keeping it running adds Railway's separate cost).
