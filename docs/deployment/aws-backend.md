@@ -246,6 +246,34 @@ Notes:
 - If the app outgrows 1 GiB RAM, changing the stack parameter to `t4g.small` adds about `$6.28/month` (roughly `$18/month` total).
 - Railway can be decommissioned after verifying the AWS deployment; keeping it running adds Railway's separate cost.
 
+## Monthly Budget Alert
+
+AWS Budgets is configured with a monthly cost budget:
+
+- **Name:** `evergreeners-monthly-15`
+- **Period:** monthly, recurring
+- **Limit:** `$15 USD`
+- **Alert:** actual cost greater than 100% of the budget (`$15`)
+- **Subscriber:** `muhammadadamualiyu33@gmail.com` (email from local Git config)
+
+This is a notification-only budget; it does not pause resources. View or edit it under **Billing and Cost Management → Budgets** or with:
+
+```bash
+aws budgets describe-budgets \
+  --account-id 823909002110 \
+  --region us-east-1 \
+  --profile Adams-01
+
+aws budgets describe-subscribers-for-notification \
+  --account-id 823909002110 \
+  --budget-name evergreeners-monthly-15 \
+  --notification '{"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":100,"ThresholdType":"PERCENTAGE"}' \
+  --region us-east-1 \
+  --profile Adams-01
+```
+
+The alert email uses direct email delivery; no SNS topic was created. Additional early-warning thresholds (for example 80%) can be added to the same budget later.
+
 ## Post-deployment Checklist
 
 - [x] GitHub Actions deployment succeeds on push to `main`.
