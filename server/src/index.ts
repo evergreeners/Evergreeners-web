@@ -26,6 +26,7 @@ import { checkAndAwardBadges, type UserStats } from './badges/award-badges.js';
 import { reviewPullRequest } from './lib/academy-review.js';
 import { BADGES, getBadgeById } from './badges/badge-definitions.js';
 import { wrappedRoutes } from './routes/wrapped.js';
+import { omsRoutes } from './routes/oms.js';
 import {
     getOrgMembershipStatus,
     inviteUserToOrg,
@@ -5479,6 +5480,7 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
 // Year Wrap routes (auth + public share) — see docs/features/year-wrap
 server.register(wrappedRoutes, { getSession: getSessionFromRequest });
+server.register(omsRoutes);
 
 const start = async () => {
     try {
