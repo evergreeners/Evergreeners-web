@@ -26,6 +26,8 @@ import AcademyLeaderboard from "./pages/AcademyLeaderboard";
 import Wrapped from "./pages/Wrapped";
 import WrappedStory from "./pages/WrappedStory";
 import WrappedShare from "./pages/WrappedShare";
+import OmsLanding from "./pages/OmsLanding";
+import OmsRewards from "./pages/OmsRewards";
 import ScrollToTop from "./components/ScrollToTop";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { PWAInstallPrompt } from "./components/PWAInstallPrompt";
@@ -101,6 +103,10 @@ const AppContents = () => {
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/community" element={<Community />} />
+        <Route path="/oms" element={<OmsLanding />} />
+        <Route path="/oms/rewards" element={<OmsRewards />} />
+        <Route path="/rewards" element={<Navigate to="/oms/rewards" replace />} />
+        <Route path="/merchandise" element={<Navigate to="/oms/rewards" replace />} />
         <Route path="/academy" element={<Academy />} />
         <Route path="/academy/verify/:certId" element={<AcademyVerify />} />
 
