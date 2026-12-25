@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { omsApi, type OmsBattleInfo, type OmsSeasonPayload } from '@/lib/omsApi';
+import { useSession } from '@/lib/auth-client';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -83,6 +84,7 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
 }
 
 export default function OmsSeason() {
+    const { data: authSession } = useSession();
     const [data, setData] = useState<OmsSeasonPayload | null>(null);
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const [loading, setLoading] = useState(true);
@@ -125,7 +127,7 @@ export default function OmsSeason() {
 
     useEffect(() => {
         loadSeason(selectedSeasonId);
-    }, [loadSeason, selectedSeasonId]);
+    }, [loadSeason, selectedSeasonId, authSession?.session?.token]);
 
     const currentUser = data?.currentUser ?? null;
     const isAdmin = currentUser?.role === 'admin';
