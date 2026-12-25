@@ -1,0 +1,1154 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, asc, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import { db } from '../db/index.js';
+import * as schema from '../db/schema.js';
+import { getAuthenticatedUser, requireAdmin, requireAuth } from '../lib/session.js';
+import { generateSeasonDraw, OMS_CATEGORIES, OMS_CATEGORY_IDS } from '../lib/oms-draw.js';
+import { ensureOmsRewardsSeeded } from '../lib/oms-rewards-seed.js';
+
+const XP_BATTLE_FINISH = 40;
+const XP_BATTLE_WIN = 100;
+const XP_JUDGE = 30;
+const XP_EPISODE = 50;
+
+type AuthUser = NonNullable<Awaited<ReturnType<typeof getAuthenticatedUser>>>;
+
+function getAuthUser(req: FastifyRequest): AuthUser {
+    return (req as FastifyRequest & { authUser: AuthUser }).authUser;
+}
+
+async function getUserXpBalance(userId: string): Promise<number> {
+    const [row] = await db
+        .select({
+            total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+        })
+        .from(schema.omsXpEntries)
+        .where(eq(schema.omsXpEntries.userId, userId));
+    return Number(row?.total ?? 0);
+}
+
+async function getUserPendingRedemptionXp(userId: string): Promise<number> {
+    const [row] = await db
+        .select({
+            total: sql<number>`COALESCE(SUM(${schema.omsRedemptionRequests.xpCost}), 0)::int`,
+        })
+        .from(schema.omsRedemptionRequests)
+        .where(
+            and(
+                eq(schema.omsRedemptionRequests.userId, userId),
+                eq(schema.omsRedemptionRequests.status, 'pending')
+            )
+        );
+    return Number(row?.total ?? 0);
+}
+
+export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> {
+    // ─── Season Overview ──────────────────────────────────────────────────────
+    instance.get('/api/oms/season', async (req, reply) => {
+        const query = (req.query || {}) as { seasonId?: string };
+        const currentUser = await getAuthenticatedUser(req);
+
+        const allSeasons = await db
+            .select()
+            .from(schema.omsSeasons)
+            .orderBy(asc(schema.omsSeasons.number));
+
+        const activeSeason =
+            query.seasonId && Number.isInteger(Number(query.seasonId))
+                ? allSeasons.find((s) => s.id === Number(query.seasonId))
+                : allSeasons[allSeasons.length - 1];
+
+        if (!activeSeason) {
+            return reply.send({
+                seasons: [],
+                activeSeason: null,
+                members: [],
+                battles: [],
+                episodes: [],
+                leaderboard: [],
+                categories: OMS_CATEGORIES,
+                currentUser: currentUser
+                    ? {
+                          ...currentUser,
+                          xpBalance: await getUserXpBalance(currentUser.id),
+                          memberId: null,
+                      }
+                    : null,
+            });
+        }
+
+        const memberRows = await db
+            .select({
+                id: schema.omsMembers.id,
+                seasonId: schema.omsMembers.seasonId,
+                userId: schema.omsMembers.userId,
+                displayName: schema.omsMembers.displayName,
+                createdAt: schema.omsMembers.createdAt,
+                name: schema.users.name,
+                username: schema.users.username,
+                image: schema.users.image,
+                role: schema.users.role,
+            })
+            .from(schema.omsMembers)
+            .innerJoin(schema.users, eq(schema.omsMembers.userId, schema.users.id))
+            .where(eq(schema.omsMembers.seasonId, activeSeason.id))
+            .orderBy(asc(schema.omsMembers.id));
+
+        const battleRows = await db
+            .select({
+                id: schema.omsBattles.id,
+                seasonId: schema.omsBattles.seasonId,
+                pairingId: schema.omsBattles.pairingId,
+                topic: schema.omsBattles.topic,
+                category: schema.omsBattles.category,
+                topicStatus: schema.omsBattles.topicStatus,
+                topicApprovedBy: schema.omsBattles.topicApprovedBy,
+                scheduledAt: schema.omsBattles.scheduledAt,
+                rescheduleCount: schema.omsBattles.rescheduleCount,
+                status: schema.omsBattles.status,
+                forfeitedByMemberId: schema.omsBattles.forfeitedByMemberId,
+                winnerMemberId: schema.omsBattles.winnerMemberId,
+                memberAAvgScore: schema.omsBattles.memberAAvgScore,
+                memberBAvgScore: schema.omsBattles.memberBAvgScore,
+                completedAt: schema.omsBattles.completedAt,
+                memberAId: schema.omsPairings.memberAId,
+                memberBId: schema.omsPairings.memberBId,
+                topicPickerId: schema.omsPairings.topicPickerId,
+            })
+            .from(schema.omsBattles)
+            .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+            .where(eq(schema.omsBattles.seasonId, activeSeason.id))
+            .orderBy(asc(schema.omsBattles.id));
+
+        const battleIds = battleRows.map((b) => b.id);
+        const judgeRows =
+            battleIds.length > 0
+                ? await db
+                      .select({
+                          battleId: schema.omsJudgeAssignments.battleId,
+                          judgeMemberId: schema.omsJudgeAssignments.judgeMemberId,
+                          userId: schema.omsMembers.userId,
+                          name: schema.omsMembers.displayName,
+                          username: schema.users.username,
+                          image: schema.users.image,
+                      })
+                      .from(schema.omsJudgeAssignments)
+                      .innerJoin(
+                          schema.omsMembers,
+                          eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                      )
+                      .innerJoin(schema.users, eq(schema.omsMembers.userId, schema.users.id))
+                      .where(inArray(schema.omsJudgeAssignments.battleId, battleIds))
+                : [];
+
+        const scoreRows =
+            battleIds.length > 0
+                ? await db
+                      .select({
+                          id: schema.omsScores.id,
+                          battleId: schema.omsScores.battleId,
+                          judgeMemberId: schema.omsScores.judgeMemberId,
+                          memberAScore: schema.omsScores.memberAScore,
+                          memberBScore: schema.omsScores.memberBScore,
+                          feedback: schema.omsScores.feedback,
+                          submittedAt: schema.omsScores.submittedAt,
+                          judgeName: schema.omsMembers.displayName,
+                      })
+                      .from(schema.omsScores)
+                      .innerJoin(
+                          schema.omsMembers,
+                          eq(schema.omsScores.judgeMemberId, schema.omsMembers.id)
+                      )
+                      .where(inArray(schema.omsScores.battleId, battleIds))
+                : [];
+
+        const episodes = await db
+            .select()
+            .from(schema.omsEpisodes)
+            .where(eq(schema.omsEpisodes.seasonId, activeSeason.id))
+            .orderBy(desc(schema.omsEpisodes.recordedAt));
+
+        const xpRows = await db
+            .select({
+                userId: schema.omsXpEntries.userId,
+                totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+            })
+            .from(schema.omsXpEntries)
+            .groupBy(schema.omsXpEntries.userId);
+
+        const xpMap = new Map<string, number>();
+        for (const r of xpRows) {
+            xpMap.set(r.userId, Number(r.totalXp));
+        }
+
+        const memberById = new Map(memberRows.map((m) => [m.id, m]));
+        const memberByUserId = new Map(memberRows.map((m) => [m.userId, m]));
+
+        const categoriesByMember = new Map<number, Set<string>>();
+        const winsByMember = new Map<number, number>();
+        const battlesCompletedByMember = new Map<number, number>();
+        const judgedCountByMember = new Map<number, number>();
+
+        for (const b of battleRows) {
+            if (b.category && (b.topicStatus === 'approved' || b.status === 'completed')) {
+                if (!categoriesByMember.has(b.memberAId)) categoriesByMember.set(b.memberAId, new Set());
+                if (!categoriesByMember.has(b.memberBId)) categoriesByMember.set(b.memberBId, new Set());
+                categoriesByMember.get(b.memberAId)!.add(b.category);
+                categoriesByMember.get(b.memberBId)!.add(b.category);
+            }
+            if (b.status === 'completed' || b.status === 'forfeit') {
+                battlesCompletedByMember.set(
+                    b.memberAId,
+                    (battlesCompletedByMember.get(b.memberAId) ?? 0) + 1
+                );
+                battlesCompletedByMember.set(
+                    b.memberBId,
+                    (battlesCompletedByMember.get(b.memberBId) ?? 0) + 1
+                );
+                if (b.winnerMemberId) {
+                    winsByMember.set(b.winnerMemberId, (winsByMember.get(b.winnerMemberId) ?? 0) + 1);
+                }
+            }
+        }
+
+        for (const s of scoreRows) {
+            judgedCountByMember.set(
+                s.judgeMemberId,
+                (judgedCountByMember.get(s.judgeMemberId) ?? 0) + 1
+            );
+        }
+
+        const enrichedBattles = battleRows.map((b) => {
+            const judges = judgeRows.filter((j) => j.battleId === b.id);
+            const scores = scoreRows.filter((s) => s.battleId === b.id);
+            return {
+                ...b,
+                memberA: memberById.get(b.memberAId) ?? null,
+                memberB: memberById.get(b.memberBId) ?? null,
+                topicPicker: memberById.get(b.topicPickerId) ?? null,
+                judges,
+                scores,
+            };
+        });
+
+        const leaderboard = memberRows
+            .map((m) => ({
+                memberId: m.id,
+                userId: m.userId,
+                name: m.displayName || m.name,
+                username: m.username,
+                image: m.image,
+                totalXp: xpMap.get(m.userId) ?? 0,
+                wins: winsByMember.get(m.id) ?? 0,
+                battlesCompleted: battlesCompletedByMember.get(m.id) ?? 0,
+                judgedCount: judgedCountByMember.get(m.id) ?? 0,
+                categoriesCovered: Array.from(categoriesByMember.get(m.id) ?? []),
+            }))
+            .sort((a, b) => b.totalXp - a.totalXp || b.wins - a.wins);
+
+        const currentMember = currentUser ? memberByUserId.get(currentUser.id) : undefined;
+
+        return reply.send({
+            seasons: allSeasons,
+            activeSeason,
+            members: memberRows,
+            battles: enrichedBattles,
+            episodes,
+            leaderboard,
+            categories: OMS_CATEGORIES,
+            currentUser: currentUser
+                ? {
+                      ...currentUser,
+                      xpBalance: await getUserXpBalance(currentUser.id),
+                      memberId: currentMember?.id ?? null,
+                  }
+                : null,
+        });
+    });
+
+    // ─── Admin: Search Users & Manage Seasons / Roster ────────────────────────
+    instance.get('/api/oms/users/search', { preHandler: requireAdmin }, async (req, reply) => {
+        const q = String(((req.query as { q?: string })?.q) ?? '').trim();
+        const rows = await db
+            .select({
+                id: schema.users.id,
+                name: schema.users.name,
+                email: schema.users.email,
+                username: schema.users.username,
+                image: schema.users.image,
+                role: schema.users.role,
+            })
+            .from(schema.users)
+            .where(
+                q
+                    ? or(
+                          ilike(schema.users.name, `%${q}%`),
+                          ilike(schema.users.email, `%${q}%`),
+                          ilike(schema.users.username, `%${q}%`)
+                      )
+                    : undefined
+            )
+            .orderBy(asc(schema.users.name))
+            .limit(25);
+
+        return reply.send({ users: rows });
+    });
+
+    instance.post('/api/oms/seasons', { preHandler: requireAdmin }, async (req, reply) => {
+        const body = (req.body || {}) as { number?: number; name?: string };
+        const num = Number(body.number ?? 1);
+        const name = (body.name ?? `Season ${num}`).trim();
+
+        if (!Number.isInteger(num) || num < 1) {
+            return reply.code(400).send({ error: 'Invalid season number.' });
+        }
+
+        const [created] = await db
+            .insert(schema.omsSeasons)
+            .values({ number: num, name, status: 'draft' })
+            .returning();
+
+        return reply.code(201).send({ season: created });
+    });
+
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/members',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const admin = getAuthUser(req);
+            const seasonId = Number(req.params.id);
+            const body = (req.body || {}) as { userId?: string; displayName?: string };
+            if (!Number.isInteger(seasonId) || !body.userId) {
+                return reply.code(400).send({ error: 'seasonId and userId are required.' });
+            }
+
+            const [season] = await db
+                .select()
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+
+            if (!season) return reply.code(404).send({ error: 'Season not found.' });
+            if (season.lockedAt !== null || season.status !== 'draft') {
+                return reply
+                    .code(400)
+                    .send({ error: 'Roster is locked. Nobody can be added after the lock.' });
+            }
+
+            const [user] = await db
+                .select({ id: schema.users.id, name: schema.users.name })
+                .from(schema.users)
+                .where(eq(schema.users.id, body.userId))
+                .limit(1);
+
+            if (!user) return reply.code(404).send({ error: 'User not found.' });
+
+            const [member] = await db
+                .insert(schema.omsMembers)
+                .values({
+                    seasonId,
+                    userId: body.userId,
+                    displayName: (body.displayName ?? user.name).trim(),
+                    addedBy: admin.id,
+                })
+                .onConflictDoNothing()
+                .returning();
+
+            return reply.code(201).send({ member: member ?? { seasonId, userId: body.userId } });
+        }
+    );
+
+    instance.delete<{ Params: { id: string; userId: string } }>(
+        '/api/oms/seasons/:id/members/:userId',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = Number(req.params.id);
+            const { userId } = req.params;
+
+            const [season] = await db
+                .select()
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+
+            if (!season) return reply.code(404).send({ error: 'Season not found.' });
+            if (season.lockedAt !== null || season.status !== 'draft') {
+                return reply.code(400).send({ error: 'Roster is locked and cannot be modified.' });
+            }
+
+            await db
+                .delete(schema.omsMembers)
+                .where(
+                    and(
+                        eq(schema.omsMembers.seasonId, seasonId),
+                        eq(schema.omsMembers.userId, userId)
+                    )
+                );
+
+            return reply.send({ ok: true });
+        }
+    );
+
+    // ─── Admin: Lock Season & Run Random Draw ─────────────────────────────────
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/lock',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const admin = getAuthUser(req);
+            const seasonId = Number(req.params.id);
+            const [season] = await db
+                .select()
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+
+            if (!season) return reply.code(404).send({ error: 'Season not found.' });
+            if (season.lockedAt !== null || season.status !== 'draft') {
+                return reply.code(400).send({ error: 'Season is already locked.' });
+            }
+
+            const members = await db
+                .select({
+                    memberId: schema.omsMembers.id,
+                    userId: schema.omsMembers.userId,
+                })
+                .from(schema.omsMembers)
+                .where(eq(schema.omsMembers.seasonId, seasonId));
+
+            if (members.length !== 10) {
+                return reply.code(400).send({
+                    error: `Season draw requires exactly 10 members (currently ${members.length}).`,
+                });
+            }
+
+            // Collect user pairs already played in Season 1 when drawing Season 2 (and S3 for S4)
+            const cycleBase = season.number % 2 === 0 ? season.number - 1 : season.number;
+            const priorSeasons =
+                season.number % 2 === 0
+                    ? await db
+                          .select({ id: schema.omsSeasons.id })
+                          .from(schema.omsSeasons)
+                          .where(
+                              and(
+                                  eq(schema.omsSeasons.number, cycleBase),
+                                  lt(schema.omsSeasons.number, season.number)
+                              )
+                          )
+                    : [];
+
+            const usedUserPairKeys = new Set<string>();
+            if (priorSeasons.length > 0) {
+                const priorPairings = await db
+                    .select({
+                        memberAId: schema.omsPairings.memberAId,
+                        memberBId: schema.omsPairings.memberBId,
+                    })
+                    .from(schema.omsPairings)
+                    .where(
+                        inArray(
+                            schema.omsPairings.seasonId,
+                            priorSeasons.map((s) => s.id)
+                        )
+                    );
+                const priorMembers = await db
+                    .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
+                    .from(schema.omsMembers)
+                    .where(
+                        inArray(
+                            schema.omsMembers.seasonId,
+                            priorSeasons.map((s) => s.id)
+                        )
+                    );
+                const mToU = new Map(priorMembers.map((m) => [m.id, m.userId]));
+                for (const p of priorPairings) {
+                    const uA = mToU.get(p.memberAId);
+                    const uB = mToU.get(p.memberBId);
+                    if (uA && uB) {
+                        usedUserPairKeys.add(uA < uB ? `${uA}:${uB}` : `${uB}:${uA}`);
+                    }
+                }
+            }
+
+            const roundsCount = season.number % 2 === 1 ? 5 : 4;
+            const drawn = generateSeasonDraw(members, usedUserPairKeys, roundsCount);
+
+            await db.transaction(async (tx) => {
+                await tx
+                    .update(schema.omsSeasons)
+                    .set({ status: 'drawn', lockedAt: new Date(), lockedBy: admin.id })
+                    .where(eq(schema.omsSeasons.id, seasonId));
+
+                for (const item of drawn) {
+                    const [pairing] = await tx
+                        .insert(schema.omsPairings)
+                        .values({
+                            seasonId,
+                            memberAId: item.memberAId,
+                            memberBId: item.memberBId,
+                            topicPickerId: item.topicPickerId,
+                        })
+                        .returning();
+
+                    const [battle] = await tx
+                        .insert(schema.omsBattles)
+                        .values({
+                            seasonId,
+                            pairingId: pairing.id,
+                            topicStatus: 'pending',
+                            status: 'scheduled',
+                        })
+                        .returning();
+
+                    await tx.insert(schema.omsJudgeAssignments).values([
+                        { battleId: battle.id, judgeMemberId: item.judgeMemberIds[0] },
+                        { battleId: battle.id, judgeMemberId: item.judgeMemberIds[1] },
+                    ]);
+                }
+            });
+
+            return reply.send({ ok: true, pairingsCreated: drawn.length });
+        }
+    );
+
+    // ─── Fixtures & Topics ────────────────────────────────────────────────────
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/topic',
+        { preHandler: requireAuth },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = Number(req.params.id);
+            const body = (req.body || {}) as {
+                topic?: string;
+                category?: string;
+                scheduledAt?: string;
+            };
+
+            const topic = (body.topic ?? '').trim();
+            const category = (body.category ?? '').trim();
+            if (!topic) return reply.code(400).send({ error: 'Topic is required.' });
+            if (!OMS_CATEGORY_IDS.includes(category)) {
+                return reply.code(400).send({ error: 'Invalid topic category.' });
+            }
+
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    status: schema.omsBattles.status,
+                    pickerUserId: schema.omsMembers.userId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .innerJoin(schema.omsMembers, eq(schema.omsPairings.topicPickerId, schema.omsMembers.id))
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
+            if (battle.pickerUserId !== user.id && user.role !== 'admin') {
+                return reply
+                    .code(403)
+                    .send({ error: 'Only the assigned topic picker can submit the topic.' });
+            }
+            if (battle.status === 'completed' || battle.status === 'forfeit') {
+                return reply.code(400).send({ error: 'Battle is already finished.' });
+            }
+
+            const [updated] = await db
+                .update(schema.omsBattles)
+                .set({
+                    topic,
+                    category,
+                    topicStatus: 'submitted',
+                    ...(body.scheduledAt ? { scheduledAt: new Date(body.scheduledAt) } : {}),
+                })
+                .where(eq(schema.omsBattles.id, battleId))
+                .returning();
+
+            return reply.send({ battle: updated });
+        }
+    );
+
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/topic/approve',
+        { preHandler: requireAuth },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = Number(req.params.id);
+
+            const judges = await db
+                .select({
+                    judgeMemberId: schema.omsJudgeAssignments.judgeMemberId,
+                    userId: schema.omsMembers.userId,
+                })
+                .from(schema.omsJudgeAssignments)
+                .innerJoin(
+                    schema.omsMembers,
+                    eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                )
+                .where(eq(schema.omsJudgeAssignments.battleId, battleId));
+
+            const matchingJudge = judges.find((j) => j.userId === user.id);
+            if (!matchingJudge && user.role !== 'admin') {
+                return reply
+                    .code(403)
+                    .send({ error: 'Only an assigned judge or admin can approve the topic.' });
+            }
+
+            const [battle] = await db
+                .select()
+                .from(schema.omsBattles)
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle || !battle.topic) {
+                return reply.code(400).send({ error: 'Topic must be submitted before approval.' });
+            }
+
+            const [updated] = await db
+                .update(schema.omsBattles)
+                .set({
+                    topicStatus: 'approved',
+                    topicApprovedBy: matchingJudge?.judgeMemberId ?? null,
+                })
+                .where(eq(schema.omsBattles.id, battleId))
+                .returning();
+
+            return reply.send({ battle: updated });
+        }
+    );
+
+    // ─── Judging, Scores, Results & Forfeits ──────────────────────────────────
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/score',
+        { preHandler: requireAuth },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = Number(req.params.id);
+            const body = (req.body || {}) as {
+                scoreA?: number;
+                scoreB?: number;
+                feedback?: string;
+            };
+
+            const memberAScore = Number(body.scoreA);
+            const memberBScore = Number(body.scoreB);
+            const feedback = (body.feedback ?? '').trim();
+
+            if (
+                !Number.isInteger(memberAScore) ||
+                memberAScore < 0 ||
+                memberAScore > 100 ||
+                !Number.isInteger(memberBScore) ||
+                memberBScore < 0 ||
+                memberBScore > 100
+            ) {
+                return reply.code(400).send({ error: 'Scores must be integers between 0 and 100.' });
+            }
+            if (!feedback) return reply.code(400).send({ error: 'Short feedback is required.' });
+
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    seasonId: schema.omsBattles.seasonId,
+                    status: schema.omsBattles.status,
+                    memberAId: schema.omsPairings.memberAId,
+                    memberBId: schema.omsPairings.memberBId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
+            if (battle.status === 'forfeit') {
+                return reply.code(400).send({ error: 'Cannot score a forfeited battle.' });
+            }
+
+            const judges = await db
+                .select({
+                    judgeMemberId: schema.omsJudgeAssignments.judgeMemberId,
+                    userId: schema.omsMembers.userId,
+                })
+                .from(schema.omsJudgeAssignments)
+                .innerJoin(
+                    schema.omsMembers,
+                    eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                )
+                .where(eq(schema.omsJudgeAssignments.battleId, battleId));
+
+            const myJudge = judges.find((j) => j.userId === user.id);
+            if (!myJudge) {
+                return reply
+                    .code(403)
+                    .send({ error: 'Only the 2 assigned judges can score this battle.' });
+            }
+
+            const memberRows = await db
+                .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
+                .from(schema.omsMembers)
+                .where(inArray(schema.omsMembers.id, [battle.memberAId, battle.memberBId]));
+            const memberToUser = new Map(memberRows.map((m) => [m.id, m.userId]));
+
+            const result = await db.transaction(async (tx) => {
+                await tx
+                    .insert(schema.omsScores)
+                    .values({
+                        battleId,
+                        judgeMemberId: myJudge.judgeMemberId,
+                        memberAScore,
+                        memberBScore,
+                        feedback,
+                    })
+                    .onConflictDoUpdate({
+                        target: [schema.omsScores.battleId, schema.omsScores.judgeMemberId],
+                        set: { memberAScore, memberBScore, feedback },
+                    });
+
+                const allScores = await tx
+                    .select()
+                    .from(schema.omsScores)
+                    .where(eq(schema.omsScores.battleId, battleId));
+
+                if (allScores.length < 2) {
+                    return { finalized: false, scoresCount: allScores.length };
+                }
+
+                const memberAAvgScore =
+                    allScores.reduce((sum, s) => sum + s.memberAScore, 0) / allScores.length;
+                const memberBAvgScore =
+                    allScores.reduce((sum, s) => sum + s.memberBScore, 0) / allScores.length;
+
+                let winnerMemberId: number | null = null;
+                if (memberAAvgScore > memberBAvgScore) winnerMemberId = battle.memberAId;
+                else if (memberBAvgScore > memberAAvgScore) winnerMemberId = battle.memberBId;
+
+                await tx
+                    .update(schema.omsBattles)
+                    .set({
+                        status: 'completed',
+                        memberAAvgScore,
+                        memberBAvgScore,
+                        winnerMemberId,
+                        completedAt: new Date(),
+                    })
+                    .where(eq(schema.omsBattles.id, battleId));
+
+                const userA = memberToUser.get(battle.memberAId)!;
+                const userB = memberToUser.get(battle.memberBId)!;
+                const xpEntries: Array<typeof schema.omsXpEntries.$inferInsert> = [
+                    {
+                        userId: userA,
+                        seasonId: battle.seasonId,
+                        amount: XP_BATTLE_FINISH,
+                        reason: 'battle_finish',
+                        battleId,
+                        idempotencyKey: `battle:${battleId}:finish:${userA}`,
+                    },
+                    {
+                        userId: userB,
+                        seasonId: battle.seasonId,
+                        amount: XP_BATTLE_FINISH,
+                        reason: 'battle_finish',
+                        battleId,
+                        idempotencyKey: `battle:${battleId}:finish:${userB}`,
+                    },
+                ];
+
+                if (winnerMemberId) {
+                    const winnerUser = memberToUser.get(winnerMemberId)!;
+                    xpEntries.push({
+                        userId: winnerUser,
+                        seasonId: battle.seasonId,
+                        amount: XP_BATTLE_WIN,
+                        reason: 'battle_win',
+                        battleId,
+                        idempotencyKey: `battle:${battleId}:win:${winnerUser}`,
+                    });
+                }
+
+                for (const j of judges) {
+                    xpEntries.push({
+                        userId: j.userId,
+                        seasonId: battle.seasonId,
+                        amount: XP_JUDGE,
+                        reason: 'battle_judge',
+                        battleId,
+                        idempotencyKey: `battle:${battleId}:judge:${j.userId}`,
+                    });
+                }
+
+                await tx.insert(schema.omsXpEntries).values(xpEntries).onConflictDoNothing();
+
+                return { finalized: true, memberAAvgScore, memberBAvgScore, winnerMemberId };
+            });
+
+            return reply.send({ ok: true, ...result });
+        }
+    );
+
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/forfeit',
+        { preHandler: requireAuth },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = Number(req.params.id);
+            const body = (req.body || {}) as { forfeitMemberId?: number };
+
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    seasonId: schema.omsBattles.seasonId,
+                    status: schema.omsBattles.status,
+                    memberAId: schema.omsPairings.memberAId,
+                    memberBId: schema.omsPairings.memberBId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
+            if (battle.status === 'completed' || battle.status === 'forfeit') {
+                return reply.code(400).send({ error: 'Battle is already finished.' });
+            }
+
+            const judges = await db
+                .select({ userId: schema.omsMembers.userId })
+                .from(schema.omsJudgeAssignments)
+                .innerJoin(
+                    schema.omsMembers,
+                    eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                )
+                .where(eq(schema.omsJudgeAssignments.battleId, battleId));
+
+            const isJudge = judges.some((j) => j.userId === user.id);
+            if (!isJudge && user.role !== 'admin') {
+                return reply
+                    .code(403)
+                    .send({ error: 'Only an assigned judge or admin can record a forfeit.' });
+            }
+
+            const forfeitedByMemberId = Number(body.forfeitMemberId);
+            if (
+                forfeitedByMemberId !== battle.memberAId &&
+                forfeitedByMemberId !== battle.memberBId
+            ) {
+                return reply
+                    .code(400)
+                    .send({ error: 'forfeitMemberId must be one of the battle participants.' });
+            }
+
+            const winnerMemberId =
+                forfeitedByMemberId === battle.memberAId ? battle.memberBId : battle.memberAId;
+
+            const [winnerMember] = await db
+                .select({ userId: schema.omsMembers.userId })
+                .from(schema.omsMembers)
+                .where(eq(schema.omsMembers.id, winnerMemberId))
+                .limit(1);
+
+            await db.transaction(async (tx) => {
+                await tx
+                    .update(schema.omsBattles)
+                    .set({
+                        status: 'forfeit',
+                        forfeitedByMemberId,
+                        winnerMemberId,
+                        completedAt: new Date(),
+                    })
+                    .where(eq(schema.omsBattles.id, battleId));
+
+                if (winnerMember) {
+                    await tx
+                        .insert(schema.omsXpEntries)
+                        .values([
+                            {
+                                userId: winnerMember.userId,
+                                seasonId: battle.seasonId,
+                                amount: XP_BATTLE_FINISH,
+                                reason: 'battle_finish',
+                                battleId,
+                                idempotencyKey: `battle:${battleId}:finish:${winnerMember.userId}`,
+                            },
+                            {
+                                userId: winnerMember.userId,
+                                seasonId: battle.seasonId,
+                                amount: XP_BATTLE_WIN,
+                                reason: 'battle_win',
+                                battleId,
+                                idempotencyKey: `battle:${battleId}:win:${winnerMember.userId}`,
+                            },
+                        ])
+                        .onConflictDoNothing();
+                }
+            });
+
+            return reply.send({ ok: true, winnerMemberId, forfeitedByMemberId });
+        }
+    );
+
+    // ─── Finale Episodes ──────────────────────────────────────────────────────
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/episodes',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = Number(req.params.id);
+            const body = (req.body || {}) as {
+                memberAId?: number;
+                memberBId?: number;
+                title?: string;
+                format?: 'debate' | 'podcast';
+                recordingUrl?: string;
+            };
+
+            const memberAId = Number(body.memberAId);
+            const memberBId = Number(body.memberBId);
+            if (!memberAId || !memberBId || memberAId === memberBId) {
+                return reply.code(400).send({ error: 'Two distinct season members are required.' });
+            }
+            if (!body.title?.trim()) {
+                return reply.code(400).send({ error: 'Episode title/topic is required.' });
+            }
+
+            const members = await db
+                .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
+                .from(schema.omsMembers)
+                .where(inArray(schema.omsMembers.id, [memberAId, memberBId]));
+            if (members.length !== 2) {
+                return reply.code(400).send({ error: 'Members not found in season.' });
+            }
+
+            const episode = await db.transaction(async (tx) => {
+                const [created] = await tx
+                    .insert(schema.omsEpisodes)
+                    .values({
+                        seasonId,
+                        memberAId,
+                        memberBId,
+                        title: body.title!.trim(),
+                        format: body.format === 'debate' ? 'debate' : 'podcast',
+                        recordingUrl: body.recordingUrl?.trim() || null,
+                    })
+                    .returning();
+
+                await tx
+                    .insert(schema.omsXpEntries)
+                    .values(
+                        members.map((m) => ({
+                            userId: m.userId,
+                            seasonId,
+                            amount: XP_EPISODE,
+                            reason: 'episode',
+                            episodeId: created.id,
+                            idempotencyKey: `episode:${created.id}:${m.userId}`,
+                        }))
+                    )
+                    .onConflictDoNothing();
+
+                return created;
+            });
+
+            return reply.code(201).send({ episode });
+        }
+    );
+
+    // ─── XP Ledger & Rewards ──────────────────────────────────────────────────
+    instance.get('/api/oms/me/xp', { preHandler: requireAuth }, async (req, reply) => {
+        const user = getAuthUser(req);
+        const balance = await getUserXpBalance(user.id);
+        const entries = await db
+            .select()
+            .from(schema.omsXpEntries)
+            .where(eq(schema.omsXpEntries.userId, user.id))
+            .orderBy(desc(schema.omsXpEntries.createdAt))
+            .limit(50);
+
+        return reply.send({ balance, entries });
+    });
+
+    instance.get('/api/oms/rewards', async (req, reply) => {
+        await ensureOmsRewardsSeeded();
+        const currentUser = await getAuthenticatedUser(req);
+
+        const items = await db
+            .select()
+            .from(schema.omsRewardItems)
+            .orderBy(asc(schema.omsRewardItems.sortOrder));
+
+        const xpBalance = currentUser ? await getUserXpBalance(currentUser.id) : 0;
+        const pendingXp = currentUser ? await getUserPendingRedemptionXp(currentUser.id) : 0;
+
+        const myRedemptions = currentUser
+            ? await db
+                  .select({
+                      id: schema.omsRedemptionRequests.id,
+                      rewardId: schema.omsRedemptionRequests.rewardId,
+                      xpCost: schema.omsRedemptionRequests.xpCost,
+                      status: schema.omsRedemptionRequests.status,
+                      note: schema.omsRedemptionRequests.note,
+                      createdAt: schema.omsRedemptionRequests.createdAt,
+                      rewardName: schema.omsRewardItems.name,
+                  })
+                  .from(schema.omsRedemptionRequests)
+                  .innerJoin(
+                      schema.omsRewardItems,
+                      eq(schema.omsRedemptionRequests.rewardId, schema.omsRewardItems.id)
+                  )
+                  .where(eq(schema.omsRedemptionRequests.userId, currentUser.id))
+                  .orderBy(desc(schema.omsRedemptionRequests.createdAt))
+            : [];
+
+        const adminRedemptions =
+            currentUser?.role === 'admin'
+                ? await db
+                      .select({
+                          id: schema.omsRedemptionRequests.id,
+                          userId: schema.omsRedemptionRequests.userId,
+                          rewardId: schema.omsRedemptionRequests.rewardId,
+                          xpCost: schema.omsRedemptionRequests.xpCost,
+                          status: schema.omsRedemptionRequests.status,
+                          note: schema.omsRedemptionRequests.note,
+                          createdAt: schema.omsRedemptionRequests.createdAt,
+                          userName: schema.users.name,
+                          userUsername: schema.users.username,
+                          rewardName: schema.omsRewardItems.name,
+                      })
+                      .from(schema.omsRedemptionRequests)
+                      .innerJoin(
+                          schema.users,
+                          eq(schema.omsRedemptionRequests.userId, schema.users.id)
+                      )
+                      .innerJoin(
+                          schema.omsRewardItems,
+                          eq(schema.omsRedemptionRequests.rewardId, schema.omsRewardItems.id)
+                      )
+                      .orderBy(desc(schema.omsRedemptionRequests.createdAt))
+                : [];
+
+        return reply.send({
+            items,
+            currentUser: currentUser
+                ? {
+                      id: currentUser.id,
+                      name: currentUser.name,
+                      role: currentUser.role,
+                      xpBalance,
+                      availableXp: Math.max(0, xpBalance - pendingXp),
+                  }
+                : null,
+            myRedemptions,
+            adminRedemptions,
+        });
+    });
+
+    instance.post('/api/oms/rewards/redeem', { preHandler: requireAuth }, async (req, reply) => {
+        await ensureOmsRewardsSeeded();
+        const user = getAuthUser(req);
+        const body = (req.body || {}) as { rewardId?: string; note?: string };
+        if (!body.rewardId) return reply.code(400).send({ error: 'rewardId is required.' });
+
+        const [item] = await db
+            .select()
+            .from(schema.omsRewardItems)
+            .where(eq(schema.omsRewardItems.id, body.rewardId))
+            .limit(1);
+
+        if (!item) return reply.code(404).send({ error: 'Reward item not found.' });
+        if (item.availability === 'coming_soon') {
+            return reply.code(400).send({ error: 'This reward is not available yet.' });
+        }
+
+        const balance = await getUserXpBalance(user.id);
+        const pendingXp = await getUserPendingRedemptionXp(user.id);
+        if (balance - pendingXp < item.pointsCost) {
+            return reply.code(400).send({
+                error: `Insufficient available XP (need ${item.pointsCost} XP, available ${Math.max(0, balance - pendingXp)} XP).`,
+            });
+        }
+
+        const [redemption] = await db
+            .insert(schema.omsRedemptionRequests)
+            .values({
+                userId: user.id,
+                rewardId: item.id,
+                xpCost: item.pointsCost,
+                status: 'pending',
+                note: body.note?.trim() || null,
+            })
+            .returning();
+
+        return reply.code(201).send({ redemption });
+    });
+
+    instance.patch<{ Params: { id: string } }>(
+        '/api/oms/redemptions/:id',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const admin = getAuthUser(req);
+            const redemptionId = Number(req.params.id);
+            const body = (req.body || {}) as { action?: 'approve' | 'reject'; note?: string };
+
+            if (body.action !== 'approve' && body.action !== 'reject') {
+                return reply.code(400).send({ error: 'action must be "approve" or "reject".' });
+            }
+
+            const result = await db.transaction(async (tx) => {
+                const [redemption] = await tx
+                    .select()
+                    .from(schema.omsRedemptionRequests)
+                    .where(eq(schema.omsRedemptionRequests.id, redemptionId))
+                    .limit(1);
+
+                if (!redemption) return { error: 'Redemption not found.', status: 404 as const };
+                if (redemption.status !== 'pending') {
+                    return { error: 'Redemption has already been reviewed.', status: 400 as const };
+                }
+
+                if (body.action === 'approve') {
+                    const [balRow] = await tx
+                        .select({
+                            total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+                        })
+                        .from(schema.omsXpEntries)
+                        .where(eq(schema.omsXpEntries.userId, redemption.userId));
+                    const currentBalance = Number(balRow?.total ?? 0);
+
+                    if (currentBalance < redemption.xpCost) {
+                        return {
+                            error: 'User no longer has enough XP for this redemption.',
+                            status: 400 as const,
+                        };
+                    }
+
+                    await tx
+                        .insert(schema.omsXpEntries)
+                        .values({
+                            userId: redemption.userId,
+                            amount: -redemption.xpCost,
+                            reason: 'reward_redemption',
+                            redemptionId: redemption.id,
+                            idempotencyKey: `redemption:${redemption.id}:approve`,
+                        })
+                        .onConflictDoNothing();
+                }
+
+                const [updated] = await tx
+                    .update(schema.omsRedemptionRequests)
+                    .set({
+                        status: body.action === 'approve' ? 'approved' : 'rejected',
+                        reviewedBy: admin.id,
+                        reviewedAt: new Date(),
+                        ...(body.note ? { note: body.note.trim() } : {}),
+                    })
+                    .where(eq(schema.omsRedemptionRequests.id, redemptionId))
+                    .returning();
+
+                return { redemption: updated };
+            });
+
+            if ('error' in result && result.error) {
+                return reply.code(result.status ?? 400).send({ error: result.error });
+            }
+            return reply.send({ redemption: result.redemption });
+        }
+    );
+}

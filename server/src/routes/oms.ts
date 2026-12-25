@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
+import { omsSeasonRoutes } from './oms-season.js';
 
 export interface OmsSnowmanRow {
     id: number;
@@ -90,6 +91,7 @@ function broadcastEvent(event: string, payload: unknown): void {
 }
 
 export async function omsRoutes(instance: FastifyInstance): Promise<void> {
+    await omsSeasonRoutes(instance);
     instance.get('/api/oms/snowmen', async (_req, reply) => {
         await ensureOmsSnowmenTable();
         const rows = await db.execute(sql`
