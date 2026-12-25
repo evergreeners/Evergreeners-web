@@ -101,3 +101,45 @@ _Avoid_: Trophy, medal, sticker, reward
 **Community Story**:
 A verified Gardener testimonial and milestone narrative spotlighted in the community showcase.
 _Avoid_: Review, comment, post, testimonial
+
+### Open Minds Society (OMS)
+
+**OMS (Open Minds Society)**:
+A private learning and challenge circle hosted under Evergreeners where members compete in judged battles, record end-of-season episodes, and earn swag XP.
+_Avoid_: Club, cohort, guild, tournament league
+
+**Season**:
+A time-boxed OMS cycle with a locked roster, drawn battles, judging duties, and finale episodes.
+_Avoid_: Term, sprint, quarter, round
+
+**Roster**:
+The confirmed list of OMS members participating in a Season, immutable once locked by an admin.
+_Avoid_: Sign-up list, player pool, participant table
+
+**Draw**:
+The randomized assignment of Season pairings, two non-participating judges per battle, and a designated Topic Picker for each pair.
+_Avoid_: Bracket, matchmaking, fixture shuffle
+
+**Battle**:
+A head-to-head OMS match between two members on one approved topic, scored independently by two assigned judges.
+_Avoid_: Match, duel, competition, bout
+
+**Topic Picker**:
+The challenger designated by the draw to propose a Battle's topic and category for judge approval.
+_Avoid_: Challenger, host, prompt author
+
+**Judge**:
+One of two OMS members assigned to approve a Battle's topic, score both challengers out of 100, and provide short feedback without participating in that Battle.
+_Avoid_: Referee, reviewer, grader, panelist
+
+**Episode**:
+An end-of-season debate or podcast recorded by a pair of OMS members on a shared topic.
+_Avoid_: Finale show, session, recording, talk
+
+**OMS XP**:
+Non-monetary, non-transferable experience points earned from Battles, judging, and Episodes that carry over across Seasons and can be redeemed for OMS rewards.
+_Avoid_: Points, credits, coins, tokens
+
+**Forfeit**:
+A Battle outcome recorded when a challenger misses their rescheduled date without a valid emergency.
+_Avoid_: No-show, walkover, disqualification
