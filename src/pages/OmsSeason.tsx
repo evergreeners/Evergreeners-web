@@ -68,6 +68,13 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
             badgeClass: 'border-violet-500/30 bg-violet-500/10 text-violet-300',
         };
     }
+    if (battle.topicStatus === 'changes_requested') {
+        return {
+            key: 'changes_requested',
+            label: 'Revision Requested',
+            badgeClass: 'border-orange-500/30 bg-orange-500/10 text-orange-300',
+        };
+    }
     return {
         key: 'pending_topic',
         label: 'Awaiting Topic',
@@ -84,6 +91,7 @@ export default function OmsSeason() {
     // Active battle modal
     const [selectedBattleId, setSelectedBattleId] = useState<number | null>(null);
     const [topicForm, setTopicForm] = useState({ topic: '', category: '', scheduledAt: '' });
+    const [scheduleInput, setScheduleInput] = useState('');
     const [scoreForm, setScoreForm] = useState({ scoreA: '', scoreB: '', feedback: '' });
 
     // Fixtures filters
@@ -141,6 +149,7 @@ export default function OmsSeason() {
             category: battle.category ?? (data?.categories[0]?.id ?? ''),
             scheduledAt: battle.scheduledAt ? battle.scheduledAt.slice(0, 16) : '',
         });
+        setScheduleInput(battle.scheduledAt ? battle.scheduledAt.slice(0, 16) : '');
         const myExistingScore = battle.scores.find(
             (s) => s.judgeMemberId === currentUser?.memberId
         );
@@ -176,8 +185,11 @@ export default function OmsSeason() {
             const isJudge = b.judges.some((j) => j.judgeMemberId === currentUser.memberId);
             const hasScored = b.scores.some((s) => s.judgeMemberId === currentUser.memberId);
 
-            if (isPicker && b.topicStatus === 'pending') {
-                items.push({ battle: b, actionLabel: 'Pick Topic' });
+            if (isPicker && (b.topicStatus === 'pending' || b.topicStatus === 'changes_requested')) {
+                items.push({
+                    battle: b,
+                    actionLabel: b.topicStatus === 'changes_requested' ? 'Revise Topic' : 'Pick Topic',
+                });
             } else if (isJudge && b.topicStatus === 'submitted') {
                 items.push({ battle: b, actionLabel: 'Approve Topic' });
             } else if (isJudge && b.topicStatus === 'approved' && !hasScored) {
@@ -342,6 +354,39 @@ export default function OmsSeason() {
         }
     };
 
+    const handleRequestTopicChanges = async () => {
+        if (!selectedBattle) return;
+        setBusy(true);
+        try {
+            await omsApi.requestTopicChanges(selectedBattle.id);
+            toast.success('Topic revision requested');
+            await loadSeason(activeSeason?.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleUpdateSchedule = async () => {
+        if (!selectedBattle || !scheduleInput) {
+            toast.error('Select a date and time');
+            return;
+        }
+        setBusy(true);
+        try {
+            await omsApi.updateSchedule(selectedBattle.id, scheduleInput);
+            toast.success(
+                selectedBattle.scheduledAt ? 'Early reschedule recorded' : 'Battle date scheduled'
+            );
+            await loadSeason(activeSeason?.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const handleSubmitScore = async () => {
         if (!selectedBattle) return;
         setBusy(true);
@@ -468,6 +513,10 @@ export default function OmsSeason() {
 
     const modalIsPicker =
         selectedBattle && (currentUser?.memberId === selectedBattle.topicPickerId || isAdmin);
+    const modalIsParticipant =
+        selectedBattle &&
+        (currentUser?.memberId === selectedBattle.memberAId ||
+            currentUser?.memberId === selectedBattle.memberBId);
     const modalIsJudge =
         selectedBattle &&
         selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId);
@@ -1248,16 +1297,27 @@ export default function OmsSeason() {
                                     selectedBattle.status !== 'forfeit' && (
                                         <div className="space-y-3 border-t border-zinc-800 pt-3">
                                             {selectedBattle.topicStatus === 'submitted' && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="outline"
-                                                    disabled={busy}
-                                                    onClick={handleApproveTopic}
-                                                    className="border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
-                                                >
-                                                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
-                                                    Approve Topic
-                                                </Button>
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={busy}
+                                                        onClick={handleApproveTopic}
+                                                        className="border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
+                                                    >
+                                                        <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+                                                        Approve Topic
+                                                    </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={busy}
+                                                        onClick={handleRequestTopicChanges}
+                                                        className="border-orange-500/40 text-orange-300 hover:bg-orange-500/10"
+                                                    >
+                                                        Request Revision
+                                                    </Button>
+                                                </div>
                                             )}
 
                                             {modalIsJudge && (
@@ -1337,6 +1397,45 @@ export default function OmsSeason() {
                                                     </div>
                                                 </div>
                                             )}
+                                        </div>
+                                    )}
+                                {(modalIsParticipant || modalIsJudge || isAdmin) &&
+                                    selectedBattle.status !== 'completed' &&
+                                    selectedBattle.status !== 'forfeit' && (
+                                        <div className="space-y-2 border-t border-zinc-800 pt-3">
+                                            <div className="flex items-center justify-between text-xs text-zinc-400">
+                                                <span className="font-semibold uppercase tracking-wider">
+                                                    Schedule & Early Reschedule
+                                                </span>
+                                                <span>
+                                                    Reschedules used: {selectedBattle.rescheduleCount}/1
+                                                </span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Input
+                                                    type="datetime-local"
+                                                    value={scheduleInput}
+                                                    onChange={(e) => setScheduleInput(e.target.value)}
+                                                    className="bg-zinc-900 border-zinc-800 w-auto text-xs"
+                                                />
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={
+                                                        busy ||
+                                                        (selectedBattle.scheduledAt !== null &&
+                                                            selectedBattle.rescheduleCount >= 1 &&
+                                                            !isAdmin)
+                                                    }
+                                                    onClick={handleUpdateSchedule}
+                                                    className="border-zinc-700 text-zinc-200"
+                                                >
+                                                    <Calendar className="h-3.5 w-3.5 mr-1.5" />
+                                                    {selectedBattle.scheduledAt
+                                                        ? 'Request Reschedule'
+                                                        : 'Set Date'}
+                                                </Button>
+                                            </div>
                                         </div>
                                     )}
                             </div>

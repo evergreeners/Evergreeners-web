@@ -616,6 +616,131 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
     );
 
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/topic/request-changes',
+        { preHandler: requireAuth },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = Number(req.params.id);
+
+            const judges = await db
+                .select({ userId: schema.omsMembers.userId })
+                .from(schema.omsJudgeAssignments)
+                .innerJoin(
+                    schema.omsMembers,
+                    eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                )
+                .where(eq(schema.omsJudgeAssignments.battleId, battleId));
+
+            const isJudge = judges.some((j) => j.userId === user.id);
+            if (!isJudge && user.role !== 'admin') {
+                return reply
+                    .code(403)
+                    .send({ error: 'Only an assigned judge or admin can request topic revisions.' });
+            }
+
+            const [battle] = await db
+                .select()
+                .from(schema.omsBattles)
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle || !battle.topic) {
+                return reply.code(400).send({ error: 'Topic must be submitted before requesting changes.' });
+            }
+
+            const [updated] = await db
+                .update(schema.omsBattles)
+                .set({
+                    topicStatus: 'changes_requested',
+                    topicApprovedBy: null,
+                })
+                .where(eq(schema.omsBattles.id, battleId))
+                .returning();
+
+            return reply.send({ battle: updated });
+        }
+    );
+
+    instance.patch<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/schedule',
+        { preHandler: requireAuth },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = Number(req.params.id);
+            const body = (req.body || {}) as { scheduledAt?: string };
+            if (!body.scheduledAt) {
+                return reply.code(400).send({ error: 'scheduledAt is required.' });
+            }
+
+            const parsedDate = new Date(body.scheduledAt);
+            if (Number.isNaN(parsedDate.getTime())) {
+                return reply.code(400).send({ error: 'Invalid scheduledAt date.' });
+            }
+
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    status: schema.omsBattles.status,
+                    scheduledAt: schema.omsBattles.scheduledAt,
+                    rescheduleCount: schema.omsBattles.rescheduleCount,
+                    memberAId: schema.omsPairings.memberAId,
+                    memberBId: schema.omsPairings.memberBId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
+            if (battle.status === 'completed' || battle.status === 'forfeit') {
+                return reply.code(400).send({ error: 'Cannot reschedule a finished battle.' });
+            }
+
+            const participants = await db
+                .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
+                .from(schema.omsMembers)
+                .where(inArray(schema.omsMembers.id, [battle.memberAId, battle.memberBId]));
+
+            const judges = await db
+                .select({ userId: schema.omsMembers.userId })
+                .from(schema.omsJudgeAssignments)
+                .innerJoin(
+                    schema.omsMembers,
+                    eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                )
+                .where(eq(schema.omsJudgeAssignments.battleId, battleId));
+
+            const isParticipant = participants.some((p) => p.userId === user.id);
+            const isJudge = judges.some((j) => j.userId === user.id);
+            if (!isParticipant && !isJudge && user.role !== 'admin') {
+                return reply
+                    .code(403)
+                    .send({ error: 'Only battle participants, assigned judges, or admin can schedule.' });
+            }
+
+            const isReschedule = battle.scheduledAt !== null;
+            if (isReschedule && battle.rescheduleCount >= 1 && user.role !== 'admin') {
+                return reply.code(400).send({
+                    error: 'Early reschedule limit reached (only 1 reschedule is allowed per battle).',
+                });
+            }
+
+            const [updated] = await db
+                .update(schema.omsBattles)
+                .set({
+                    scheduledAt: parsedDate,
+                    rescheduleCount: isReschedule
+                        ? battle.rescheduleCount + 1
+                        : battle.rescheduleCount,
+                })
+                .where(eq(schema.omsBattles.id, battleId))
+                .returning();
+
+            return reply.send({ battle: updated });
+        }
+    );
+
     // ─── Judging, Scores, Results & Forfeits ──────────────────────────────────
     instance.post<{ Params: { id: string } }>(
         '/api/oms/battles/:id/score',

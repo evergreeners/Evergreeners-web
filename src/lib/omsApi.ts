@@ -182,6 +182,17 @@ export const omsApi = {
             method: 'POST',
         }),
 
+    requestTopicChanges: (battleId: number) =>
+        omsFetch(`/api/oms/battles/${battleId}/topic/request-changes`, {
+            method: 'POST',
+        }),
+
+    updateSchedule: (battleId: number, scheduledAt: string) =>
+        omsFetch(`/api/oms/battles/${battleId}/schedule`, {
+            method: 'PATCH',
+            body: JSON.stringify({ scheduledAt }),
+        }),
+
     submitScore: (battleId: number, payload: { scoreA: number; scoreB: number; feedback: string }) =>
         omsFetch(`/api/oms/battles/${battleId}/score`, {
             method: 'POST',
