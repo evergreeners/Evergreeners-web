@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, ArrowRight, Gift, Snowflake, Wind } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, triggerHaptic } from "@/lib/utils";
 import { getOmsHolidayEnabled } from "@/lib/omsHoliday";
+import { getApiUrl } from "@/lib/api-config";
+import { toast } from "sonner";
 
 interface Flake {
   x: number;
@@ -121,7 +123,20 @@ const DEFAULT_NOTE_SNOWMEN: NoteSnowman[] = [
 
 const NOTE_SNOWMEN_KEY = "oms_note_snowmen_v3";
 const DEVICE_CREATED_KEY = "oms_device_snowmen_created_v1";
+const DEVICE_ID_KEY = "oms_device_id_v1";
 const MAX_SNOWMEN_PER_DEVICE = 2;
+
+function getOrCreateDeviceId(): string {
+  if (typeof window === "undefined") return "ssr";
+  const existing = window.localStorage.getItem(DEVICE_ID_KEY);
+  if (existing) return existing;
+  const generated =
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  window.localStorage.setItem(DEVICE_ID_KEY, generated);
+  return generated;
+}
 
 /** 3D-shaded spherical snowman with ambient occlusion, rim lighting, and rosy cheeks */
 function Snowman3D({
@@ -322,6 +337,8 @@ export default function OmsLanding() {
   const windRef = useRef(windOn);
   const activeIdRef = useRef(activeSnowmanId);
   const snowmenRef = useRef(noteSnowmen);
+  const mobileTiltRef = useRef(0);
+  const motionPermRequestedRef = useRef(false);
   blizzardRef.current = blizzard;
   windRef.current = windOn;
   activeIdRef.current = activeSnowmanId;
@@ -330,6 +347,75 @@ export default function OmsLanding() {
   const burstQueueRef = useRef<
     { x: number; y: number; color: string; count: number }[]
   >([]);
+
+  // Sync snowmen in real time with backend + SSE stream
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch(getApiUrl("/api/oms/snowmen"));
+        if (!res.ok) return;
+        const data = await res.json();
+        if (active && Array.isArray(data.snowmen) && data.snowmen.length > 0) {
+          // Distribute initial positions evenly across -6..106% and alternate directions
+          const total = data.snowmen.length;
+          const distributed = data.snowmen.map((m: NoteSnowman, idx: number) => ({
+            ...m,
+            xPct: ((idx + 0.5) / total) * 112 - 6,
+            vxPct:
+              (idx % 2 === 0 ? 1 : -1) *
+              Math.max(0.014, Math.min(0.032, Math.abs(m.vxPct) || 0.02)),
+          }));
+          setNoteSnowmen(distributed);
+        }
+      } catch {
+        // Offline / frontend-only fallback keeps local state
+      }
+    };
+    load();
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(getApiUrl("/api/oms/snowmen/stream"));
+      es.addEventListener("snowman:created", (e) => {
+        try {
+          const incoming = JSON.parse((e as MessageEvent).data) as NoteSnowman;
+          setNoteSnowmen((prev) => {
+            if (prev.some((m) => m.id === incoming.id)) return prev;
+            return [...prev.slice(-39), incoming];
+          });
+          burstQueueRef.current.push({
+            x: (window.innerWidth * incoming.xPct) / 100,
+            y: window.innerHeight - 55,
+            color: incoming.scarfColor,
+            count: 20,
+          });
+        } catch {
+          // ignore malformed event
+        }
+      });
+      es.addEventListener("snowman:cheered", (e) => {
+        try {
+          const { id, cheers } = JSON.parse((e as MessageEvent).data) as {
+            id: number;
+            cheers: number;
+          };
+          setNoteSnowmen((prev) =>
+            prev.map((m) => (m.id === id ? { ...m, cheers } : m))
+          );
+        } catch {
+          // ignore malformed event
+        }
+      });
+    } catch {
+      // ignore if EventSource unavailable
+    }
+
+    return () => {
+      active = false;
+      es?.close();
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -464,6 +550,52 @@ export default function OmsLanding() {
 
     window.addEventListener("pointermove", handlePointerMove);
     canvas.addEventListener("pointerdown", handlePointerDown);
+
+    // Mobile-only: tilt (deviceorientation) & shake (devicemotion) affect snow & snow bank
+    const isCoarseMobile =
+      window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches;
+    let lastShakeAt = 0;
+
+    const handleOrientation = (e: DeviceOrientationEvent) => {
+      if (!isCoarseMobile || e.gamma == null) return;
+      // gamma is -90..90 deg left/right tilt
+      const normalized = Math.max(-1, Math.min(1, e.gamma / 35));
+      mobileTiltRef.current = normalized;
+    };
+
+    const handleMotion = (e: DeviceMotionEvent) => {
+      if (!isCoarseMobile) return;
+      const acc = e.accelerationIncludingGravity || e.acceleration;
+      if (!acc) return;
+      const mag = Math.hypot(acc.x || 0, acc.y || 0, acc.z || 0);
+      const now = Date.now();
+      if (mag > 22 && now - lastShakeAt > 650) {
+        lastShakeAt = now;
+        // Kick up snow flurries all along the bottom snow bank
+        for (let k = 1; k <= 5; k++) {
+          const bx = (width * k) / 6;
+          const bCol = Math.min(cols - 1, Math.max(0, Math.floor(bx / RES)));
+          burstQueueRef.current.push({
+            x: bx,
+            y: height - groundPile[bCol] + 4,
+            color: "#f8fafc",
+            count: 16,
+          });
+        }
+        // Disturb bar snow & rope slightly
+        for (let c = 0; c < cols; c++) {
+          if (barPile[c] > 2) barPile[c] = Math.max(1, barPile[c] - 2.5);
+        }
+        for (const n of rope) {
+          if (!n.pinned) n.y -= 6 + Math.random() * 6;
+        }
+      }
+    };
+
+    if (isCoarseMobile) {
+      window.addEventListener("deviceorientation", handleOrientation);
+      window.addEventListener("devicemotion", handleMotion);
+    }
 
     const makeFlake = (randomY = false): Flake => ({
       x: Math.random() * width,
@@ -714,6 +846,35 @@ export default function OmsLanding() {
       }
 
       const speedMult = blizzardRef.current ? 1.85 : 1;
+      const tiltWind = mobileTiltRef.current * 1.45;
+
+      // Mobile tilt gently shifts both ground snow bank & bar snow drift
+      if (Math.abs(mobileTiltRef.current) > 0.12) {
+        const shiftDir = Math.sign(mobileTiltRef.current);
+        const start = shiftDir > 0 ? cols - 2 : 1;
+        const end = shiftDir > 0 ? 0 : cols - 1;
+        for (let c = start; c !== end; c -= shiftDir) {
+          const next = c + shiftDir;
+          if (groundPile[c] > 18) {
+            const amt = Math.min(0.22, (groundPile[c] - 18) * 0.025);
+            groundPile[c] -= amt;
+            groundPile[next] = Math.min(130, groundPile[next] + amt);
+          }
+          if (barRect && c >= barStartCol && c <= barEndCol && next >= barStartCol && next <= barEndCol && barPile[c] > 1.5) {
+            const bAmt = Math.min(0.18, (barPile[c] - 1.5) * 0.04);
+            barPile[c] -= bAmt;
+            barPile[next] = Math.min(20, barPile[next] + bAmt);
+          }
+        }
+      }
+
+      // Organic wind ripple along bar snow so it flows naturally on mobile & desktop
+      if (barRect && barStartCol >= 0 && windRef.current) {
+        for (let c = barStartCol + 1; c < barEndCol; c++) {
+          const wave = Math.sin(time * 2.1 + c * 0.28) * 0.04;
+          barPile[c] = Math.max(1.5, Math.min(20, barPile[c] + wave));
+        }
+      }
 
       for (let i = 0; i < flakes.length; i++) {
         const f = flakes[i];
@@ -731,7 +892,7 @@ export default function OmsLanding() {
         }
 
         f.vx *= 0.96;
-        f.x += f.vx + wind + (blizzardRef.current ? 0.55 : 0);
+        f.x += f.vx + wind + tiltWind + (blizzardRef.current ? 0.55 : 0);
         f.y += f.vy * speedMult;
 
         if (f.x > width + 10) f.x = -10;
@@ -824,19 +985,37 @@ export default function OmsLanding() {
       ctx.closePath();
       ctx.fill();
 
-      // Snap each snowman to exact snow height & slope beneath its feet, with snow friction puffs
-      for (const man of snowmenRef.current) {
+      // Spread snowmen with personal space + allow walking off-frame and re-entering
+      const minSpacingPct = width < 640 ? 15 : 8.5;
+      const list = snowmenRef.current;
+
+      for (let i = 0; i < list.length; i++) {
+        const man = list[i];
         if (activeIdRef.current !== man.id) {
-          man.xPct += man.vxPct;
-          if (man.xPct <= man.minXPct) {
-            man.xPct = man.minXPct;
-            man.vxPct = Math.abs(man.vxPct);
-          } else if (man.xPct >= man.maxXPct) {
-            man.xPct = man.maxXPct;
-            man.vxPct = -Math.abs(man.vxPct);
+          // Gentle personal-space repulsion so snowmen don't stack on mobile
+          let sepPush = 0;
+          for (let j = 0; j < list.length; j++) {
+            if (i === j) continue;
+            const other = list[j];
+            const diff = man.xPct - other.xPct;
+            const dist = Math.abs(diff);
+            if (dist < minSpacingPct) {
+              const dir = diff === 0 ? (man.id > other.id ? 1 : -1) : Math.sign(diff);
+              sepPush += dir * ((minSpacingPct - dist) / minSpacingPct) * 0.012;
+            }
           }
+
+          man.xPct += man.vxPct + sepPush;
+
+          // Walk naturally off-frame and re-enter from the other side
+          if (man.xPct > 110) {
+            man.xPct = -10;
+          } else if (man.xPct < -10) {
+            man.xPct = 110;
+          }
+
           // Occasional tiny snow-friction puff at feet
-          if (frameCounter % 24 === 0 && Math.random() < 0.45) {
+          if (frameCounter % 24 === 0 && Math.random() < 0.45 && man.xPct >= 0 && man.xPct <= 100) {
             const fx = (man.xPct / 100) * width;
             const colF = Math.min(cols - 1, Math.max(0, Math.floor(fx / RES)));
             bursts.push({
@@ -899,14 +1078,79 @@ export default function OmsLanding() {
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("pointermove", handlePointerMove);
       canvas.removeEventListener("pointerdown", handlePointerDown);
+      if (isCoarseMobile) {
+        window.removeEventListener("deviceorientation", handleOrientation);
+        window.removeEventListener("devicemotion", handleMotion);
+      }
     };
   }, [holidayEnabled]);
 
-  const handleNoteSubmit = (e: React.FormEvent) => {
+  const requestIosMotionIfNeeded = async () => {
+    if (motionPermRequestedRef.current) return;
+    motionPermRequestedRef.current = true;
+    const DME = window.DeviceMotionEvent as unknown as {
+      requestPermission?: () => Promise<"granted" | "denied">;
+    };
+    if (typeof DME?.requestPermission === "function") {
+      try {
+        await DME.requestPermission();
+      } catch {
+        // ignore if denied
+      }
+    }
+  };
+
+  const handleNoteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isLocalDev && deviceCreatedCount >= MAX_SNOWMEN_PER_DEVICE) return;
     const text = noteInput.trim();
     if (!text) return;
+
+    const deviceId = getOrCreateDeviceId();
+    setNoteInput("");
+
+    try {
+      const res = await fetch(getApiUrl("/api/oms/snowmen"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, deviceId }),
+      });
+
+      if (res.status === 429) {
+        setDeviceCreatedCount(MAX_SNOWMEN_PER_DEVICE);
+        window.localStorage.setItem(
+          DEVICE_CREATED_KEY,
+          String(MAX_SNOWMEN_PER_DEVICE)
+        );
+        toast.error("This device has already placed 2 snowmen.");
+        return;
+      }
+
+      if (res.ok) {
+        const data = await res.json();
+        const created = data.snowman as NoteSnowman;
+        const nextCount = deviceCreatedCount + 1;
+        setDeviceCreatedCount(nextCount);
+        window.localStorage.setItem(DEVICE_CREATED_KEY, String(nextCount));
+        setNoteSnowmen((prev) =>
+          prev.some((m) => m.id === created.id)
+            ? prev
+            : [...prev.slice(-39), created]
+        );
+        setActiveSnowmanId(created.id);
+        triggerHaptic();
+        navigator.vibrate?.([18, 30, 24]);
+        burstQueueRef.current.push({
+          x: (window.innerWidth * created.xPct) / 100,
+          y: window.innerHeight - 55,
+          color: created.scarfColor,
+          count: 24,
+        });
+        return;
+      }
+    } catch {
+      // Offline fallback below
+    }
 
     const xPct = 20 + Math.random() * 60;
     const scarfColor = SCARF_COLORS[Math.floor(Math.random() * SCARF_COLORS.length)];
@@ -931,9 +1175,10 @@ export default function OmsLanding() {
       window.localStorage.setItem(DEVICE_CREATED_KEY, String(nextCount));
     }
 
-    setNoteSnowmen((prev) => [...prev.slice(-11), newMan]);
+    setNoteSnowmen((prev) => [...prev.slice(-39), newMan]);
     setActiveSnowmanId(newMan.id);
-    setNoteInput("");
+    triggerHaptic();
+    navigator.vibrate?.([18, 30, 24]);
 
     burstQueueRef.current.push({
       x: (window.innerWidth * xPct) / 100,
@@ -943,14 +1188,24 @@ export default function OmsLanding() {
     });
   };
 
-  const handleCheerSnowman = (id: number) => {
+  const handleCheerSnowman = async (id: number) => {
     setNoteSnowmen((prev) =>
       prev.map((m) => (m.id === id ? { ...m, cheers: m.cheers + 1 } : m))
     );
+    try {
+      await fetch(getApiUrl(`/api/oms/snowmen/${id}/cheer`), {
+        method: "POST",
+      });
+    } catch {
+      // ignore offline cheer
+    }
   };
 
   return (
-    <div className="relative min-h-[100dvh] w-full overflow-hidden bg-[#141413] text-zinc-100 select-none">
+    <div
+      onTouchStart={requestIosMotionIfNeeded}
+      className="relative min-h-[100dvh] w-full overflow-hidden bg-[#141413] text-zinc-100 select-none"
+    >
       {holidayEnabled && (
         <canvas
           ref={canvasRef}
@@ -1096,6 +1351,7 @@ export default function OmsLanding() {
               style={{
                 left: `${man.xPct}%`,
                 bottom: "30px",
+                zIndex: isSelected ? 45 : Math.round(man.scale * 20),
               }}
               className="pointer-events-auto absolute -translate-x-1/2 will-change-transform"
             >

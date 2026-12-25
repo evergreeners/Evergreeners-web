@@ -66,6 +66,7 @@ export function HolidaySnowOverlay({ isLight }: { isLight: boolean }) {
     }));
 
     const tick = () => {
+      const time = performance.now() * 0.001;
       ctx.clearRect(0, 0, w, h);
       const light = isLightRef.current;
 
@@ -146,13 +147,14 @@ export function HolidaySnowOverlay({ isLight }: { isLight: boolean }) {
         ctx.fill();
       }
 
-      // Draw snow caps stacked on top of each visible card
+      // Draw snow caps stacked on top of each visible card with gentle organic wave flow
       for (const cap of visibleCaps) {
         const arr = cap.heights;
         for (let i = 1; i < arr.length - 1; i++) {
+          arr[i] = Math.max(1.5, Math.min(14, arr[i] + Math.sin(time * 1.8 + i * 0.35) * 0.03));
           const diff = arr[i] - arr[i + 1];
-          if (Math.abs(diff) > 1.4) {
-            const transfer = diff * 0.22;
+          if (Math.abs(diff) > 1.2) {
+            const transfer = diff * 0.24;
             arr[i] -= transfer;
             arr[i + 1] += transfer;
           }
