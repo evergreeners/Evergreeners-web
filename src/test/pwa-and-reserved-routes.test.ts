@@ -58,6 +58,36 @@ describe("setupPwaAutoRefresh", () => {
 
     expect(onReload).not.toHaveBeenCalled();
   });
+
+  it("catches restricted service worker errors instead of throwing during app boot", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const brokenSw = {
+      get controller() {
+        throw new Error("SecurityError: ServiceWorker disabled");
+      },
+    } as unknown as ServiceWorkerContainer;
+
+    expect(() => setupPwaAutoRefresh(brokenSw, vi.fn())).not.toThrow();
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it("logs failed registration update checks via console.debug without unhandled rejections", async () => {
+    const debugSpy = vi.spyOn(console, "debug").mockImplementation(() => {});
+    const sw = createFakeServiceWorker(true);
+    (sw as unknown as { getRegistration: () => Promise<{ update: () => Promise<void> }> }).getRegistration =
+      vi.fn().mockResolvedValue({
+        update: vi.fn().mockRejectedValue(new Error("Offline")),
+      });
+
+    const cleanup = setupPwaAutoRefresh(sw, vi.fn());
+    document.dispatchEvent(new Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(debugSpy).toHaveBeenCalled();
+    cleanup();
+    debugSpy.mockRestore();
+  });
 });
 
 describe("Profile RESERVED_USERNAMES", () => {

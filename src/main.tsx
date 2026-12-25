@@ -3,7 +3,11 @@ import App from "./App.tsx";
 import "./index.css";
 import { setupPwaAutoRefresh } from "./lib/pwa";
 
-setupPwaAutoRefresh();
+try {
+  setupPwaAutoRefresh();
+} catch (error) {
+  console.warn("[PWA] Auto-refresh setup failed:", error);
+}
 
 // Hide the initial HTML loader once React has rendered actual content
 const hideInitialLoader = () => {
