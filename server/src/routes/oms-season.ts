@@ -415,9 +415,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .from(schema.omsMembers)
                 .where(eq(schema.omsMembers.seasonId, seasonId));
 
-            if (members.length !== 10) {
+            if (members.length !== 11 && members.length !== 10) {
                 return reply.code(400).send({
-                    error: `Season draw requires exactly 10 members (currently ${members.length}).`,
+                    error: `Season draw requires 11 members (or 10) (currently ${members.length}).`,
                 });
             }
 
@@ -469,8 +469,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 }
             }
 
-            const roundsCount = season.number % 2 === 1 ? 5 : 4;
-            const drawn = generateSeasonDraw(members, usedUserPairKeys, roundsCount);
+            const isFirstHalf = season.number % 2 === 1;
+            const drawn = generateSeasonDraw(members, usedUserPairKeys, isFirstHalf);
 
             await db.transaction(async (tx) => {
                 await tx
