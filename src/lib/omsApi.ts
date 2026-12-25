@@ -24,7 +24,13 @@ async function omsFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        throw new Error(data.error || data.message || `Request failed (${res.status})`);
+        const err = new Error(data.error || data.message || `Request failed (${res.status})`) as Error & {
+            status?: number;
+            code?: string;
+        };
+        err.status = res.status;
+        err.code = data.code;
+        throw err;
     }
     return data as T;
 }

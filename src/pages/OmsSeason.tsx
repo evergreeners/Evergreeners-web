@@ -86,6 +86,7 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
 export default function OmsSeason() {
     const { data: authSession } = useSession();
     const [data, setData] = useState<OmsSeasonPayload | null>(null);
+    const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
@@ -118,8 +119,16 @@ export default function OmsSeason() {
         try {
             const payload = await omsApi.getSeason(seasonId);
             setData(payload);
+            setAccessError(null);
         } catch (err: any) {
-            toast.error(err.message || 'Failed to load OMS season');
+            setData(null);
+            if (err.status === 401) {
+                setAccessError('unauthenticated');
+            } else if (err.status === 403) {
+                setAccessError('forbidden');
+            } else {
+                toast.error(err.message || 'Failed to load OMS season');
+            }
         } finally {
             setLoading(false);
         }
@@ -671,6 +680,31 @@ export default function OmsSeason() {
 
                 {loading ? (
                     <div className="py-16 text-center text-sm text-zinc-500">Loading OMS Season...</div>
+                ) : accessError === 'unauthenticated' ? (
+                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-10 text-center space-y-4">
+                        <Lock className="h-8 w-8 text-emerald-400 mx-auto" />
+                        <div className="space-y-1">
+                            <h2 className="text-lg font-semibold text-white">Sign in required</h2>
+                            <p className="text-sm text-zinc-400 max-w-md mx-auto">
+                                Open Minds Society seasons are private to assigned circle members. Sign in with your Evergreeners account to continue.
+                            </p>
+                        </div>
+                        <Link to="/login">
+                            <Button className="bg-emerald-500 text-black hover:bg-emerald-400">
+                                Sign In to Evergreeners
+                            </Button>
+                        </Link>
+                    </div>
+                ) : accessError === 'forbidden' ? (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-3">
+                        <Shield className="h-8 w-8 text-amber-400 mx-auto" />
+                        <div className="space-y-1">
+                            <h2 className="text-lg font-semibold text-white">OMS Access Restricted</h2>
+                            <p className="text-sm text-zinc-400 max-w-md mx-auto">
+                                You are signed in to Evergreeners, but OMS is a closed circle. An admin must assign you to an OMS Season before you can view fixtures, standings, or rewards.
+                            </p>
+                        </div>
+                    </div>
                 ) : (
                     <Tabs defaultValue="workspace" className="space-y-6">
                         <TabsList className="bg-zinc-900/90 border border-zinc-800 p-1 h-auto flex-wrap">

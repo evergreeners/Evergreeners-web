@@ -59,6 +59,7 @@ export default function OmsRewards() {
   } | null>(null);
   const [myRedemptions, setMyRedemptions] = useState<any[]>([]);
   const [adminRedemptions, setAdminRedemptions] = useState<any[]>([]);
+  const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
   const [redeemedIds, setRedeemedIds] = useState<string[]>([]);
   const [activeItem, setActiveItem] = useState<OmsRewardItem | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -67,6 +68,7 @@ export default function OmsRewards() {
   const loadLiveRewards = useCallback(async () => {
     try {
       const res = await omsApi.getRewards();
+      setAccessError(null);
       if (Array.isArray(res.items) && res.items.length > 0) {
         setCatalogue(res.items);
       }
@@ -76,8 +78,12 @@ export default function OmsRewards() {
       }
       setMyRedemptions(res.myRedemptions ?? []);
       setAdminRedemptions(res.adminRedemptions ?? []);
-    } catch {
-      // Fallback to static catalogue if server is unreachable
+    } catch (err: any) {
+      if (err?.status === 401) {
+        setAccessError("unauthenticated");
+      } else if (err?.status === 403) {
+        setAccessError("forbidden");
+      }
     }
   }, []);
 
@@ -198,6 +204,31 @@ export default function OmsRewards() {
 
       <main className="relative z-20 container max-w-6xl mx-auto px-4 pt-8 md:pt-10 space-y-8">
         <OmsNav isLight={isLight} />
+        {accessError === "unauthenticated" ? (
+          <div className="rounded-2xl border border-zinc-800 bg-card/70 p-10 text-center space-y-4">
+            <Lock className="w-8 h-8 text-primary mx-auto" />
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold">Sign in required</h2>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                OMS Rewards are private to assigned circle members. Sign in with your Evergreeners account to continue.
+              </p>
+            </div>
+            <a href="/login">
+              <Button>Sign In to Evergreeners</Button>
+            </a>
+          </div>
+        ) : accessError === "forbidden" ? (
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-3">
+            <Lock className="w-8 h-8 text-amber-400 mx-auto" />
+            <div className="space-y-1">
+              <h2 className="text-lg font-semibold">OMS Access Restricted</h2>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                You are signed in to Evergreeners, but OMS is a closed circle. An admin must assign you to an OMS Season before you can access OMS Rewards.
+              </p>
+            </div>
+          </div>
+        ) : (
+        <>
         {/* Editorial Intro + Points Summary */}
         <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="space-y-3 max-w-xl">
@@ -517,6 +548,8 @@ export default function OmsRewards() {
           <span>{OMS_REWARDS_CONFIG.samplePricingNote}</span>
           <span>Open Minds Society / Evergreeners</span>
         </footer>
+        </>
+        )}
       </main>
 
       <RedemptionDialog

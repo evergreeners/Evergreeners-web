@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, asc, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
@@ -15,6 +15,27 @@ type AuthUser = NonNullable<Awaited<ReturnType<typeof getAuthenticatedUser>>>;
 
 function getAuthUser(req: FastifyRequest): AuthUser {
     return (req as FastifyRequest & { authUser: AuthUser }).authUser;
+}
+
+async function requireOmsAccess(req: FastifyRequest, reply: FastifyReply) {
+    const user = await getAuthenticatedUser(req);
+    if (!user) {
+        return reply.status(401).send({ error: 'Authentication required' });
+    }
+    if (user.role !== 'admin') {
+        const [membership] = await db
+            .select({ id: schema.omsMembers.id })
+            .from(schema.omsMembers)
+            .where(eq(schema.omsMembers.userId, user.id))
+            .limit(1);
+        if (!membership) {
+            return reply.status(403).send({
+                error: 'OMS access is restricted to members assigned by an admin.',
+                code: 'OMS_NOT_ASSIGNED',
+            });
+        }
+    }
+    (req as FastifyRequest & { authUser: AuthUser }).authUser = user;
 }
 
 async function getUserXpBalance(userId: string): Promise<number> {
@@ -44,9 +65,9 @@ async function getUserPendingRedemptionXp(userId: string): Promise<number> {
 
 export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> {
     // ─── Season Overview ──────────────────────────────────────────────────────
-    instance.get('/api/oms/season', async (req, reply) => {
+    instance.get('/api/oms/season', { preHandler: requireOmsAccess }, async (req, reply) => {
         const query = (req.query || {}) as { seasonId?: string };
-        const currentUser = await getAuthenticatedUser(req);
+        const currentUser = getAuthUser(req);
 
         const allSeasons = await db
             .select()
@@ -1077,7 +1098,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     );
 
     // ─── XP Ledger & Rewards ──────────────────────────────────────────────────
-    instance.get('/api/oms/me/xp', { preHandler: requireAuth }, async (req, reply) => {
+    instance.get('/api/oms/me/xp', { preHandler: requireOmsAccess }, async (req, reply) => {
         const user = getAuthUser(req);
         const balance = await getUserXpBalance(user.id);
         const entries = await db
@@ -1090,9 +1111,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         return reply.send({ balance, entries });
     });
 
-    instance.get('/api/oms/rewards', async (req, reply) => {
+    instance.get('/api/oms/rewards', { preHandler: requireOmsAccess }, async (req, reply) => {
         await ensureOmsRewardsSeeded();
-        const currentUser = await getAuthenticatedUser(req);
+        const currentUser = getAuthUser(req);
 
         const items = await db
             .select()
@@ -1165,7 +1186,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         });
     });
 
-    instance.post('/api/oms/rewards/redeem', { preHandler: requireAuth }, async (req, reply) => {
+    instance.post('/api/oms/rewards/redeem', { preHandler: requireOmsAccess }, async (req, reply) => {
         await ensureOmsRewardsSeeded();
         const user = getAuthUser(req);
         const body = (req.body || {}) as { rewardId?: string; note?: string };
