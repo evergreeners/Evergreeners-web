@@ -39,9 +39,13 @@ export default defineConfig(({ mode }) => ({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.png', 'favicon.ico', 'robots.txt', 'icon.png'],
       workbox: {
-        // Exclude all /api routes from the Service Worker's navigation fallback
-        // This ensures the browser actually hits the network for auth callbacks
-        navigateFallbackDenylist: [/^\/api/],
+        // Ensure new deploys take control immediately and evict stale precached bundles
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        // Exclude server-proxied routes from the Service Worker's navigation fallback
+        // This ensures the browser actually hits the network for auth callbacks, OG shares, and labs
+        navigateFallbackDenylist: [/^\/api/, /^\/w\//, /^\/learn-git-branching/],
         // Keep large media assets out of the upfront precache manifest
         globIgnores: ['audio/**', 'videos/**'],
       },

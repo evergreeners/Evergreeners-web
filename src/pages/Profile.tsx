@@ -56,10 +56,11 @@ function PublicHeader() {
   );
 }
 
-const RESERVED_USERNAMES = new Set([
+export const RESERVED_USERNAMES = new Set([
   'dashboard', 'analytics', 'quests', 'goals', 'profile', 'settings',
   'leaderboard', 'generator', 'admin', 'academy', 'community', 'login',
-  'signup', 'repo', 'learn-git-branching', 'api', 'null', 'undefined'
+  'signup', 'repo', 'learn-git-branching', 'api', 'null', 'undefined',
+  'oms', 'rewards', 'merchandise', 'wrapped', 'w',
 ]);
 
 // ─── Main component ───────────────────────────────────────────────────────────
