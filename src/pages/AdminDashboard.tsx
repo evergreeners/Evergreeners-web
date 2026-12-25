@@ -5,7 +5,7 @@ import {
     MessageSquare, Loader2, AlertCircle, ExternalLink, ShieldCheck,
     BookOpen, GraduationCap, Plus, Save, X, Users, Inbox, Brain, Eye,
     Mail, Send, CheckSquare, Square, Search, Sparkles, RefreshCw, AlertTriangle, Grid,
-    GripVertical, ChevronUp, ChevronDown, Image as ImageIcon, UploadCloud, MoveVertical
+    GripVertical, ChevronUp, ChevronDown, Image as ImageIcon, UploadCloud, MoveVertical, Gift
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -29,6 +29,7 @@ import { getApiUrl } from '@/lib/api-config';
 import { useSession } from '@/lib/auth-client';
 import { buildCommitGridMatrix } from '@/lib/commit-grid';
 import { AdminWrappedTab } from '@/components/admin/AdminWrappedTab';
+import { AdminRewardsTab } from '@/components/admin/AdminRewardsTab';
 import { optimizeEmailImage, formatBytes, ImageOptimizationResult } from '@/lib/image-optimizer';
 import { toast } from 'sonner';
 import './AdminDashboard.css';
@@ -115,7 +116,7 @@ export interface BroadcastUser {
     role: string | null;
 }
 
-type Tab = 'stories' | 'courses' | 'academy' | 'broadcast' | 'wrapped';
+type Tab = 'stories' | 'courses' | 'academy' | 'broadcast' | 'wrapped' | 'rewards';
 
 const EMPTY_LESSON: Lesson = {
     id: '', week: 1, weekTitle: '', title: '', duration: '', description: '', content: '', lab: '', sortOrder: 0,
@@ -1023,6 +1024,10 @@ export default function AdminDashboard() {
                         <Sparkles size={14} className="inline mr-1.5 align-[-2px]" />
                         Year Wrap
                     </button>
+                    <button className={`admin-tab ${tab === 'rewards' ? 'active' : ''}`} onClick={() => setTab('rewards')}>
+                        <Gift size={14} className="inline mr-1.5 align-[-2px]" />
+                        Merchandise
+                    </button>
                 </div>
 
                 {tab === 'stories' && (
@@ -1488,6 +1493,8 @@ export default function AdminDashboard() {
                         adminEmail={session?.user?.email}
                     />
                 )}
+
+                {tab === 'rewards' && <AdminRewardsTab />}
 
                 {tab === 'broadcast' && (
                     <div className="space-y-6">
