@@ -1,0 +1,225 @@
+import { getApiUrl } from './api-config';
+
+async function omsFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+    const token =
+        typeof window !== 'undefined'
+            ? window.localStorage.getItem('better-auth.session_token') ||
+              window.localStorage.getItem('session_token')
+            : null;
+
+    const headers: Record<string, string> = {
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...((options.headers as Record<string, string>) || {}),
+    };
+
+    const res = await fetch(getApiUrl(path), {
+        ...options,
+        credentials: 'include',
+        headers,
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(data.error || data.message || `Request failed (${res.status})`);
+    }
+    return data as T;
+}
+
+export interface OmsSeasonInfo {
+    id: number;
+    number: number;
+    name: string;
+    status: 'draft' | 'locked' | 'drawn' | 'active' | 'completed';
+    lockedAt: string | null;
+    createdAt: string;
+}
+
+export interface OmsMemberInfo {
+    id: number;
+    seasonId: number;
+    userId: string;
+    displayName: string;
+    createdAt: string;
+    name: string;
+    username: string | null;
+    image: string | null;
+    role: string | null;
+}
+
+export interface OmsBattleScore {
+    id: number;
+    battleId: number;
+    judgeMemberId: number;
+    memberAScore: number;
+    memberBScore: number;
+    feedback: string;
+    submittedAt: string;
+    judgeName: string;
+}
+
+export interface OmsBattleInfo {
+    id: number;
+    seasonId: number;
+    pairingId: number;
+    topic: string | null;
+    category: string | null;
+    topicStatus: 'pending' | 'submitted' | 'approved' | 'changes_requested';
+    topicApprovedBy: number | null;
+    scheduledAt: string | null;
+    rescheduleCount: number;
+    status: 'scheduled' | 'completed' | 'forfeit';
+    forfeitedByMemberId: number | null;
+    winnerMemberId: number | null;
+    memberAAvgScore: number | null;
+    memberBAvgScore: number | null;
+    completedAt: string | null;
+    memberAId: number;
+    memberBId: number;
+    topicPickerId: number;
+    memberA: OmsMemberInfo | null;
+    memberB: OmsMemberInfo | null;
+    topicPicker: OmsMemberInfo | null;
+    judges: Array<{
+        battleId: number;
+        judgeMemberId: number;
+        userId: string;
+        name: string;
+        username: string | null;
+        image: string | null;
+    }>;
+    scores: OmsBattleScore[];
+}
+
+export interface OmsEpisodeInfo {
+    id: number;
+    seasonId: number;
+    memberAId: number;
+    memberBId: number;
+    format: 'debate' | 'podcast';
+    title: string;
+    recordingUrl: string | null;
+    recordedAt: string;
+}
+
+export interface OmsLeaderboardRow {
+    memberId: number;
+    userId: string;
+    name: string;
+    username: string | null;
+    image: string | null;
+    totalXp: number;
+    wins: number;
+    battlesCompleted: number;
+    judgedCount: number;
+    categoriesCovered: string[];
+}
+
+export interface OmsCategoryMeta {
+    id: string;
+    label: string;
+}
+
+export interface OmsSeasonPayload {
+    seasons: OmsSeasonInfo[];
+    activeSeason: OmsSeasonInfo | null;
+    members: OmsMemberInfo[];
+    battles: OmsBattleInfo[];
+    episodes: OmsEpisodeInfo[];
+    leaderboard: OmsLeaderboardRow[];
+    categories: OmsCategoryMeta[];
+    currentUser: {
+        id: string;
+        name: string;
+        email: string;
+        username: string | null;
+        image: string | null;
+        role: string | null;
+        xpBalance: number;
+        memberId: number | null;
+    } | null;
+}
+
+export const omsApi = {
+    getSeason: (seasonId?: number) =>
+        omsFetch<OmsSeasonPayload>(seasonId ? `/api/oms/season?seasonId=${seasonId}` : '/api/oms/season'),
+
+    searchUsers: (q: string) =>
+        omsFetch<{ users: Array<{ id: string; name: string; email: string; username: string | null; role: string | null }> }>(
+            `/api/oms/users/search?q=${encodeURIComponent(q)}`
+        ),
+
+    createSeason: (payload: { number: number; name?: string }) =>
+        omsFetch<{ season: OmsSeasonInfo }>('/api/oms/seasons', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    addMember: (seasonId: number, userId: string) =>
+        omsFetch(`/api/oms/seasons/${seasonId}/members`, {
+            method: 'POST',
+            body: JSON.stringify({ userId }),
+        }),
+
+    removeMember: (seasonId: number, userId: string) =>
+        omsFetch(`/api/oms/seasons/${seasonId}/members/${userId}`, {
+            method: 'DELETE',
+        }),
+
+    lockSeason: (seasonId: number) =>
+        omsFetch<{ ok: boolean; pairingsCreated: number }>(`/api/oms/seasons/${seasonId}/lock`, {
+            method: 'POST',
+        }),
+
+    submitTopic: (battleId: number, payload: { topic: string; category: string; scheduledAt?: string }) =>
+        omsFetch(`/api/oms/battles/${battleId}/topic`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    approveTopic: (battleId: number) =>
+        omsFetch(`/api/oms/battles/${battleId}/topic/approve`, {
+            method: 'POST',
+        }),
+
+    submitScore: (battleId: number, payload: { scoreA: number; scoreB: number; feedback: string }) =>
+        omsFetch(`/api/oms/battles/${battleId}/score`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    recordForfeit: (battleId: number, forfeitMemberId: number) =>
+        omsFetch(`/api/oms/battles/${battleId}/forfeit`, {
+            method: 'POST',
+            body: JSON.stringify({ forfeitMemberId }),
+        }),
+
+    recordEpisode: (
+        seasonId: number,
+        payload: { memberAId: number; memberBId: number; title: string; format: 'debate' | 'podcast'; recordingUrl?: string }
+    ) =>
+        omsFetch(`/api/oms/seasons/${seasonId}/episodes`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    getRewards: () =>
+        omsFetch<{
+            items: any[];
+            currentUser: { id: string; name: string; role: string | null; xpBalance: number; availableXp: number } | null;
+            myRedemptions: any[];
+            adminRedemptions: any[];
+        }>('/api/oms/rewards'),
+
+    redeemReward: (rewardId: string, note?: string) =>
+        omsFetch('/api/oms/rewards/redeem', {
+            method: 'POST',
+            body: JSON.stringify({ rewardId, note }),
+        }),
+
+    reviewRedemption: (redemptionId: number, action: 'approve' | 'reject', note?: string) =>
+        omsFetch(`/api/oms/redemptions/${redemptionId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ action, note }),
+        }),
+};

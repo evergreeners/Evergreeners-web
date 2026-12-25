@@ -27,6 +27,7 @@ import { reviewPullRequest } from './lib/academy-review.js';
 import { BADGES, getBadgeById } from './badges/badge-definitions.js';
 import { wrappedRoutes } from './routes/wrapped.js';
 import { omsRoutes } from './routes/oms.js';
+import { getSessionFromRequest } from './lib/session.js';
 import {
     getOrgMembershipStatus,
     inviteUserToOrg,
@@ -40,68 +41,7 @@ import {
     ensureOrgWebhook,
 } from './lib/org-invite.js';
 
-/**
- * Helper function to get session from request.
- * Tries multiple methods in order:
- * 1. Better-auth cookie-based session (works locally and when cookies are sent properly)
- * 2. Bearer token lookup in database (fallback for production cross-origin issues)
- */
-async function getSessionFromRequest(req: FastifyRequest): Promise<{ session: { userId: string } } | null> {
-    // Build headers for better-auth
-    const headers = new Headers();
-    Object.entries(req.headers).forEach(([key, value]) => {
-        if (Array.isArray(value)) {
-            value.forEach(v => headers.append(key, v));
-        } else if (typeof value === 'string') {
-            headers.set(key, value);
-        }
-    });
-
-    // Try 1: Standard better-auth session via cookies
-    try {
-        const session = await auth.api.getSession({ headers });
-        if (session) {
-            console.log("Session found via cookies");
-            return session;
-        }
-    } catch (e) {
-        console.log("Cookie-based session lookup failed:", e);
-    }
-
-    // Try 2: Bearer token lookup in database
-    const authHeader = req.headers['authorization'];
-    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-        const token = authHeader.split(' ')[1];
-        console.log(`Attempting Bearer token lookup for token: ${token.substring(0, 10)}...`);
-
-        try {
-            // Look up the session directly in the database
-            const sessionRecord = await db.select()
-                .from(schema.sessions)
-                .where(eq(schema.sessions.token, token))
-                .limit(1);
-
-            if (sessionRecord.length > 0) {
-                const sess = sessionRecord[0];
-                // Check if session is expired
-                if (sess.expiresAt && new Date(sess.expiresAt) > new Date()) {
-                    console.log("Session found via Bearer token DB lookup");
-                    return { session: { userId: sess.userId } };
-                } else {
-                    console.log("Bearer token session found but expired");
-                }
-            } else {
-                console.log("No session found for Bearer token");
-            }
-        } catch (e) {
-            console.log("Bearer token DB lookup failed:", e);
-        }
-    }
-
-    // No valid session found
-    console.log("No valid session found by any method");
-    return null;
-}
+// getSessionFromRequest is imported from ./lib/session.js
 
 
 const server = fastify({

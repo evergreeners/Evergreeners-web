@@ -1,4 +1,5 @@
-import { pgSchema, serial, text, timestamp, boolean, jsonb, integer, uuid, unique, index } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { pgSchema, serial, text, timestamp, boolean, jsonb, integer, doublePrecision, uuid, unique, index, check } from 'drizzle-orm/pg-core';
 
 export const mySchema = pgSchema('evergreeners');
 
@@ -303,4 +304,140 @@ export const watchlist = mySchema.table('watchlist', {
     lastRefreshed: timestamp('last_refreshed'),
 }, (table) => ({
     uniqueWatchlistEntry: unique('watchlist_user_id_github_username_unique').on(table.userId, table.githubUsername),
+}));
+
+// ─── OMS (Open Minds Society) Season 1+ ───────────────────────────────────────
+
+export const omsSeasons = mySchema.table('oms_seasons', {
+    id: serial('id').primaryKey(),
+    number: integer('number').notNull().unique(),
+    name: text('name').notNull(),
+    status: text('status').notNull().default('draft'), // 'draft' | 'locked' | 'drawn' | 'active' | 'completed'
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
+    lockedBy: text('locked_by').references(() => users.id, { onDelete: 'set null' }),
+    startsAt: timestamp('starts_at', { withTimezone: true }),
+    endsAt: timestamp('ends_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const omsMembers = mySchema.table('oms_members', {
+    id: serial('id').primaryKey(),
+    seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    displayName: text('display_name').notNull(),
+    addedBy: text('added_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueSeasonMember: unique('oms_members_season_user_unique').on(table.seasonId, table.userId),
+}));
+
+export const omsPairings = mySchema.table('oms_pairings', {
+    id: serial('id').primaryKey(),
+    seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
+    memberAId: integer('member_a_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    memberBId: integer('member_b_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    topicPickerId: integer('topic_picker_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueSeasonPairing: unique('oms_pairings_season_pair_unique').on(table.seasonId, table.memberAId, table.memberBId),
+    canonicalPairCheck: check('oms_pairings_canonical_check', sql`${table.memberAId} < ${table.memberBId}`),
+}));
+
+export const omsBattles = mySchema.table('oms_battles', {
+    id: serial('id').primaryKey(),
+    seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
+    pairingId: integer('pairing_id').notNull().unique().references(() => omsPairings.id, { onDelete: 'cascade' }),
+    topic: text('topic'),
+    category: text('category'), // 'tech_innovation' | 'business_entrepreneurship' | 'knowledge_current_affairs' | 'psychology_relationships' | 'personal_development_lifestyle' | 'culture_creativity'
+    topicStatus: text('topic_status').notNull().default('pending'), // 'pending' | 'submitted' | 'approved' | 'changes_requested'
+    topicApprovedBy: integer('topic_approved_by').references(() => omsMembers.id, { onDelete: 'set null' }),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    rescheduleCount: integer('reschedule_count').notNull().default(0),
+    status: text('status').notNull().default('scheduled'), // 'scheduled' | 'completed' | 'forfeit'
+    forfeitedByMemberId: integer('forfeited_by_member_id').references(() => omsMembers.id, { onDelete: 'set null' }),
+    winnerMemberId: integer('winner_member_id').references(() => omsMembers.id, { onDelete: 'set null' }),
+    memberAAvgScore: doublePrecision('member_a_avg_score'),
+    memberBAvgScore: doublePrecision('member_b_avg_score'),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+});
+
+export const omsJudgeAssignments = mySchema.table('oms_judge_assignments', {
+    id: serial('id').primaryKey(),
+    battleId: integer('battle_id').notNull().references(() => omsBattles.id, { onDelete: 'cascade' }),
+    judgeMemberId: integer('judge_member_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueBattleJudge: unique('oms_judge_assignments_battle_judge_unique').on(table.battleId, table.judgeMemberId),
+}));
+
+export const omsScores = mySchema.table('oms_scores', {
+    id: serial('id').primaryKey(),
+    battleId: integer('battle_id').notNull().references(() => omsBattles.id, { onDelete: 'cascade' }),
+    judgeMemberId: integer('judge_member_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    memberAScore: integer('member_a_score').notNull(),
+    memberBScore: integer('member_b_score').notNull(),
+    feedback: text('feedback').notNull(),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueBattleScoreJudge: unique('oms_scores_battle_judge_unique').on(table.battleId, table.judgeMemberId),
+}));
+
+export const omsEpisodes = mySchema.table('oms_episodes', {
+    id: serial('id').primaryKey(),
+    seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
+    memberAId: integer('member_a_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    memberBId: integer('member_b_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    format: text('format').notNull().default('podcast'), // 'debate' | 'podcast'
+    title: text('title').notNull(),
+    recordingUrl: text('recording_url'),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const omsRewardItems = mySchema.table('oms_reward_items', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description').notNull(),
+    category: text('category').notNull(),
+    categoryLabel: text('category_label').notNull(),
+    pointsCost: integer('points_cost').notNull(),
+    availability: text('availability').notNull().default('available'),
+    image: text('image').notNull(),
+    featured: boolean('featured').default(false).notNull(),
+    spec: text('spec'),
+    sortOrder: integer('sort_order').default(0).notNull(),
+});
+
+export const omsRedemptionRequests = mySchema.table('oms_redemption_requests', {
+    id: serial('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    rewardId: text('reward_id').notNull().references(() => omsRewardItems.id, { onDelete: 'restrict' }),
+    xpCost: integer('xp_cost').notNull(),
+    status: text('status').notNull().default('pending'), // 'pending' | 'approved' | 'rejected'
+    note: text('note'),
+    reviewedBy: text('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const omsXpEntries = mySchema.table('oms_xp_entries', {
+    id: serial('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    seasonId: integer('season_id').references(() => omsSeasons.id, { onDelete: 'set null' }),
+    amount: integer('amount').notNull(),
+    reason: text('reason').notNull(), // 'battle_finish' | 'battle_win' | 'battle_judge' | 'episode' | 'reward_redemption'
+    battleId: integer('battle_id').references(() => omsBattles.id, { onDelete: 'cascade' }),
+    episodeId: integer('episode_id').references(() => omsEpisodes.id, { onDelete: 'cascade' }),
+    redemptionId: integer('redemption_id').references(() => omsRedemptionRequests.id, { onDelete: 'cascade' }),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    userIdx: index('oms_xp_entries_user_idx').on(table.userId),
+    sourceCheck: check(
+        'oms_xp_entries_single_source_check',
+        sql`(
+            (${table.battleId} IS NOT NULL)::int +
+            (${table.episodeId} IS NOT NULL)::int +
+            (${table.redemptionId} IS NOT NULL)::int
+        ) = 1`
+    ),
 }));

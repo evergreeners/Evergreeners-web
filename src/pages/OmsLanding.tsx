@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, ArrowRight, Gift, Snowflake, Wind } from "lucide-react";
+import { ArrowLeft, ArrowRight, Gift, Home, Snowflake, Swords, Wind } from "lucide-react";
 import { cn, triggerHaptic } from "@/lib/utils";
 import { getOmsHolidayEnabled } from "@/lib/omsHoliday";
 import { getApiUrl } from "@/lib/api-config";
@@ -1214,14 +1214,45 @@ export default function OmsLanding() {
       )}
 
       {/* Minimal Top HUD */}
-      <header className="relative z-30 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-8 pt-12 sm:pt-14">
-        <Link
-          to="/"
-          className="inline-flex items-center gap-2 text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
+      <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 px-4 sm:px-8 pt-12 sm:pt-14">
+        <div className="flex items-center gap-3">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2 text-xs font-medium text-zinc-400 hover:text-zinc-100 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Evergreeners
+          </Link>
+          <span className="text-zinc-700">/</span>
+          <span className="text-xs font-semibold text-zinc-100">OMS</span>
+        </div>
+
+        <nav
+          aria-label="OMS Sections"
+          className="inline-flex items-center rounded-xl border border-white/10 bg-black/40 backdrop-blur-md p-1 gap-1"
         >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          Evergreeners
-        </Link>
+          <Link
+            to="/oms"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-medium text-black"
+          >
+            <Home className="w-3.5 h-3.5" />
+            Home
+          </Link>
+          <Link
+            to="/oms/season"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-300 hover:text-white transition-colors"
+          >
+            <Swords className="w-3.5 h-3.5" />
+            Season
+          </Link>
+          <Link
+            to="/oms/rewards"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-300 hover:text-white transition-colors"
+          >
+            <Gift className="w-3.5 h-3.5" />
+            Rewards
+          </Link>
+        </nav>
 
         {holidayEnabled && (
           <div className="flex flex-wrap items-center gap-2">
@@ -1322,14 +1353,25 @@ export default function OmsLanding() {
                       : "Device limit reached (2/2 snowmen). Click any snowman to read."}
                 </span>
 
-                <Link
-                  to="/oms/rewards"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors"
-                >
-                  <Gift className="w-3.5 h-3.5 text-primary" />
-                  Rewards Catalogue
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    to="/oms/season"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 px-3 py-1.5 text-xs font-medium text-emerald-300 transition-colors"
+                  >
+                    <Swords className="w-3.5 h-3.5" />
+                    Season Hub
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+
+                  <Link
+                    to="/oms/rewards"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors"
+                  >
+                    <Gift className="w-3.5 h-3.5 text-primary" />
+                    Rewards
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
               </div>
             </div>
           </div>

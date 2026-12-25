@@ -1,0 +1,1345 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+    Award,
+    Calendar,
+    CheckCircle2,
+    ChevronRight,
+    Clock,
+    Filter,
+    Gavel,
+    Lock,
+    Mic,
+    Plus,
+    Search,
+    Shield,
+    Sparkles,
+    Swords,
+    Trash2,
+    Trophy,
+    Users,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { omsApi, type OmsBattleInfo, type OmsSeasonPayload } from '@/lib/omsApi';
+import { OmsNav } from '@/components/oms/OmsNav';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+
+function getBattleDisplayStatus(battle: OmsBattleInfo): {
+    key: string;
+    label: string;
+    badgeClass: string;
+} {
+    if (battle.status === 'completed') {
+        return {
+            key: 'completed',
+            label: 'Completed',
+            badgeClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300',
+        };
+    }
+    if (battle.status === 'forfeit') {
+        return {
+            key: 'forfeit',
+            label: 'Forfeit',
+            badgeClass: 'border-red-500/30 bg-red-500/10 text-red-300',
+        };
+    }
+    if (battle.topicStatus === 'approved') {
+        return {
+            key: 'topic_approved',
+            label: 'Ready to Battle',
+            badgeClass: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+        };
+    }
+    if (battle.topicStatus === 'submitted') {
+        return {
+            key: 'topic_submitted',
+            label: 'Needs Judge Approval',
+            badgeClass: 'border-violet-500/30 bg-violet-500/10 text-violet-300',
+        };
+    }
+    return {
+        key: 'pending_topic',
+        label: 'Awaiting Topic',
+        badgeClass: 'border-amber-500/30 bg-amber-500/10 text-amber-300',
+    };
+}
+
+export default function OmsSeason() {
+    const [data, setData] = useState<OmsSeasonPayload | null>(null);
+    const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
+    const [loading, setLoading] = useState(true);
+    const [busy, setBusy] = useState(false);
+
+    // Active battle modal
+    const [selectedBattleId, setSelectedBattleId] = useState<number | null>(null);
+    const [topicForm, setTopicForm] = useState({ topic: '', category: '', scheduledAt: '' });
+    const [scoreForm, setScoreForm] = useState({ scoreA: '', scoreB: '', feedback: '' });
+
+    // Fixtures filters
+    const [statusFilter, setStatusFilter] = useState<string>('all');
+    const [fixtureSearch, setFixtureSearch] = useState('');
+
+    // Admin state
+    const [userQuery, setUserQuery] = useState('');
+    const [searchResults, setSearchResults] = useState<
+        Array<{ id: string; name: string; email: string; username: string | null }>
+    >([]);
+    const [newSeasonNum, setNewSeasonNum] = useState('1');
+    const [episodeForm, setEpisodeForm] = useState({
+        memberAId: '',
+        memberBId: '',
+        title: '',
+        format: 'podcast' as 'debate' | 'podcast',
+        recordingUrl: '',
+    });
+
+    const loadSeason = useCallback(async (seasonId?: number) => {
+        try {
+            const payload = await omsApi.getSeason(seasonId);
+            setData(payload);
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to load OMS season');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        loadSeason(selectedSeasonId);
+    }, [loadSeason, selectedSeasonId]);
+
+    const currentUser = data?.currentUser ?? null;
+    const isAdmin = currentUser?.role === 'admin';
+    const activeSeason = data?.activeSeason ?? null;
+
+    const categoryLabelMap = useMemo(() => {
+        const map = new Map<string, string>();
+        for (const c of data?.categories ?? []) map.set(c.id, c.label);
+        return map;
+    }, [data?.categories]);
+
+    const selectedBattle = useMemo(
+        () => data?.battles.find((b) => b.id === selectedBattleId) ?? null,
+        [data?.battles, selectedBattleId]
+    );
+
+    const openBattleModal = (battle: OmsBattleInfo) => {
+        setSelectedBattleId(battle.id);
+        setTopicForm({
+            topic: battle.topic ?? '',
+            category: battle.category ?? (data?.categories[0]?.id ?? ''),
+            scheduledAt: battle.scheduledAt ? battle.scheduledAt.slice(0, 16) : '',
+        });
+        const myExistingScore = battle.scores.find(
+            (s) => s.judgeMemberId === currentUser?.memberId
+        );
+        setScoreForm({
+            scoreA: myExistingScore ? String(myExistingScore.memberAScore) : '',
+            scoreB: myExistingScore ? String(myExistingScore.memberBScore) : '',
+            feedback: myExistingScore?.feedback ?? '',
+        });
+    };
+
+    const myBattles = useMemo(() => {
+        if (!data || !currentUser?.memberId) return [];
+        return data.battles.filter(
+            (b) =>
+                b.memberAId === currentUser.memberId ||
+                b.memberBId === currentUser.memberId
+        );
+    }, [data, currentUser?.memberId]);
+
+    const myJudging = useMemo(() => {
+        if (!data || !currentUser?.memberId) return [];
+        return data.battles.filter((b) =>
+            b.judges.some((j) => j.judgeMemberId === currentUser.memberId)
+        );
+    }, [data, currentUser?.memberId]);
+
+    const actionQueue = useMemo(() => {
+        if (!data || !currentUser?.memberId) return [];
+        const items: Array<{ battle: OmsBattleInfo; actionLabel: string }> = [];
+        for (const b of data.battles) {
+            if (b.status === 'completed' || b.status === 'forfeit') continue;
+            const isPicker = b.topicPickerId === currentUser.memberId;
+            const isJudge = b.judges.some((j) => j.judgeMemberId === currentUser.memberId);
+            const hasScored = b.scores.some((s) => s.judgeMemberId === currentUser.memberId);
+
+            if (isPicker && b.topicStatus === 'pending') {
+                items.push({ battle: b, actionLabel: 'Pick Topic' });
+            } else if (isJudge && b.topicStatus === 'submitted') {
+                items.push({ battle: b, actionLabel: 'Approve Topic' });
+            } else if (isJudge && b.topicStatus === 'approved' && !hasScored) {
+                items.push({ battle: b, actionLabel: 'Submit Score' });
+            }
+        }
+        return items;
+    }, [data, currentUser?.memberId]);
+
+    const filteredBattles = useMemo(() => {
+        const list = data?.battles ?? [];
+        const q = fixtureSearch.trim().toLowerCase();
+        return list.filter((b) => {
+            const display = getBattleDisplayStatus(b);
+            if (statusFilter !== 'all' && display.key !== statusFilter) return false;
+            if (!q) return true;
+            const catLabel = b.category ? categoryLabelMap.get(b.category) ?? b.category : '';
+            const text = [
+                b.memberA?.displayName,
+                b.memberB?.displayName,
+                b.topic,
+                catLabel,
+                ...b.judges.map((j) => j.name),
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+            return text.includes(q);
+        });
+    }, [data?.battles, statusFilter, fixtureSearch, categoryLabelMap]);
+
+    const seasonStats = useMemo(() => {
+        const battles = data?.battles ?? [];
+        const completed = battles.filter(
+            (b) => b.status === 'completed' || b.status === 'forfeit'
+        ).length;
+        const myRowIdx = (data?.leaderboard ?? []).findIndex(
+            (r) => r.userId === currentUser?.id
+        );
+        const myRow = myRowIdx >= 0 ? data?.leaderboard[myRowIdx] : null;
+        return {
+            totalBattles: battles.length,
+            completedBattles: completed,
+            myRank: myRowIdx >= 0 ? myRowIdx + 1 : null,
+            myCategoriesCount: myRow?.categoriesCovered.length ?? 0,
+        };
+    }, [data, currentUser?.id]);
+
+    const seasonPhase = useMemo(() => {
+        if (!activeSeason) return 0;
+        if (activeSeason.status === 'draft') return 1;
+        if (seasonStats.completedBattles < seasonStats.totalBattles || seasonStats.totalBattles === 0) {
+            return 3;
+        }
+        return 4;
+    }, [activeSeason, seasonStats]);
+
+    // ─── Handlers ─────────────────────────────────────────────────────────────
+    const handleSearchUsers = async () => {
+        try {
+            const res = await omsApi.searchUsers(userQuery);
+            setSearchResults(res.users);
+        } catch (err: any) {
+            toast.error(err.message);
+        }
+    };
+
+    const handleCreateSeason = async () => {
+        const num = Number(newSeasonNum);
+        if (!Number.isInteger(num) || num < 1) {
+            toast.error('Enter a valid season number');
+            return;
+        }
+        setBusy(true);
+        try {
+            const res = await omsApi.createSeason({ number: num, name: `Season ${num}` });
+            toast.success(`Created ${res.season.name}`);
+            setSelectedSeasonId(res.season.id);
+            await loadSeason(res.season.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleAddMember = async (userId: string) => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            await omsApi.addMember(activeSeason.id, userId);
+            toast.success('Member added to roster');
+            await loadSeason(activeSeason.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleRemoveMember = async (userId: string) => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            await omsApi.removeMember(activeSeason.id, userId);
+            toast.success('Member removed');
+            await loadSeason(activeSeason.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleLockAndDraw = async () => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            const res = await omsApi.lockSeason(activeSeason.id);
+            toast.success(`Season locked! Generated ${res.pairingsCreated} battles.`);
+            await loadSeason(activeSeason.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleSubmitTopic = async () => {
+        if (!selectedBattle) return;
+        if (!topicForm.topic.trim() || !topicForm.category) {
+            toast.error('Enter a topic and select a category');
+            return;
+        }
+        setBusy(true);
+        try {
+            await omsApi.submitTopic(selectedBattle.id, {
+                topic: topicForm.topic,
+                category: topicForm.category,
+                ...(topicForm.scheduledAt ? { scheduledAt: topicForm.scheduledAt } : {}),
+            });
+            toast.success('Topic submitted for judge approval');
+            await loadSeason(activeSeason?.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleApproveTopic = async () => {
+        if (!selectedBattle) return;
+        setBusy(true);
+        try {
+            await omsApi.approveTopic(selectedBattle.id);
+            toast.success('Topic approved');
+            await loadSeason(activeSeason?.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleSubmitScore = async () => {
+        if (!selectedBattle) return;
+        setBusy(true);
+        try {
+            await omsApi.submitScore(selectedBattle.id, {
+                scoreA: Number(scoreForm.scoreA),
+                scoreB: Number(scoreForm.scoreB),
+                feedback: scoreForm.feedback,
+            });
+            toast.success('Score saved');
+            await loadSeason(activeSeason?.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleForfeit = async (forfeitMemberId: number) => {
+        if (!selectedBattle) return;
+        setBusy(true);
+        try {
+            await omsApi.recordForfeit(selectedBattle.id, forfeitMemberId);
+            toast.success('Forfeit recorded');
+            await loadSeason(activeSeason?.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleRecordEpisode = async () => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            await omsApi.recordEpisode(activeSeason.id, {
+                memberAId: Number(episodeForm.memberAId),
+                memberBId: Number(episodeForm.memberBId),
+                title: episodeForm.title,
+                format: episodeForm.format,
+                recordingUrl: episodeForm.recordingUrl || undefined,
+            });
+            toast.success('Episode recorded and +50 XP awarded to both members');
+            setEpisodeForm({
+                memberAId: '',
+                memberBId: '',
+                title: '',
+                format: 'podcast',
+                recordingUrl: '',
+            });
+            await loadSeason(activeSeason.id);
+        } catch (err: any) {
+            toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const renderFixtureRow = (battle: OmsBattleInfo) => {
+        const display = getBattleDisplayStatus(battle);
+        const catLabel = battle.category ? categoryLabelMap.get(battle.category) ?? battle.category : null;
+        return (
+            <button
+                key={battle.id}
+                type="button"
+                onClick={() => openBattleModal(battle)}
+                className="w-full text-left group rounded-xl border border-zinc-800/90 bg-zinc-950/70 hover:bg-zinc-900/70 hover:border-zinc-700 transition-colors p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            >
+                <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-mono text-zinc-500">#{battle.id}</span>
+                        <span className="font-semibold text-white truncate">
+                            {battle.memberA?.displayName ?? 'Member A'}
+                        </span>
+                        <span className="text-xs text-zinc-500">vs</span>
+                        <span className="font-semibold text-white truncate">
+                            {battle.memberB?.displayName ?? 'Member B'}
+                        </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+                        <span className="truncate max-w-md text-zinc-300">
+                            {battle.topic || 'No topic submitted yet'}
+                        </span>
+                        {catLabel && <span className="text-zinc-500">· {catLabel}</span>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
+                        <span>Picker: {battle.topicPicker?.displayName ?? 'TBD'}</span>
+                        <span>Judges: {battle.judges.map((j) => j.name).join(', ') || 'TBD'}</span>
+                        {battle.scheduledAt && (
+                            <span className="inline-flex items-center gap-1">
+                                <Calendar className="h-3 w-3" />
+                                {new Date(battle.scheduledAt).toLocaleDateString()}
+                            </span>
+                        )}
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                    {battle.status === 'completed' && (
+                        <div className="text-right text-xs tabular-nums">
+                            <div className="font-semibold text-white">
+                                {battle.memberAAvgScore?.toFixed(1)} – {battle.memberBAvgScore?.toFixed(1)}
+                            </div>
+                            <div className="text-emerald-400">
+                                {battle.winnerMemberId
+                                    ? `${
+                                          battle.winnerMemberId === battle.memberAId
+                                              ? battle.memberA?.displayName
+                                              : battle.memberB?.displayName
+                                      } won`
+                                    : 'Tie'}
+                            </div>
+                        </div>
+                    )}
+                    <Badge variant="outline" className={display.badgeClass}>
+                        {display.label}
+                    </Badge>
+                    <ChevronRight className="h-4 w-4 text-zinc-600 group-hover:text-zinc-300 transition-colors" />
+                </div>
+            </button>
+        );
+    };
+
+    const modalIsPicker =
+        selectedBattle && (currentUser?.memberId === selectedBattle.topicPickerId || isAdmin);
+    const modalIsJudge =
+        selectedBattle &&
+        selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId);
+
+    return (
+        <div className="min-h-screen bg-[#07090b] text-zinc-100">
+            <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+                <OmsNav />
+
+                {/* Season Header */}
+                <header className="flex flex-col gap-4 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                                {activeSeason ? activeSeason.name : 'Season Hub'}
+                            </h1>
+                            {activeSeason && (
+                                <Badge
+                                    variant="outline"
+                                    className={
+                                        activeSeason.lockedAt
+                                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                                            : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                                    }
+                                >
+                                    {activeSeason.lockedAt ? 'Locked & Drawn' : activeSeason.status}
+                                </Badge>
+                            )}
+                        </div>
+                        <p className="text-sm text-zinc-400">
+                            Organized fixtures, judging assignments, XP standings, and season episodes.
+                        </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {data && data.seasons.length > 0 && (
+                            <select
+                                value={activeSeason?.id ?? ''}
+                                onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
+                                aria-label="Select season"
+                                className="h-9 rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-xs font-medium text-zinc-200"
+                            >
+                                {data.seasons.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name} ({s.status})
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                    </div>
+                </header>
+
+                {/* Season Phase Stepper & KPI Strip */}
+                {activeSeason && (
+                    <section className="space-y-4">
+                        <div className="grid grid-cols-4 gap-2 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-2">
+                            {[
+                                { step: 1, label: 'Roster' },
+                                { step: 2, label: 'Random Draw' },
+                                { step: 3, label: 'Battles & Judging' },
+                                { step: 4, label: 'Finale & Awards' },
+                            ].map((item) => {
+                                const done = seasonPhase > item.step;
+                                const active = seasonPhase === item.step;
+                                return (
+                                    <div
+                                        key={item.step}
+                                        className={`rounded-lg px-3 py-2 text-xs flex items-center gap-2 ${
+                                            active
+                                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium'
+                                                : done
+                                                ? 'text-zinc-300 bg-zinc-900/60'
+                                                : 'text-zinc-500'
+                                        }`}
+                                    >
+                                        <span
+                                            className={`h-5 w-5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
+                                                active || done
+                                                    ? 'bg-emerald-500 text-black'
+                                                    : 'bg-zinc-800 text-zinc-400'
+                                            }`}
+                                        >
+                                            {item.step}
+                                        </span>
+                                        <span className="truncate">{item.label}</span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                                <div className="flex items-center justify-between text-xs text-zinc-500">
+                                    <span>Roster</span>
+                                    <Users className="h-3.5 w-3.5 text-emerald-400" />
+                                </div>
+                                <div className="text-2xl font-bold tabular-nums text-white">
+                                    {data?.members.length ?? 0}
+                                    <span className="text-sm font-normal text-zinc-500"> / 10</span>
+                                </div>
+                                <p className="text-[11px] text-zinc-500">
+                                    {activeSeason.lockedAt ? 'Locked for season' : 'Open until lock'}
+                                </p>
+                            </div>
+
+                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                                <div className="flex items-center justify-between text-xs text-zinc-500">
+                                    <span>Battles Progress</span>
+                                    <Swords className="h-3.5 w-3.5 text-emerald-400" />
+                                </div>
+                                <div className="text-2xl font-bold tabular-nums text-white">
+                                    {seasonStats.completedBattles}
+                                    <span className="text-sm font-normal text-zinc-500">
+                                        {' '}
+                                        / {seasonStats.totalBattles}
+                                    </span>
+                                </div>
+                                <p className="text-[11px] text-zinc-500">
+                                    {seasonStats.totalBattles - seasonStats.completedBattles} remaining
+                                </p>
+                            </div>
+
+                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                                <div className="flex items-center justify-between text-xs text-zinc-500">
+                                    <span>Your XP & Rank</span>
+                                    <Award className="h-3.5 w-3.5 text-emerald-400" />
+                                </div>
+                                <div className="text-2xl font-bold tabular-nums text-white">
+                                    {currentUser ? `${currentUser.xpBalance.toLocaleString()} XP` : 'Guest'}
+                                </div>
+                                <p className="text-[11px] text-zinc-500">
+                                    {seasonStats.myRank ? `Rank #${seasonStats.myRank} in season` : 'Sign in to track'}
+                                </p>
+                            </div>
+
+                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                                <div className="flex items-center justify-between text-xs text-zinc-500">
+                                    <span>Category Diversity</span>
+                                    <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                                </div>
+                                <div className="text-2xl font-bold tabular-nums text-white">
+                                    {seasonStats.myCategoriesCount}
+                                    <span className="text-sm font-normal text-zinc-500"> / 3</span>
+                                </div>
+                                <p className="text-[11px] text-zinc-500">Minimum 3 headings per season</p>
+                            </div>
+                        </div>
+                    </section>
+                )}
+
+                {loading ? (
+                    <div className="py-16 text-center text-sm text-zinc-500">Loading OMS Season...</div>
+                ) : (
+                    <Tabs defaultValue="workspace" className="space-y-6">
+                        <TabsList className="bg-zinc-900/90 border border-zinc-800 p-1 h-auto flex-wrap">
+                            <TabsTrigger value="workspace" className="gap-1.5">
+                                My Workspace
+                                {actionQueue.length > 0 && (
+                                    <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-black">
+                                        {actionQueue.length}
+                                    </span>
+                                )}
+                            </TabsTrigger>
+                            <TabsTrigger value="fixtures">
+                                All Fixtures ({data?.battles.length ?? 0})
+                            </TabsTrigger>
+                            <TabsTrigger value="standings">Standings & Finale</TabsTrigger>
+                            {isAdmin && <TabsTrigger value="admin">Admin Control</TabsTrigger>}
+                        </TabsList>
+
+                        <TabsContent value="workspace" className="space-y-6">
+                            {!currentUser ? (
+                                <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-8 text-center space-y-3">
+                                    <p className="text-sm text-zinc-300">
+                                        Sign in to see your action queue, assigned battles, and judging duties.
+                                    </p>
+                                    <Link to="/login">
+                                        <Button className="bg-emerald-500 text-black hover:bg-emerald-400">
+                                            Sign In
+                                        </Button>
+                                    </Link>
+                                </div>
+                            ) : (
+                                <>
+                                    {actionQueue.length > 0 && (
+                                        <section className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 space-y-3">
+                                            <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
+                                                <Clock className="h-4 w-4" />
+                                                <span>Needs Your Action ({actionQueue.length})</span>
+                                            </div>
+                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                {actionQueue.map(({ battle, actionLabel }) => (
+                                                    <button
+                                                        key={battle.id}
+                                                        type="button"
+                                                        onClick={() => openBattleModal(battle)}
+                                                        className="flex items-center justify-between rounded-lg border border-emerald-500/20 bg-zinc-950/80 px-4 py-3 text-left hover:border-emerald-500/50 transition-colors"
+                                                    >
+                                                        <div className="min-w-0">
+                                                            <div className="text-sm font-medium text-white truncate">
+                                                                {battle.memberA?.displayName} vs {battle.memberB?.displayName}
+                                                            </div>
+                                                            <div className="text-xs text-zinc-400 truncate">
+                                                                {battle.topic || 'Topic not set yet'}
+                                                            </div>
+                                                        </div>
+                                                        <Badge className="bg-emerald-500 text-black hover:bg-emerald-400 shrink-0 ml-2">
+                                                            {actionLabel}
+                                                        </Badge>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    <div className="grid gap-6 lg:grid-cols-2">
+                                        <section className="space-y-3">
+                                            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+                                                <Swords className="h-4 w-4 text-emerald-400" />
+                                                Your Battles ({myBattles.length})
+                                            </h2>
+                                            {myBattles.length === 0 ? (
+                                                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/50 p-6 text-sm text-zinc-500">
+                                                    No battles assigned to you in this season yet.
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-2.5">{myBattles.map(renderFixtureRow)}</div>
+                                            )}
+                                        </section>
+
+                                        <section className="space-y-3">
+                                            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+                                                <Gavel className="h-4 w-4 text-emerald-400" />
+                                                Judging Duties ({myJudging.length})
+                                            </h2>
+                                            {myJudging.length === 0 ? (
+                                                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/50 p-6 text-sm text-zinc-500">
+                                                    No judging assignments in this season yet.
+                                                </div>
+                                            ) : (
+                                                <div className="space-y-2.5">{myJudging.map(renderFixtureRow)}</div>
+                                            )}
+                                        </section>
+                                    </div>
+                                </>
+                            )}
+                        </TabsContent>
+
+                        <TabsContent value="fixtures" className="space-y-4">
+                            <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+                                <div className="relative flex-1 max-w-sm">
+                                    <Search className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                                    <Input
+                                        placeholder="Filter by member, topic, or category..."
+                                        value={fixtureSearch}
+                                        onChange={(e) => setFixtureSearch(e.target.value)}
+                                        className="pl-9 bg-zinc-950 border-zinc-800"
+                                    />
+                                </div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                    <Filter className="h-3.5 w-3.5 text-zinc-500" />
+                                    {(
+                                        [
+                                            ['all', 'All'],
+                                            ['pending_topic', 'Awaiting Topic'],
+                                            ['topic_submitted', 'Needs Approval'],
+                                            ['topic_approved', 'Ready'],
+                                            ['completed', 'Completed'],
+                                            ['forfeit', 'Forfeit'],
+                                        ] as const
+                                    ).map(([val, label]) => (
+                                        <Button
+                                            key={val}
+                                            size="sm"
+                                            variant={statusFilter === val ? 'default' : 'outline'}
+                                            onClick={() => setStatusFilter(val)}
+                                            className={
+                                                statusFilter === val
+                                                    ? 'bg-emerald-500 text-black hover:bg-emerald-400 h-8 text-xs'
+                                                    : 'border-zinc-800 bg-zinc-950 text-zinc-300 h-8 text-xs'
+                                            }
+                                        >
+                                            {label}
+                                        </Button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {filteredBattles.length === 0 ? (
+                                <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-10 text-center text-sm text-zinc-500">
+                                    No fixtures match your filter.
+                                </div>
+                            ) : (
+                                <div className="space-y-2.5">{filteredBattles.map(renderFixtureRow)}</div>
+                            )}
+                        </TabsContent>
+
+                        <TabsContent value="standings" className="space-y-6">
+                            <section className="rounded-xl border border-zinc-800 bg-zinc-950/70 overflow-hidden">
+                                <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+                                    <div className="flex items-center gap-2">
+                                        <Trophy className="h-4 w-4 text-emerald-400" />
+                                        <h2 className="font-semibold text-white">Season XP Leaderboard</h2>
+                                    </div>
+                                    <span className="text-xs text-zinc-500">
+                                        Finish +40 · Win +100 · Judge +30 · Episode +50
+                                    </span>
+                                </div>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full text-left text-sm">
+                                        <thead className="border-b border-zinc-800 text-xs uppercase text-zinc-500">
+                                            <tr>
+                                                <th className="px-5 py-3">Rank</th>
+                                                <th className="px-5 py-3">Member</th>
+                                                <th className="px-5 py-3">Total XP</th>
+                                                <th className="px-5 py-3">Wins</th>
+                                                <th className="px-5 py-3">Battles</th>
+                                                <th className="px-5 py-3">Judged</th>
+                                                <th className="px-5 py-3">Categories</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-zinc-800/70">
+                                            {(data?.leaderboard ?? []).map((row, idx) => (
+                                                <tr key={row.userId} className="hover:bg-zinc-900/40">
+                                                    <td className="px-5 py-3 font-mono text-zinc-400">#{idx + 1}</td>
+                                                    <td className="px-5 py-3 font-medium text-white">{row.name}</td>
+                                                    <td className="px-5 py-3 font-semibold text-emerald-400 tabular-nums">
+                                                        {row.totalXp.toLocaleString()}
+                                                    </td>
+                                                    <td className="px-5 py-3 text-zinc-300 tabular-nums">{row.wins}</td>
+                                                    <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                        {row.battlesCompleted}
+                                                    </td>
+                                                    <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                        {row.judgedCount}
+                                                    </td>
+                                                    <td className="px-5 py-3">
+                                                        <Badge
+                                                            variant="outline"
+                                                            className={
+                                                                row.categoriesCovered.length >= 3
+                                                                    ? 'border-emerald-500/40 text-emerald-300'
+                                                                    : 'border-zinc-700 text-zinc-400'
+                                                            }
+                                                        >
+                                                            {row.categoriesCovered.length}/3
+                                                        </Badge>
+                                                    </td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </section>
+
+                            <div className="grid gap-6 lg:grid-cols-2">
+                                <section className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+                                    <div className="flex items-center gap-2 font-semibold text-white">
+                                        <Mic className="h-4 w-4 text-emerald-400" />
+                                        <span>Finale Debates & Podcasts</span>
+                                    </div>
+                                    {(data?.episodes ?? []).length === 0 ? (
+                                        <p className="text-sm text-zinc-500">No finale episodes recorded yet.</p>
+                                    ) : (
+                                        <div className="space-y-2.5">
+                                            {data?.episodes.map((ep) => (
+                                                <div
+                                                    key={ep.id}
+                                                    className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3.5 space-y-1"
+                                                >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="font-medium text-white text-sm">{ep.title}</span>
+                                                        <Badge variant="outline" className="border-zinc-700 text-zinc-300">
+                                                            {ep.format}
+                                                        </Badge>
+                                                    </div>
+                                                    {ep.recordingUrl && (
+                                                        <a
+                                                            href={ep.recordingUrl}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="inline-block text-xs text-emerald-400 hover:underline"
+                                                        >
+                                                            Open recording →
+                                                        </a>
+                                                    )}
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </section>
+
+                                <section className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+                                    <div className="flex items-center gap-2 font-semibold text-white">
+                                        <Sparkles className="h-4 w-4 text-emerald-400" />
+                                        <span>6 Battle Topic Headings</span>
+                                    </div>
+                                    <p className="text-xs text-zinc-400">
+                                        Every member covers at least 3 distinct headings per season.
+                                    </p>
+                                    <div className="grid gap-2 sm:grid-cols-2">
+                                        {(data?.categories ?? []).map((cat) => (
+                                            <div
+                                                key={cat.id}
+                                                className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-xs text-zinc-300"
+                                            >
+                                                {cat.label}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </section>
+                            </div>
+                        </TabsContent>
+
+                        {isAdmin && (
+                            <TabsContent value="admin" className="space-y-6">
+                                <div className="grid gap-6 lg:grid-cols-3">
+                                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+                                        <div className="flex items-center gap-2 font-semibold text-white">
+                                            <Shield className="h-4 w-4 text-emerald-400" />
+                                            <span>1. Season Setup</span>
+                                        </div>
+                                        <p className="text-xs text-zinc-400">
+                                            Create a new season (S1, S2, S3, S4) in draft mode.
+                                        </p>
+                                        <div className="flex items-center gap-2">
+                                            <Input
+                                                type="number"
+                                                min={1}
+                                                value={newSeasonNum}
+                                                onChange={(e) => setNewSeasonNum(e.target.value)}
+                                                className="w-24 bg-zinc-900 border-zinc-800"
+                                            />
+                                            <Button
+                                                size="sm"
+                                                disabled={busy}
+                                                onClick={handleCreateSeason}
+                                                className="bg-emerald-500 text-black hover:bg-emerald-400"
+                                            >
+                                                <Plus className="h-3.5 w-3.5 mr-1" />
+                                                Create Season
+                                            </Button>
+                                        </div>
+                                    </div>
+
+                                    {activeSeason && (
+                                        <div className="lg:col-span-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-4">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div className="flex items-center gap-2 font-semibold text-white">
+                                                    <Users className="h-4 w-4 text-emerald-400" />
+                                                    <span>2. Roster Slots ({data?.members.length ?? 0}/10)</span>
+                                                </div>
+                                                {!activeSeason.lockedAt && (
+                                                    <Button
+                                                        size="sm"
+                                                        disabled={busy || (data?.members.length ?? 0) !== 10}
+                                                        onClick={handleLockAndDraw}
+                                                        className="bg-amber-500 text-black hover:bg-amber-400"
+                                                    >
+                                                        <Lock className="h-3.5 w-3.5 mr-1.5" />
+                                                        Lock Roster & Run Draw
+                                                    </Button>
+                                                )}
+                                            </div>
+
+                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                {Array.from({ length: 10 }, (_, idx) => {
+                                                    const m = data?.members[idx];
+                                                    return (
+                                                        <div
+                                                            key={m ? m.id : `empty-${idx}`}
+                                                            className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${
+                                                                m
+                                                                    ? 'border-zinc-800 bg-zinc-900/60 text-zinc-200'
+                                                                    : 'border-dashed border-zinc-800/80 text-zinc-600'
+                                                            }`}
+                                                        >
+                                                            <span className="truncate">
+                                                                <span className="font-mono text-zinc-500 mr-2">
+                                                                    {String(idx + 1).padStart(2, '0')}
+                                                                </span>
+                                                                {m
+                                                                    ? `${m.displayName}${m.username ? ` (@${m.username})` : ''}`
+                                                                    : 'Empty slot'}
+                                                            </span>
+                                                            {m && !activeSeason.lockedAt && (
+                                                                <Button
+                                                                    size="icon"
+                                                                    variant="ghost"
+                                                                    disabled={busy}
+                                                                    onClick={() => handleRemoveMember(m.userId)}
+                                                                    className="h-6 w-6 text-red-400"
+                                                                >
+                                                                    <Trash2 className="h-3 w-3" />
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+
+                                            {!activeSeason.lockedAt && (
+                                                <div className="space-y-2 border-t border-zinc-800 pt-3">
+                                                    <div className="flex gap-2">
+                                                        <Input
+                                                            placeholder="Search Evergreeners users by name, email, or username..."
+                                                            value={userQuery}
+                                                            onChange={(e) => setUserQuery(e.target.value)}
+                                                            className="bg-zinc-900 border-zinc-800"
+                                                        />
+                                                        <Button
+                                                            variant="outline"
+                                                            onClick={handleSearchUsers}
+                                                            className="border-zinc-800"
+                                                        >
+                                                            Search
+                                                        </Button>
+                                                    </div>
+                                                    {searchResults.length > 0 && (
+                                                        <div className="grid gap-1.5 max-h-48 overflow-y-auto">
+                                                            {searchResults.map((u) => (
+                                                                <div
+                                                                    key={u.id}
+                                                                    className="flex items-center justify-between rounded border border-zinc-800/70 px-3 py-1.5 text-xs"
+                                                                >
+                                                                    <span>
+                                                                        {u.name} ({u.email})
+                                                                    </span>
+                                                                    <Button
+                                                                        size="sm"
+                                                                        variant="ghost"
+                                                                        disabled={busy}
+                                                                        onClick={() => handleAddMember(u.id)}
+                                                                        className="h-7 text-emerald-400"
+                                                                    >
+                                                                        + Add
+                                                                    </Button>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+
+                                {activeSeason && (
+                                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+                                        <div className="flex items-center gap-2 font-semibold text-white">
+                                            <Mic className="h-4 w-4 text-emerald-400" />
+                                            <span>3. Record Finale Episode (+50 XP each)</span>
+                                        </div>
+                                        <div className="grid gap-2 sm:grid-cols-2">
+                                            <select
+                                                value={episodeForm.memberAId}
+                                                onChange={(e) =>
+                                                    setEpisodeForm((p) => ({ ...p, memberAId: e.target.value }))
+                                                }
+                                                className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm"
+                                            >
+                                                <option value="">Select Member A</option>
+                                                {(data?.members ?? []).map((m) => (
+                                                    <option key={m.id} value={m.id}>
+                                                        {m.displayName}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <select
+                                                value={episodeForm.memberBId}
+                                                onChange={(e) =>
+                                                    setEpisodeForm((p) => ({ ...p, memberBId: e.target.value }))
+                                                }
+                                                className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm"
+                                            >
+                                                <option value="">Select Member B</option>
+                                                {(data?.members ?? []).map((m) => (
+                                                    <option key={m.id} value={m.id}>
+                                                        {m.displayName}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+                                        <div className="grid gap-2 sm:grid-cols-2">
+                                            <Input
+                                                placeholder="Episode title / shared topic"
+                                                value={episodeForm.title}
+                                                onChange={(e) =>
+                                                    setEpisodeForm((p) => ({ ...p, title: e.target.value }))
+                                                }
+                                                className="bg-zinc-900 border-zinc-800"
+                                            />
+                                            <select
+                                                value={episodeForm.format}
+                                                onChange={(e) =>
+                                                    setEpisodeForm((p) => ({
+                                                        ...p,
+                                                        format: e.target.value as 'debate' | 'podcast',
+                                                    }))
+                                                }
+                                                className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm"
+                                            >
+                                                <option value="podcast">Podcast</option>
+                                                <option value="debate">Debate</option>
+                                            </select>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                            <Input
+                                                placeholder="Recording URL (optional)"
+                                                value={episodeForm.recordingUrl}
+                                                onChange={(e) =>
+                                                    setEpisodeForm((p) => ({ ...p, recordingUrl: e.target.value }))
+                                                }
+                                                className="bg-zinc-900 border-zinc-800 flex-1 min-w-[220px]"
+                                            />
+                                            <Button
+                                                size="sm"
+                                                disabled={busy}
+                                                onClick={handleRecordEpisode}
+                                                className="bg-emerald-500 text-black hover:bg-emerald-400"
+                                            >
+                                                Save Episode
+                                            </Button>
+                                        </div>
+                                    </div>
+                                )}
+                            </TabsContent>
+                        )}
+                    </Tabs>
+                )}
+            </div>
+
+            <Dialog
+                open={selectedBattle !== null}
+                onOpenChange={(open) => {
+                    if (!open) setSelectedBattleId(null);
+                }}
+            >
+                <DialogContent className="bg-zinc-950 border-zinc-800 text-zinc-100 max-w-xl max-h-[90vh] overflow-y-auto">
+                    {selectedBattle && (
+                        <>
+                            <DialogHeader>
+                                <div className="flex items-center gap-2">
+                                    <Badge
+                                        variant="outline"
+                                        className={getBattleDisplayStatus(selectedBattle).badgeClass}
+                                    >
+                                        {getBattleDisplayStatus(selectedBattle).label}
+                                    </Badge>
+                                    {selectedBattle.category && (
+                                        <Badge variant="outline" className="border-zinc-700 text-zinc-300">
+                                            {categoryLabelMap.get(selectedBattle.category) ??
+                                                selectedBattle.category}
+                                        </Badge>
+                                    )}
+                                </div>
+                                <DialogTitle className="text-xl text-white pt-1">
+                                    {selectedBattle.memberA?.displayName ?? 'Member A'} vs{' '}
+                                    {selectedBattle.memberB?.displayName ?? 'Member B'}
+                                </DialogTitle>
+                                <DialogDescription className="text-zinc-400">
+                                    Battle #{selectedBattle.id} · Topic Picker:{' '}
+                                    {selectedBattle.topicPicker?.displayName ?? 'TBD'} · Judges:{' '}
+                                    {selectedBattle.judges.map((j) => j.name).join(', ') || 'TBD'}
+                                </DialogDescription>
+                            </DialogHeader>
+
+                            <div className="space-y-4 pt-2">
+                                {selectedBattle.topic && (
+                                    <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-sm">
+                                        <div className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1">
+                                            Battle Topic
+                                        </div>
+                                        <div className="text-zinc-100">{selectedBattle.topic}</div>
+                                    </div>
+                                )}
+
+                                {selectedBattle.status === 'completed' && (
+                                    <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3.5 space-y-2">
+                                        <div className="flex items-center justify-between text-sm">
+                                            <span>
+                                                Average: <strong>{selectedBattle.memberA?.displayName}</strong>{' '}
+                                                {selectedBattle.memberAAvgScore?.toFixed(1)} –{' '}
+                                                {selectedBattle.memberBAvgScore?.toFixed(1)}{' '}
+                                                <strong>{selectedBattle.memberB?.displayName}</strong>
+                                            </span>
+                                            <span className="font-semibold text-emerald-400">
+                                                {selectedBattle.winnerMemberId
+                                                    ? `Winner: ${
+                                                          selectedBattle.winnerMemberId ===
+                                                          selectedBattle.memberAId
+                                                              ? selectedBattle.memberA?.displayName
+                                                              : selectedBattle.memberB?.displayName
+                                                      }`
+                                                    : 'Tie'}
+                                            </span>
+                                        </div>
+                                        {selectedBattle.scores.map((s) => (
+                                            <div
+                                                key={s.id}
+                                                className="border-t border-zinc-800/70 pt-2 text-xs text-zinc-400"
+                                            >
+                                                <span className="font-medium text-zinc-200">{s.judgeName}</span>{' '}
+                                                ({s.memberAScore} / {s.memberBScore}): {s.feedback}
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {selectedBattle.status === 'forfeit' && (
+                                    <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">
+                                        Forfeit recorded. Winner:{' '}
+                                        {selectedBattle.winnerMemberId === selectedBattle.memberAId
+                                            ? selectedBattle.memberA?.displayName
+                                            : selectedBattle.memberB?.displayName}
+                                    </div>
+                                )}
+
+                                {modalIsPicker &&
+                                    selectedBattle.status !== 'completed' &&
+                                    selectedBattle.status !== 'forfeit' &&
+                                    selectedBattle.topicStatus !== 'approved' && (
+                                        <div className="space-y-2.5 border-t border-zinc-800 pt-3">
+                                            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                                Submit Topic & Category
+                                            </h3>
+                                            <Input
+                                                placeholder="Enter battle topic..."
+                                                value={topicForm.topic}
+                                                onChange={(e) =>
+                                                    setTopicForm((p) => ({ ...p, topic: e.target.value }))
+                                                }
+                                                className="bg-zinc-900 border-zinc-800"
+                                            />
+                                            <div className="grid gap-2 sm:grid-cols-2">
+                                                <select
+                                                    value={topicForm.category}
+                                                    onChange={(e) =>
+                                                        setTopicForm((p) => ({ ...p, category: e.target.value }))
+                                                    }
+                                                    className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-200"
+                                                >
+                                                    {(data?.categories ?? []).map((cat) => (
+                                                        <option key={cat.id} value={cat.id}>
+                                                            {cat.label}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                <Input
+                                                    type="datetime-local"
+                                                    value={topicForm.scheduledAt}
+                                                    onChange={(e) =>
+                                                        setTopicForm((p) => ({
+                                                            ...p,
+                                                            scheduledAt: e.target.value,
+                                                        }))
+                                                    }
+                                                    className="bg-zinc-900 border-zinc-800 text-xs"
+                                                />
+                                            </div>
+                                            <Button
+                                                size="sm"
+                                                disabled={busy}
+                                                onClick={handleSubmitTopic}
+                                                className="bg-emerald-500 text-black hover:bg-emerald-400"
+                                            >
+                                                Submit Topic
+                                            </Button>
+                                        </div>
+                                    )}
+
+                                {(modalIsJudge || isAdmin) &&
+                                    selectedBattle.status !== 'completed' &&
+                                    selectedBattle.status !== 'forfeit' && (
+                                        <div className="space-y-3 border-t border-zinc-800 pt-3">
+                                            {selectedBattle.topicStatus === 'submitted' && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={busy}
+                                                    onClick={handleApproveTopic}
+                                                    className="border-sky-500/40 text-sky-300 hover:bg-sky-500/10"
+                                                >
+                                                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
+                                                    Approve Topic
+                                                </Button>
+                                            )}
+
+                                            {modalIsJudge && (
+                                                <div className="space-y-2.5">
+                                                    <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                                        Judge Scoring (0–100)
+                                                    </h3>
+                                                    <div className="grid gap-2 sm:grid-cols-2">
+                                                        <Input
+                                                            type="number"
+                                                            min={0}
+                                                            max={100}
+                                                            placeholder={`${selectedBattle.memberA?.displayName ?? 'Member A'} score`}
+                                                            value={scoreForm.scoreA}
+                                                            onChange={(e) =>
+                                                                setScoreForm((p) => ({
+                                                                    ...p,
+                                                                    scoreA: e.target.value,
+                                                                }))
+                                                            }
+                                                            className="bg-zinc-900 border-zinc-800"
+                                                        />
+                                                        <Input
+                                                            type="number"
+                                                            min={0}
+                                                            max={100}
+                                                            placeholder={`${selectedBattle.memberB?.displayName ?? 'Member B'} score`}
+                                                            value={scoreForm.scoreB}
+                                                            onChange={(e) =>
+                                                                setScoreForm((p) => ({
+                                                                    ...p,
+                                                                    scoreB: e.target.value,
+                                                                }))
+                                                            }
+                                                            className="bg-zinc-900 border-zinc-800"
+                                                        />
+                                                    </div>
+                                                    <Textarea
+                                                        placeholder="Short feedback for both challengers..."
+                                                        value={scoreForm.feedback}
+                                                        onChange={(e) =>
+                                                            setScoreForm((p) => ({
+                                                                ...p,
+                                                                feedback: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="bg-zinc-900 border-zinc-800 min-h-[80px]"
+                                                    />
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <Button
+                                                            size="sm"
+                                                            disabled={busy}
+                                                            onClick={handleSubmitScore}
+                                                            className="bg-emerald-500 text-black hover:bg-emerald-400"
+                                                        >
+                                                            <Gavel className="h-3.5 w-3.5 mr-1.5" />
+                                                            Save Judge Score
+                                                        </Button>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            disabled={busy}
+                                                            onClick={() => handleForfeit(selectedBattle.memberAId)}
+                                                            className="text-xs text-red-400 hover:text-red-300"
+                                                        >
+                                                            Forfeit: {selectedBattle.memberA?.displayName}
+                                                        </Button>
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            disabled={busy}
+                                                            onClick={() => handleForfeit(selectedBattle.memberBId)}
+                                                            className="text-xs text-red-400 hover:text-red-300"
+                                                        >
+                                                            Forfeit: {selectedBattle.memberB?.displayName}
+                                                        </Button>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+                            </div>
+                        </>
+                    )}
+                </DialogContent>
+            </Dialog>
+        </div>
+    );
+}

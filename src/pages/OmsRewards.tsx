@@ -1,5 +1,7 @@
-import { useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Award, CheckCircle2, Lock, Moon, RotateCcw, Sun } from "lucide-react";
+import { omsApi } from "@/lib/omsApi";
+import { OmsNav } from "@/components/oms/OmsNav";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
 import { HolidaySnowOverlay } from "@/components/oms/HolidaySnowOverlay";
@@ -33,7 +35,7 @@ const LIGHT_THEME_VARS: CSSProperties = {
 };
 
 export default function OmsRewards() {
-  const [catalogue] = useState<OmsRewardItem[]>(() => loadRewardsCatalogue());
+  const [catalogue, setCatalogue] = useState<OmsRewardItem[]>(() => loadRewardsCatalogue());
   const [selectedCategory, setSelectedCategory] =
     useState<RewardCategoryId>("all");
   const [onlyAffordable, setOnlyAffordable] = useState(false);
@@ -46,13 +48,43 @@ export default function OmsRewards() {
   const [userPoints, setUserPoints] = useState<number>(
     OMS_REWARDS_CONFIG.defaultSamplePointsBalance
   );
+  const [liveUser, setLiveUser] = useState<{
+    id: string;
+    name: string;
+    role: string | null;
+    xpBalance: number;
+    availableXp: number;
+  } | null>(null);
+  const [myRedemptions, setMyRedemptions] = useState<any[]>([]);
+  const [adminRedemptions, setAdminRedemptions] = useState<any[]>([]);
   const [redeemedIds, setRedeemedIds] = useState<string[]>([]);
   const [activeItem, setActiveItem] = useState<OmsRewardItem | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [holidayEnabled] = useState(() => getOmsHolidayEnabled());
 
+  const loadLiveRewards = useCallback(async () => {
+    try {
+      const res = await omsApi.getRewards();
+      if (Array.isArray(res.items) && res.items.length > 0) {
+        setCatalogue(res.items);
+      }
+      if (res.currentUser) {
+        setLiveUser(res.currentUser);
+        setUserPoints(res.currentUser.availableXp);
+      }
+      setMyRedemptions(res.myRedemptions ?? []);
+      setAdminRedemptions(res.adminRedemptions ?? []);
+    } catch {
+      // Fallback to static catalogue if server is unreachable
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLiveRewards();
+  }, [loadLiveRewards]);
+
   const isLight = theme === "light";
-  const redemptionsOpen = OMS_REWARDS_CONFIG.redemptionsOpen;
+  const redemptionsOpen = liveUser !== null || OMS_REWARDS_CONFIG.redemptionsOpen;
 
   const toggleTheme = () => {
     const next = isLight ? "dark" : "light";
@@ -115,13 +147,36 @@ export default function OmsRewards() {
     setDialogOpen(true);
   };
 
-  const handleConfirmRedeem = (item: OmsRewardItem) => {
+  const handleConfirmRedeem = async (item: OmsRewardItem) => {
+    if (liveUser) {
+      try {
+        await omsApi.redeemReward(item.id);
+        toast.success(`Redemption requested: ${item.name}`, {
+          description: "XP will be deducted once an admin approves your request.",
+        });
+        await loadLiveRewards();
+      } catch (err: any) {
+        toast.error(err.message || "Failed to request redemption");
+      }
+      return;
+    }
+
     if (userPoints < item.pointsCost || redeemedIds.includes(item.id)) return;
     setUserPoints((prev) => prev - item.pointsCost);
     setRedeemedIds((prev) => [...prev, item.id]);
     toast.success(`Preview redeemed: ${item.name}`, {
       description: `${item.pointsCost.toLocaleString()} sample pts deducted locally.`,
     });
+  };
+
+  const handleReviewRedemption = async (redemptionId: number, action: "approve" | "reject") => {
+    try {
+      await omsApi.reviewRedemption(redemptionId, action);
+      toast.success(`Redemption ${action === "approve" ? "approved" : "rejected"}`);
+      await loadLiveRewards();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update redemption");
+    }
   };
 
   const handleResetPreview = () => {
@@ -139,7 +194,8 @@ export default function OmsRewards() {
     >
       {holidayEnabled && <HolidaySnowOverlay isLight={isLight} />}
 
-      <main className="relative z-20 container max-w-6xl mx-auto px-4 pt-10 md:pt-14 space-y-10">
+      <main className="relative z-20 container max-w-6xl mx-auto px-4 pt-8 md:pt-10 space-y-8">
+        <OmsNav isLight={isLight} />
         {/* Editorial Intro + Points Summary */}
         <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="space-y-3 max-w-xl">
@@ -207,7 +263,7 @@ export default function OmsRewards() {
                 Available Points
               </span>
               <span className="text-[11px] text-muted-foreground">
-                Sample Preview
+                {liveUser ? `${liveUser.xpBalance.toLocaleString()} total XP` : "Sample Preview"}
               </span>
             </div>
 
@@ -375,6 +431,77 @@ export default function OmsRewards() {
                 onSelect={handleSelectReward}
               />
             ))}
+          </section>
+        )}
+
+        {myRedemptions.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold">Your Redemption Requests</h2>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {myRedemptions.map((r) => (
+                <div
+                  key={r.id}
+                  className={cn(
+                    "rounded-xl border p-4 flex items-center justify-between gap-3 text-sm",
+                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-white/10"
+                  )}
+                >
+                  <div>
+                    <div className="font-medium">{r.rewardName}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {r.xpCost.toLocaleString()} XP · {new Date(r.createdAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <Badge variant="outline" className="capitalize">
+                    {r.status}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {liveUser?.role === "admin" && adminRedemptions.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold">Admin: Redemption Approvals</h2>
+            <div className="grid gap-2">
+              {adminRedemptions.map((r) => (
+                <div
+                  key={r.id}
+                  className={cn(
+                    "rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 text-sm",
+                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-white/10"
+                  )}
+                >
+                  <div>
+                    <div className="font-medium">
+                      {r.userName} requested {r.rewardName} ({r.xpCost.toLocaleString()} XP)
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Status: <span className="capitalize">{r.status}</span>
+                    </div>
+                  </div>
+                  {r.status === "pending" && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() => handleReviewRedemption(r.id, "approve")}
+                        className="bg-emerald-500 text-black hover:bg-emerald-400"
+                      >
+                        Approve & Deduct XP
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleReviewRedemption(r.id, "reject")}
+                      >
+                        Reject
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </section>
         )}
 
