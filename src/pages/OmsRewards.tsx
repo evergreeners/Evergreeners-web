@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Award, CheckCircle2, Lock, Moon, RotateCcw, Sun } from "lucide-react";
 import { omsApi } from "@/lib/omsApi";
+import { useSession } from "@/lib/auth-client";
 import { OmsNav } from "@/components/oms/OmsNav";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
@@ -35,6 +36,7 @@ const LIGHT_THEME_VARS: CSSProperties = {
 };
 
 export default function OmsRewards() {
+  const { data: authSession } = useSession();
   const [catalogue, setCatalogue] = useState<OmsRewardItem[]>(() => loadRewardsCatalogue());
   const [selectedCategory, setSelectedCategory] =
     useState<RewardCategoryId>("all");
@@ -81,7 +83,7 @@ export default function OmsRewards() {
 
   useEffect(() => {
     loadLiveRewards();
-  }, [loadLiveRewards]);
+  }, [loadLiveRewards, authSession?.session?.token]);
 
   const isLight = theme === "light";
   const redemptionsOpen = liveUser !== null || OMS_REWARDS_CONFIG.redemptionsOpen;

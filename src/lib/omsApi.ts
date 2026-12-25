@@ -1,11 +1,14 @@
 import { getApiUrl } from './api-config';
+import { authClient } from './auth-client';
 
 async function omsFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-    const token =
-        typeof window !== 'undefined'
-            ? window.localStorage.getItem('better-auth.session_token') ||
-              window.localStorage.getItem('session_token')
-            : null;
+    let token: string | null = null;
+    try {
+        const sessionRes = await authClient.getSession();
+        token = (sessionRes as any)?.data?.session?.token ?? null;
+    } catch {
+        token = null;
+    }
 
     const headers: Record<string, string> = {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
