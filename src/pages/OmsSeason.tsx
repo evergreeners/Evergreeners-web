@@ -566,7 +566,7 @@ export default function OmsSeason() {
                                 </div>
                                 <div className="text-2xl font-bold tabular-nums text-white">
                                     {data?.members.length ?? 0}
-                                    <span className="text-sm font-normal text-zinc-500"> / 10</span>
+                                    <span className="text-sm font-normal text-zinc-500"> / 11</span>
                                 </div>
                                 <p className="text-[11px] text-zinc-500">
                                     {activeSeason.lockedAt ? 'Locked for season' : 'Open until lock'}
@@ -918,12 +918,16 @@ export default function OmsSeason() {
                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <div className="flex items-center gap-2 font-semibold text-white">
                                                     <Users className="h-4 w-4 text-emerald-400" />
-                                                    <span>2. Roster Slots ({data?.members.length ?? 0}/10)</span>
+                                                    <span>2. Roster Slots ({data?.members.length ?? 0}/11)</span>
                                                 </div>
                                                 {!activeSeason.lockedAt && (
                                                     <Button
                                                         size="sm"
-                                                        disabled={busy || (data?.members.length ?? 0) !== 10}
+                                                        disabled={
+                                                            busy ||
+                                                            ((data?.members.length ?? 0) !== 11 &&
+                                                                (data?.members.length ?? 0) !== 10)
+                                                        }
                                                         onClick={handleLockAndDraw}
                                                         className="bg-amber-500 text-black hover:bg-amber-400"
                                                     >
@@ -934,7 +938,7 @@ export default function OmsSeason() {
                                             </div>
 
                                             <div className="grid gap-2 sm:grid-cols-2">
-                                                {Array.from({ length: 10 }, (_, idx) => {
+                                                {Array.from({ length: 11 }, (_, idx) => {
                                                     const m = data?.members[idx];
                                                     return (
                                                         <div

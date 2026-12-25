@@ -46,6 +46,25 @@ function generateK10Rounds(): Array<Array<[number, number]>> {
     return rounds;
 }
 
+/**
+ * Generates a Hamiltonian 2-factorization of K_11 (5 edge-disjoint cycles of 11 edges each).
+ * Each cycle gives every vertex degree 2.
+ */
+function generateK11Cycles(): Array<Array<[number, number]>> {
+    const cycles: Array<Array<[number, number]>> = [];
+    const n = 11;
+    for (let step = 1; step <= 5; step++) {
+        const edges: Array<[number, number]> = [];
+        for (let i = 0; i < n; i++) {
+            const u = (i * step) % n;
+            const v = ((i + 1) * step) % n;
+            edges.push([u, v]);
+        }
+        cycles.push(edges);
+    }
+    return cycles;
+}
+
 function randomDerangement(len: number): number[] {
     const indices = Array.from({ length: len }, (_, i) => i);
     while (true) {
@@ -57,23 +76,77 @@ function randomDerangement(len: number): number[] {
 }
 
 /**
- * Generates the draw for a 10-member OMS season using canonical member IDs.
- * - Season 1: 5 rounds (25 pairs, 5 opponents each, 5 judge duties each, 2-3 topic picks each).
- * - Season 2: remaining 4 rounds (20 pairs, 4 opponents each, 4 judge duties each, 2 topic picks each),
- *   excluding any user-pair keys already used in Season 1 (same cycle).
+ * Generates the draw for an 11-member (or 10-member) OMS season.
+ * - 11 members (Option 1):
+ *   - Season 1 (isFirstHalf=true): 3 cycles = 33 pairs (6 opponents, 6 judge duties, 3 topic picks each).
+ *   - Season 2 (isFirstHalf=false): 2 remaining cycles = 22 pairs (4 opponents, 4 judge duties, 2 topic picks each).
+ * - 10 members:
+ *   - Season 1: 5 rounds = 25 pairs (5 opponents, 5 judge duties, 2-3 topic picks each).
+ *   - Season 2: 4 remaining rounds = 20 pairs (4 opponents, 4 judge duties, 2 topic picks each).
  */
 export function generateSeasonDraw(
     members: Array<{ memberId: number; userId: string }>,
     usedUserPairKeys: Set<string> = new Set(),
-    roundsCount: number = 5
+    isFirstHalf: boolean = true
 ): DrawnPairing[] {
-    if (members.length !== 10) {
-        throw new Error(`OMS draw requires exactly 10 members (got ${members.length}).`);
+    if (members.length !== 11 && members.length !== 10) {
+        throw new Error(
+            `OMS draw requires 11 members (or 10) (got ${members.length}).`
+        );
     }
 
-    // Canonical userId ordering ensures Season 1 (5 rounds) and Season 2 (4 rounds)
-    // partition all 45 pairs of K_10 cleanly.
     const ordered = [...members].sort((a, b) => a.userId.localeCompare(b.userId));
+
+    if (members.length === 11) {
+        const cyclesCount = isFirstHalf ? 3 : 2;
+        const allCycles = shuffle(generateK11Cycles());
+
+        const availableCycles = allCycles.filter((cycle) =>
+            cycle.every(([aIdx, bIdx]) => {
+                const uA = ordered[aIdx].userId;
+                const uB = ordered[bIdx].userId;
+                const key = uA < uB ? `${uA}:${uB}` : `${uB}:${uA}`;
+                return !usedUserPairKeys.has(key);
+            })
+        );
+
+        if (availableCycles.length < cyclesCount) {
+            throw new Error(
+                `Not enough unused cycles available (needed ${cyclesCount}, found ${availableCycles.length}).`
+            );
+        }
+
+        const selectedCycles = availableCycles.slice(0, cyclesCount);
+        const result: DrawnPairing[] = [];
+
+        for (const cycle of selectedCycles) {
+            // Random shift in [2..9] guarantees judges are never participants in the battle
+            // and every member judges exactly 2 battles per cycle.
+            const shift = 2 + Math.floor(Math.random() * 8);
+            const reversePicker = Math.random() > 0.5;
+
+            for (let i = 0; i < cycle.length; i++) {
+                const [uIdx, vIdx] = cycle[i];
+                const [j1Idx, j2Idx] = cycle[(i + shift) % cycle.length];
+                const mA = ordered[uIdx].memberId;
+                const mB = ordered[vIdx].memberId;
+                const [memberAId, memberBId] = mA < mB ? [mA, mB] : [mB, mA];
+                const topicPickerId = reversePicker ? mB : mA;
+
+                result.push({
+                    memberAId,
+                    memberBId,
+                    topicPickerId,
+                    judgeMemberIds: [ordered[j1Idx].memberId, ordered[j2Idx].memberId],
+                });
+            }
+        }
+
+        return shuffle(result);
+    }
+
+    // 10-member fallback
+    const roundsCount = isFirstHalf ? 5 : 4;
     const allRounds = shuffle(generateK10Rounds());
 
     const availableRounds = allRounds.filter((round) =>
