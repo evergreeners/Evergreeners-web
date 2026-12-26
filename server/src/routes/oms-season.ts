@@ -3,7 +3,14 @@ import { and, asc, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { getAuthenticatedUser, requireAdmin, requireAuth } from '../lib/session.js';
-import { generateSeasonDraw, OMS_CATEGORIES, OMS_CATEGORY_IDS } from '../lib/oms-draw.js';
+import {
+    generateReturnMatchesDraw,
+    generateSeasonDraw,
+    getReturnMatchSourceSeasonNumber,
+    OMS_CATEGORIES,
+    OMS_CATEGORY_IDS,
+    type DrawnPairing,
+} from '../lib/oms-draw.js';
 import {
     computeFinalBattleResult,
     getBattleForfeitStateError,
@@ -467,56 +474,133 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 });
             }
 
-            // Collect user pairs already played in Season 1 when drawing Season 2 (and S3 for S4)
-            const cycleBase = season.number % 2 === 0 ? season.number - 1 : season.number;
-            const priorSeasons =
-                season.number % 2 === 0
-                    ? await db
-                          .select({ id: schema.omsSeasons.id })
-                          .from(schema.omsSeasons)
-                          .where(
-                              and(
-                                  eq(schema.omsSeasons.number, cycleBase),
-                                  lt(schema.omsSeasons.number, season.number)
-                              )
-                          )
-                    : [];
+            const sourceSeasonNumber = getReturnMatchSourceSeasonNumber(season.number);
+            let drawn: DrawnPairing[];
 
-            const usedUserPairKeys = new Set<string>();
-            if (priorSeasons.length > 0) {
-                const priorPairings = await db
+            if (sourceSeasonNumber !== null) {
+                const [sourceSeason] = await db
+                    .select({ id: schema.omsSeasons.id, number: schema.omsSeasons.number })
+                    .from(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.number, sourceSeasonNumber))
+                    .limit(1);
+
+                if (!sourceSeason) {
+                    return reply.code(400).send({
+                        error: `Season ${season.number} return matches require Season ${sourceSeasonNumber} to exist and be drawn first.`,
+                    });
+                }
+
+                const sourcePairings = await db
                     .select({
                         memberAId: schema.omsPairings.memberAId,
                         memberBId: schema.omsPairings.memberBId,
+                        topicPickerId: schema.omsPairings.topicPickerId,
                     })
                     .from(schema.omsPairings)
-                    .where(
-                        inArray(
-                            schema.omsPairings.seasonId,
-                            priorSeasons.map((s) => s.id)
-                        )
-                    );
-                const priorMembers = await db
+                    .where(eq(schema.omsPairings.seasonId, sourceSeason.id));
+
+                if (sourcePairings.length === 0) {
+                    return reply.code(400).send({
+                        error: `Season ${sourceSeasonNumber} has no drawn pairings yet. Lock Season ${sourceSeasonNumber} before locking Season ${season.number}.`,
+                    });
+                }
+
+                const sourceMembers = await db
                     .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
                     .from(schema.omsMembers)
-                    .where(
-                        inArray(
-                            schema.omsMembers.seasonId,
-                            priorSeasons.map((s) => s.id)
-                        )
+                    .where(eq(schema.omsMembers.seasonId, sourceSeason.id));
+                const sourceMemberToUser = new Map(sourceMembers.map((m) => [m.id, m.userId]));
+
+                const mappedPriorPairings = sourcePairings.map((p) => {
+                    const userAId = sourceMemberToUser.get(p.memberAId);
+                    const userBId = sourceMemberToUser.get(p.memberBId);
+                    const topicPickerUserId = sourceMemberToUser.get(p.topicPickerId);
+                    if (!userAId || !userBId || !topicPickerUserId) {
+                        return null;
+                    }
+                    return { userAId, userBId, topicPickerUserId };
+                });
+
+                if (mappedPriorPairings.some((p) => p === null)) {
+                    return reply.code(500).send({
+                        error: `Season ${sourceSeasonNumber} pairings reference missing members.`,
+                    });
+                }
+
+                try {
+                    drawn = generateReturnMatchesDraw(
+                        members,
+                        mappedPriorPairings as Array<{
+                            userAId: string;
+                            userBId: string;
+                            topicPickerUserId: string;
+                        }>
                     );
-                const mToU = new Map(priorMembers.map((m) => [m.id, m.userId]));
-                for (const p of priorPairings) {
-                    const uA = mToU.get(p.memberAId);
-                    const uB = mToU.get(p.memberBId);
-                    if (uA && uB) {
-                        usedUserPairKeys.add(uA < uB ? `${uA}:${uB}` : `${uB}:${uA}`);
+                } catch (err: unknown) {
+                    const msg =
+                        err instanceof Error
+                            ? err.message
+                            : 'Failed to generate return-match draw.';
+                    return reply.code(400).send({ error: msg });
+                }
+            } else {
+                // Collect user pairs already played in Season 1 when drawing Season 2
+                const cycleBase = season.number % 2 === 0 ? season.number - 1 : season.number;
+                const priorSeasons =
+                    season.number % 2 === 0
+                        ? await db
+                              .select({ id: schema.omsSeasons.id })
+                              .from(schema.omsSeasons)
+                              .where(
+                                  and(
+                                      eq(schema.omsSeasons.number, cycleBase),
+                                      lt(schema.omsSeasons.number, season.number)
+                                  )
+                              )
+                        : [];
+
+                const usedUserPairKeys = new Set<string>();
+                if (priorSeasons.length > 0) {
+                    const priorPairings = await db
+                        .select({
+                            memberAId: schema.omsPairings.memberAId,
+                            memberBId: schema.omsPairings.memberBId,
+                        })
+                        .from(schema.omsPairings)
+                        .where(
+                            inArray(
+                                schema.omsPairings.seasonId,
+                                priorSeasons.map((s) => s.id)
+                            )
+                        );
+                    const priorMembers = await db
+                        .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
+                        .from(schema.omsMembers)
+                        .where(
+                            inArray(
+                                schema.omsMembers.seasonId,
+                                priorSeasons.map((s) => s.id)
+                            )
+                        );
+                    const mToU = new Map(priorMembers.map((m) => [m.id, m.userId]));
+                    for (const p of priorPairings) {
+                        const uA = mToU.get(p.memberAId);
+                        const uB = mToU.get(p.memberBId);
+                        if (uA && uB) {
+                            usedUserPairKeys.add(uA < uB ? `${uA}:${uB}` : `${uB}:${uA}`);
+                        }
                     }
                 }
-            }
 
-            const isFirstHalf = season.number % 2 === 1;
-            const drawn = generateSeasonDraw(members, usedUserPairKeys, isFirstHalf);
+                const isFirstHalf = season.number % 2 === 1;
+                try {
+                    drawn = generateSeasonDraw(members, usedUserPairKeys, isFirstHalf);
+                } catch (err: unknown) {
+                    const msg =
+                        err instanceof Error ? err.message : 'Failed to generate season draw.';
+                    return reply.code(400).send({ error: msg });
+                }
+            }
 
             if (
                 drawn.some(
