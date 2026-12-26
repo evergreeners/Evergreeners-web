@@ -67,6 +67,24 @@ export interface OmsBattleScore {
     judgeName: string;
 }
 
+export interface OmsScoreSubmitResult {
+    ok: boolean;
+    finalized: boolean;
+    scoresCount?: number;
+    requiredScores?: number;
+    memberAAvgScore?: number;
+    memberBAvgScore?: number;
+    winnerMemberId?: number | null;
+    isTie?: boolean;
+}
+
+export interface OmsForfeitResult {
+    ok: boolean;
+    status: 'forfeit';
+    winnerMemberId: number;
+    forfeitedByMemberId: number;
+}
+
 export interface OmsBattleInfo {
     id: number;
     seasonId: number;
@@ -202,14 +220,17 @@ export const omsApi = {
             body: JSON.stringify({ scheduledAt }),
         }),
 
-    submitScore: (battleId: number, payload: { scoreA: number; scoreB: number; feedback: string }) =>
-        omsFetch(`/api/oms/battles/${battleId}/score`, {
+    submitScore: (
+        battleId: number,
+        payload: { memberAScore: number; memberBScore: number; feedback: string }
+    ) =>
+        omsFetch<OmsScoreSubmitResult>(`/api/oms/battles/${battleId}/scores`, {
             method: 'POST',
             body: JSON.stringify(payload),
         }),
 
     recordForfeit: (battleId: number, forfeitMemberId: number) =>
-        omsFetch(`/api/oms/battles/${battleId}/forfeit`, {
+        omsFetch<OmsForfeitResult>(`/api/oms/battles/${battleId}/forfeit`, {
             method: 'POST',
             body: JSON.stringify({ forfeitMemberId }),
         }),
