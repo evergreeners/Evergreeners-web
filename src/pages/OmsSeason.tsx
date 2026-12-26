@@ -20,9 +20,10 @@ import {
     Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { omsApi, type OmsBattleInfo, type OmsSeasonPayload } from '@/lib/omsApi';
+import { omsApi, type OmsBattleInfo, type OmsMyXpResponse, type OmsSeasonPayload } from '@/lib/omsApi';
 import { useSession } from '@/lib/auth-client';
 import { OmsNav } from '@/components/oms/OmsNav';
+import { OmsXpHistory } from '@/components/oms/OmsXpHistory';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -90,6 +91,9 @@ export default function OmsSeason() {
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState(false);
+    const [xpData, setXpData] = useState<OmsMyXpResponse | null>(null);
+    const [xpLoading, setXpLoading] = useState(true);
+    const [xpError, setXpError] = useState(false);
 
     // Active battle modal
     const [selectedBattleId, setSelectedBattleId] = useState<number | null>(null);
@@ -115,13 +119,35 @@ export default function OmsSeason() {
         recordingUrl: '',
     });
 
+    const loadXp = useCallback(async () => {
+        setXpLoading(true);
+        setXpError(false);
+        try {
+            const payload = await omsApi.getMyXp();
+            setXpData(payload);
+        } catch {
+            setXpData(null);
+            setXpError(true);
+        } finally {
+            setXpLoading(false);
+        }
+    }, []);
+
     const loadSeason = useCallback(async (seasonId?: number) => {
         try {
             const payload = await omsApi.getSeason(seasonId);
             setData(payload);
             setAccessError(null);
+            if (payload.currentUser) {
+                void loadXp();
+            } else {
+                setXpData(null);
+                setXpLoading(false);
+            }
         } catch (err: any) {
             setData(null);
+            setXpData(null);
+            setXpLoading(false);
             if (err.status === 401) {
                 setAccessError('unauthenticated');
             } else if (err.status === 403) {
@@ -132,7 +158,7 @@ export default function OmsSeason() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [loadXp]);
 
     useEffect(() => {
         loadSeason(selectedSeasonId);
@@ -797,6 +823,16 @@ export default function OmsSeason() {
                                             )}
                                         </section>
                                     </div>
+
+                                    <OmsXpHistory
+                                        data={xpData}
+                                        loading={xpLoading}
+                                        error={xpError}
+                                        onRetry={loadXp}
+                                        battles={data?.battles ?? []}
+                                        episodes={data?.episodes ?? []}
+                                        onOpenBattle={openBattleModal}
+                                    />
                                 </>
                             )}
                         </TabsContent>
