@@ -857,6 +857,17 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .code(403)
                 .send({ error: 'A battle participant cannot judge their own battle.' });
         }
+        if (
+            !isValidJudgePairForBattle(
+                judges.map((judge) => judge.judgeMemberId),
+                battle.memberAId,
+                battle.memberBId
+            )
+        ) {
+            return reply.code(409).send({
+                error: 'Battle judge assignments are invalid; scoring cannot proceed.',
+            });
+        }
 
         const memberRows = await db
             .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
