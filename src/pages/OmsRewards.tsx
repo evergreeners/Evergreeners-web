@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { Award, CheckCircle2, Loader2, Lock, Moon, RefreshCw, Sun } from "lucide-react";
+import { Award, CheckCircle2, Loader2, Lock, Moon, Plus, RefreshCw, Sun } from "lucide-react";
 import {
   omsApi,
   type OmsAdminRedemptionDto,
   type OmsMyRedemptionDto,
+  type OmsRewardItemDto,
 } from "@/lib/omsApi";
 import { useSession } from "@/lib/auth-client";
 import { OmsNav } from "@/components/oms/OmsNav";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
+import { RewardEditorDialog } from "@/components/oms/RewardEditorDialog";
 import { HolidaySnowOverlay } from "@/components/oms/HolidaySnowOverlay";
 import { getOmsHolidayEnabled } from "@/lib/omsHoliday";
 import { Button } from "@/components/ui/button";
@@ -70,6 +72,8 @@ export default function OmsRewards() {
   const [accessError, setAccessError] = useState<"unauthenticated" | "forbidden" | null>(null);
   const [activeItem, setActiveItem] = useState<OmsRewardItem | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<OmsRewardItemDto | null>(null);
   const [submittingRedemption, setSubmittingRedemption] = useState(false);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [holidayEnabled] = useState(() => getOmsHolidayEnabled());
@@ -131,8 +135,31 @@ export default function OmsRewards() {
   }, [loadLiveRewards, authSession?.session?.token]);
 
   const isLight = theme === "light";
+  const isAdmin = liveUser?.role === "admin";
   const userPoints = liveUser?.availableXp ?? 0;
   const redemptionsOpen = liveUser !== null;
+
+  const openAdminCreate = () => {
+    setEditingItem(null);
+    setEditorOpen(true);
+  };
+
+  const openAdminEdit = (item: OmsRewardItem) => {
+    setEditingItem({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      category: item.category,
+      categoryLabel: item.categoryLabel,
+      pointsCost: item.pointsCost,
+      availability: item.availability,
+      image: item.image,
+      featured: Boolean(item.featured),
+      spec: item.spec ?? null,
+      sortOrder: 0,
+    });
+    setEditorOpen(true);
+  };
 
   const pendingRewardIds = useMemo(
     () =>
@@ -339,6 +366,17 @@ export default function OmsRewards() {
                   </>
                 )}
               </Button>
+              {isAdmin && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={openAdminCreate}
+                  className="rounded-xl h-7 px-2.5 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Swag
+                </Button>
+              )}
             </div>
 
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
@@ -513,6 +551,7 @@ export default function OmsRewards() {
                 hasSnowCap={idx < 3}
                 bulbIndex={idx}
                 onSelect={handleSelectReward}
+                onAdminEdit={isAdmin ? openAdminEdit : undefined}
               />
             ))}
           </section>
@@ -636,6 +675,21 @@ export default function OmsRewards() {
         submitting={submittingRedemption}
         onConfirmRedeem={handleConfirmRedeem}
       />
+
+      {isAdmin && (
+        <RewardEditorDialog
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          item={editingItem}
+          isLight={isLight}
+          onSaved={() => {
+            loadLiveRewards();
+          }}
+          onDeleted={() => {
+            loadLiveRewards();
+          }}
+        />
+      )}
     </div>
   );
 }
