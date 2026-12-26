@@ -532,14 +532,18 @@ export default function OmsSeason() {
         if (!activeSeason) return;
         setBusy(true);
         try {
-            await omsApi.recordEpisode(activeSeason.id, {
+            const saved = await omsApi.recordEpisode(activeSeason.id, {
                 memberAId: Number(episodeForm.memberAId),
                 memberBId: Number(episodeForm.memberBId),
                 title: episodeForm.title,
                 format: episodeForm.format,
                 recordingUrl: episodeForm.recordingUrl || undefined,
             });
-            toast.success('Episode recorded and +50 XP awarded to both members');
+            if (saved.deduplicated) {
+                toast.info('Episode already recorded — no duplicate XP was awarded');
+            } else {
+                toast.success('Episode recorded and +50 XP awarded to both members');
+            }
             setEpisodeForm({
                 memberAId: '',
                 memberBId: '',
@@ -810,14 +814,16 @@ export default function OmsSeason() {
 
                             <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
-                                    <span>Your XP & Rank</span>
+                                    <span>Your XP Balance &amp; Rank</span>
                                     <Award className="h-3.5 w-3.5 text-emerald-400" />
                                 </div>
                                 <div className="text-2xl font-bold tabular-nums text-white">
                                     {currentUser ? `${currentUser.xpBalance.toLocaleString()} XP` : 'Guest'}
                                 </div>
                                 <p className="text-[11px] text-zinc-500">
-                                    {seasonStats.myRank ? `Rank #${seasonStats.myRank} in season` : 'Sign in to track'}
+                                    {seasonStats.myRank
+                                        ? `Rank #${seasonStats.myRank} in season · includes carry-over`
+                                        : 'Balance includes XP carried over from previous seasons'}
                                 </p>
                             </div>
 
@@ -1156,10 +1162,10 @@ export default function OmsSeason() {
                                 <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
                                     <div className="flex items-center gap-2">
                                         <Trophy className="h-4 w-4 text-emerald-400" />
-                                        <h2 className="font-semibold text-white">Season XP Leaderboard</h2>
+                                        <h2 className="font-semibold text-white">XP Leaderboard</h2>
                                     </div>
                                     <span className="text-xs text-zinc-500">
-                                        Finish +40 · Win +100 · Judge +30 · Episode +50
+                                        Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over
                                     </span>
                                 </div>
                                 <div className="overflow-x-auto">
@@ -1168,7 +1174,7 @@ export default function OmsSeason() {
                                             <tr>
                                                 <th className="px-5 py-3">Rank</th>
                                                 <th className="px-5 py-3">Member</th>
-                                                <th className="px-5 py-3">Total XP</th>
+                                                <th className="px-5 py-3">XP Balance</th>
                                                 <th className="px-5 py-3">Wins</th>
                                                 <th className="px-5 py-3">Battles</th>
                                                 <th className="px-5 py-3">Judged</th>
@@ -1181,7 +1187,10 @@ export default function OmsSeason() {
                                                     <td className="px-5 py-3 font-mono text-zinc-400">#{idx + 1}</td>
                                                     <td className="px-5 py-3 font-medium text-white">{row.name}</td>
                                                     <td className="px-5 py-3 font-semibold text-emerald-400 tabular-nums">
-                                                        {row.totalXp.toLocaleString()}
+                                                        <div>{row.totalXp.toLocaleString()}</div>
+                                                        <div className="text-[11px] font-normal text-zinc-500">
+                                                            {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
+                                                        </div>
                                                     </td>
                                                     <td className="px-5 py-3 text-zinc-300 tabular-nums">{row.wins}</td>
                                                     <td className="px-5 py-3 text-zinc-300 tabular-nums">
@@ -1493,7 +1502,7 @@ export default function OmsSeason() {
                                                 </div>
                                                 <div className="flex flex-wrap gap-2">
                                                     <Input
-                                                        placeholder="Recording URL (optional)"
+                                                        placeholder="Recording URL (optional link, http/https)"
                                                         value={episodeForm.recordingUrl}
                                                         onChange={(e) =>
                                                             setEpisodeForm((p) => ({
