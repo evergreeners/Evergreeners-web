@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Gift,
   Plus,
   Pencil,
   Trash2,
-  RotateCcw,
+  RefreshCw,
   ExternalLink,
   UploadCloud,
   Snowflake,
+  Loader2,
+  CheckCircle2,
+  XCircle,
 } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { getOmsHolidayEnabled, setOmsHolidayEnabled } from "@/lib/omsHoliday";
@@ -34,13 +37,14 @@ import {
 } from "@/components/ui/dialog";
 import {
   CATEGORY_LABELS,
-  loadRewardsCatalogue,
-  saveRewardsCatalogue,
-  resetRewardsCatalogue,
-  type OmsRewardItem,
   type RewardAvailability,
   type RewardCategoryId,
 } from "@/data/omsRewards";
+import {
+  omsApi,
+  type OmsAdminRedemptionDto,
+  type OmsRewardItemDto,
+} from "@/lib/omsApi";
 import { toast } from "sonner";
 
 type CategoryValue = Exclude<RewardCategoryId, "all">;
@@ -145,9 +149,12 @@ async function stripWhiteBackgroundToDataUrl(file: File): Promise<string> {
 }
 
 export function AdminRewardsTab() {
-  const [items, setItems] = useState<OmsRewardItem[]>(() =>
-    loadRewardsCatalogue()
-  );
+  const [items, setItems] = useState<OmsRewardItemDto[]>([]);
+  const [redemptions, setRedemptions] = useState<OmsAdminRedemptionDto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -156,6 +163,24 @@ export function AdminRewardsTab() {
   const [holidayEnabled, setHolidayEnabled] = useState(() =>
     getOmsHolidayEnabled()
   );
+
+  const loadFromServer = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await omsApi.getRewards();
+      setItems(data.items ?? []);
+      setRedemptions(data.adminRedemptions ?? []);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to load OMS rewards from server.";
+      toast.error(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadFromServer();
+  }, [loadFromServer]);
 
   const handleToggleHoliday = (checked: boolean) => {
     setHolidayEnabled(checked);
@@ -167,18 +192,13 @@ export function AdminRewardsTab() {
     );
   };
 
-  const persist = (next: OmsRewardItem[]) => {
-    setItems(next);
-    saveRewardsCatalogue(next);
-  };
-
   const openCreateDialog = () => {
     setEditingId(null);
     setForm(EMPTY_FORM);
     setDialogOpen(true);
   };
 
-  const openEditDialog = (item: OmsRewardItem) => {
+  const openEditDialog = (item: OmsRewardItemDto) => {
     setEditingId(item.id);
     setForm({
       name: item.name,
@@ -219,89 +239,112 @@ export function AdminRewardsTab() {
     }
   };
 
-  const handleSubmitItem = (e: React.FormEvent) => {
+  const handleSubmitItem = async (e: React.FormEvent) => {
     e.preventDefault();
     const name = form.name.trim();
     const description = form.description.trim();
-    const points = Number(form.pointsCost);
+    const points = Math.round(Number(form.pointsCost));
 
     if (!name || !description || !Number.isFinite(points) || points <= 0) {
-      toast.error("Enter a valid name, description, and point cost.");
+      toast.error("Enter a valid name, description, and XP cost.");
       return;
     }
 
-    if (editingId) {
-      const updated = items.map((item) =>
-        item.id === editingId
-          ? {
-              ...item,
-              name,
-              description,
-              category: form.category,
-              categoryLabel: CATEGORY_LABELS[form.category],
-              pointsCost: Math.round(points),
-              availability: form.availability,
-              image: form.image.trim() || item.image,
-              spec: form.spec.trim() || undefined,
-              featured: form.featured,
-            }
-          : item
-      );
-      persist(updated);
+    setSaving(true);
+    try {
+      const payload = {
+        name,
+        description,
+        category: form.category,
+        categoryLabel: CATEGORY_LABELS[form.category],
+        pointsCost: points,
+        availability: form.availability,
+        image: form.image.trim() || "/images/oms-rewards/oms-usbc-hub.webp",
+        spec: form.spec.trim() || null,
+        featured: form.featured,
+      };
+
+      if (editingId) {
+        const { item: updated } = await omsApi.updateReward(editingId, payload);
+        setItems((prev) =>
+          prev.map((item) => (item.id === editingId ? updated : item))
+        );
+        toast.success(`Updated "${name}".`);
+      } else {
+        const { item: created } = await omsApi.createReward(payload);
+        setItems((prev) => [created, ...prev]);
+        toast.success(`Added "${name}" to the rewards catalogue.`);
+      }
+
       setEditingId(null);
       setForm(EMPTY_FORM);
       setDialogOpen(false);
-      toast.success(`Updated "${name}".`);
-      return;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to save reward item.";
+      toast.error(msg);
+    } finally {
+      setSaving(false);
     }
-
-    const slug = name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "");
-
-    const newItem: OmsRewardItem = {
-      id: `oms-${slug}-${Date.now().toString(36)}`,
-      name,
-      description,
-      category: form.category,
-      categoryLabel: CATEGORY_LABELS[form.category],
-      pointsCost: Math.round(points),
-      availability: form.availability,
-      image: form.image.trim() || "/images/oms-rewards/oms-usbc-hub.webp",
-      spec: form.spec.trim() || undefined,
-      featured: form.featured,
-    };
-
-    persist([newItem, ...items]);
-    setForm(EMPTY_FORM);
-    setDialogOpen(false);
-    toast.success(`Added "${name}" to the rewards catalogue.`);
   };
 
-  const handleAvailabilityChange = (
+  const handleAvailabilityChange = async (
     id: string,
     availability: RewardAvailability
   ) => {
-    persist(
-      items.map((item) => (item.id === id ? { ...item, availability } : item))
-    );
-    toast.success("Availability updated");
+    setBusyItemId(id);
+    try {
+      const { item: updated } = await omsApi.updateReward(id, { availability });
+      setItems((prev) => prev.map((item) => (item.id === id ? updated : item)));
+      toast.success("Availability updated");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update availability";
+      toast.error(msg);
+    } finally {
+      setBusyItemId(null);
+    }
   };
 
-  const handleDelete = (id: string, name: string) => {
-    persist(items.filter((item) => item.id !== id));
-    toast.success(`Removed "${name}"`);
+  const handleDelete = async (id: string, name: string) => {
+    setBusyItemId(id);
+    try {
+      await omsApi.deleteReward(id);
+      setItems((prev) => prev.filter((item) => item.id !== id));
+      toast.success(`Removed "${name}"`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : `Failed to remove "${name}"`;
+      toast.error(msg);
+    } finally {
+      setBusyItemId(null);
+    }
   };
 
-  const handleReset = () => {
-    const defaults = resetRewardsCatalogue();
-    setItems(defaults);
-    toast.info("Catalogue reset to default items.");
+  const handleReviewRedemption = async (
+    redemptionId: number,
+    action: "approve" | "reject"
+  ) => {
+    setReviewingId(redemptionId);
+    try {
+      await omsApi.reviewRedemption(redemptionId, action);
+      toast.success(
+        action === "approve"
+          ? "Redemption approved and OMS XP deducted."
+          : "Redemption rejected."
+      );
+      await loadFromServer();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to review redemption request.";
+      toast.error(msg);
+    } finally {
+      setReviewingId(null);
+    }
   };
+
+  const pendingRedemptionsCount = redemptions.filter(
+    (r) => r.status === "pending"
+  ).length;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-8">
       <div className="admin-section-header">
         <div>
           <h2 className="admin-section-title">
@@ -309,8 +352,8 @@ export function AdminRewardsTab() {
             OMS Merchandise & Rewards
           </h2>
           <p className="admin-section-sub">
-            Add new rewards (phone stands, wireless mics, blue light glasses,
-            etc.) and manage availability for /oms/rewards.
+            Manage server-backed rewards for /oms/rewards and approve or reject
+            member OMS XP redemptions.
           </p>
         </div>
 
@@ -333,11 +376,12 @@ export function AdminRewardsTab() {
           </Link>
           <button
             type="button"
-            onClick={handleReset}
+            onClick={loadFromServer}
+            disabled={loading}
             className="admin-btn inline-flex items-center gap-1.5 text-xs"
           >
-            <RotateCcw size={14} />
-            Reset Defaults
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
+            Refresh
           </button>
           <Button
             size="sm"
@@ -350,100 +394,219 @@ export function AdminRewardsTab() {
         </div>
       </div>
 
-      {/* Catalogue Table */}
-      <div className="admin-table-container">
-        <table className="admin-table">
-          <thead>
-            <tr>
-              <th>Item</th>
-              <th>Category</th>
-              <th>Points</th>
-              <th>Availability</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((item) => (
-              <tr key={item.id}>
-                <td>
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-black/50 border border-white/10 flex items-center justify-center shrink-0 p-1">
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-medium text-sm flex items-center gap-1.5">
-                        <span className="truncate">{item.name}</span>
-                        {item.featured && (
-                          <Badge
-                            variant="outline"
-                            className="border-primary/40 bg-primary/10 text-primary text-[10px] px-1.5 py-0"
+      {/* Redemption Requests Queue */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-semibold flex items-center gap-2">
+            Member Redemption Requests
+            {pendingRedemptionsCount > 0 && (
+              <Badge
+                variant="outline"
+                className="border-amber-500/40 bg-amber-500/10 text-amber-400 text-[11px]"
+              >
+                {pendingRedemptionsCount} pending
+              </Badge>
+            )}
+          </h3>
+        </div>
+
+        {redemptions.length === 0 ? (
+          <div className="rounded-xl border border-white/10 bg-secondary/20 p-5 text-xs text-muted-foreground">
+            No redemption requests yet. When OMS members request swag on
+            /oms/rewards, they will appear here for approval.
+          </div>
+        ) : (
+          <div className="admin-table-container">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Reward</th>
+                  <th>XP Cost</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {redemptions.map((r) => (
+                  <tr key={r.id}>
+                    <td>
+                      <div className="font-medium text-sm">{r.userName}</div>
+                      {r.userUsername && (
+                        <div className="text-xs text-muted-foreground">
+                          @{r.userUsername}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <div className="text-sm">{r.rewardName}</div>
+                      {r.note && (
+                        <div className="text-xs text-muted-foreground max-w-xs truncate">
+                          Note: {r.note}
+                        </div>
+                      )}
+                    </td>
+                    <td className="font-mono text-sm tabular-nums">
+                      {r.xpCost.toLocaleString()} XP
+                    </td>
+                    <td>
+                      <Badge variant="outline" className="capitalize text-xs">
+                        {r.status}
+                      </Badge>
+                    </td>
+                    <td>
+                      {r.status === "pending" ? (
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            disabled={reviewingId === r.id}
+                            onClick={() =>
+                              handleReviewRedemption(r.id, "approve")
+                            }
+                            className="h-7 px-2.5 text-xs bg-emerald-500 text-black hover:bg-emerald-400 gap-1"
                           >
-                            Featured
-                          </Badge>
-                        )}
+                            <CheckCircle2 size={13} />
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={reviewingId === r.id}
+                            onClick={() =>
+                              handleReviewRedemption(r.id, "reject")
+                            }
+                            className="h-7 px-2.5 text-xs gap-1"
+                          >
+                            <XCircle size={13} />
+                            Reject
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">
+                          Reviewed
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Catalogue Table */}
+      <div className="space-y-3">
+        <h3 className="text-sm font-semibold">
+          Rewards Catalogue ({items.length})
+        </h3>
+
+        {loading && items.length === 0 ? (
+          <div className="rounded-xl border border-white/10 bg-secondary/20 p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin text-primary" />
+            Loading catalogue from server...
+          </div>
+        ) : (
+          <div className="admin-table-container">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th>Category</th>
+                  <th>OMS XP</th>
+                  <th>Availability</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-xl bg-black/50 border border-white/10 flex items-center justify-center shrink-0 p-1">
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-medium text-sm flex items-center gap-1.5">
+                            <span className="truncate">{item.name}</span>
+                            {item.featured && (
+                              <Badge
+                                variant="outline"
+                                className="border-primary/40 bg-primary/10 text-primary text-[10px] px-1.5 py-0"
+                              >
+                                Featured
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-xs text-muted-foreground truncate max-w-xs">
+                            {item.description}
+                          </div>
+                        </div>
                       </div>
-                      <div className="text-xs text-muted-foreground truncate max-w-xs">
-                        {item.description}
+                    </td>
+                    <td>
+                      <span className="text-xs text-muted-foreground">
+                        {item.categoryLabel}
+                      </span>
+                    </td>
+                    <td className="font-mono text-sm tabular-nums">
+                      {item.pointsCost.toLocaleString()} XP
+                    </td>
+                    <td>
+                      <Select
+                        value={item.availability}
+                        disabled={busyItemId === item.id}
+                        onValueChange={(val) =>
+                          handleAvailabilityChange(
+                            item.id,
+                            val as RewardAvailability
+                          )
+                        }
+                      >
+                        <SelectTrigger className="w-36 h-8 text-xs bg-secondary/40 border-white/10">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="available">Available</SelectItem>
+                          <SelectItem value="limited">Limited</SelectItem>
+                          <SelectItem value="coming_soon">
+                            Coming Soon
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </td>
+                    <td>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busyItemId === item.id}
+                          onClick={() => openEditDialog(item)}
+                          className="admin-btn"
+                          title="Edit item"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyItemId === item.id}
+                          onClick={() => handleDelete(item.id, item.name)}
+                          className="admin-btn admin-btn--delete"
+                          title="Remove item"
+                        >
+                          <Trash2 size={15} />
+                        </button>
                       </div>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <span className="text-xs text-muted-foreground">
-                    {item.categoryLabel}
-                  </span>
-                </td>
-                <td className="font-mono text-sm tabular-nums">
-                  {item.pointsCost.toLocaleString()} pts
-                </td>
-                <td>
-                  <Select
-                    value={item.availability}
-                    onValueChange={(val) =>
-                      handleAvailabilityChange(
-                        item.id,
-                        val as RewardAvailability
-                      )
-                    }
-                  >
-                    <SelectTrigger className="w-36 h-8 text-xs bg-secondary/40 border-white/10">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="available">Available</SelectItem>
-                      <SelectItem value="limited">Limited</SelectItem>
-                      <SelectItem value="coming_soon">Coming Soon</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </td>
-                <td>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openEditDialog(item)}
-                      className="admin-btn"
-                      title="Edit item"
-                    >
-                      <Pencil size={15} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(item.id, item.name)}
-                      className="admin-btn admin-btn--delete"
-                      title="Remove item"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* Add / Edit Merchandise Dialog */}
@@ -461,8 +624,8 @@ export function AdminRewardsTab() {
             </DialogTitle>
             <DialogDescription>
               {editingId
-                ? "Update item details, points cost, or product image."
-                : "Create a reward item and publish it to the OMS Rewards catalogue."}
+                ? "Update item details, OMS XP cost, or product image on the server."
+                : "Create a reward item and publish it to the server-backed OMS Rewards catalogue."}
             </DialogDescription>
           </DialogHeader>
 
@@ -502,7 +665,7 @@ export function AdminRewardsTab() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="reward-points">Points Cost (Sample)</Label>
+                <Label htmlFor="reward-points">OMS XP Cost</Label>
                 <Input
                   id="reward-points"
                   type="number"
@@ -618,15 +781,21 @@ export function AdminRewardsTab() {
               <Button
                 type="button"
                 variant="outline"
+                disabled={saving}
                 onClick={() => setDialogOpen(false)}
               >
                 Cancel
               </Button>
               <Button
                 type="submit"
+                disabled={saving}
                 className="bg-primary text-primary-foreground hover:bg-primary/90"
               >
-                {editingId ? "Save Changes" : "Add to Catalogue"}
+                {saving
+                  ? "Saving..."
+                  : editingId
+                    ? "Save Changes"
+                    : "Add to Catalogue"}
               </Button>
             </DialogFooter>
           </form>

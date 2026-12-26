@@ -19,6 +19,14 @@ import {
     isSeasonCompleted,
 } from '../lib/oms-season-awards.js';
 import { ensureOmsRewardsSeeded } from '../lib/oms-rewards-seed.js';
+import {
+    buildRewardSlug,
+    computeAvailableXp,
+    getRedemptionApprovalError,
+    getRedemptionRequestError,
+    parseCreateRewardInput,
+    parseUpdateRewardInput,
+} from '../lib/oms-rewards.js';
 
 const XP_BATTLE_FINISH = 40;
 const XP_BATTLE_WIN = 100;
@@ -1386,7 +1394,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       name: currentUser.name,
                       role: currentUser.role,
                       xpBalance,
-                      availableXp: Math.max(0, xpBalance - pendingXp),
+                      pendingXp,
+                      availableXp: computeAvailableXp(xpBalance, pendingXp),
                   }
                 : null,
             myRedemptions,
@@ -1394,44 +1403,212 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         });
     });
 
-    instance.post('/api/oms/rewards/redeem', { preHandler: requireOmsAccess }, async (req, reply) => {
+    instance.post('/api/oms/rewards', { preHandler: requireAdmin }, async (req, reply) => {
         await ensureOmsRewardsSeeded();
-        const user = getAuthUser(req);
-        const body = (req.body || {}) as { rewardId?: string; note?: string };
-        if (!body.rewardId) return reply.code(400).send({ error: 'rewardId is required.' });
+        const parsed = parseCreateRewardInput(req.body);
+        if (!parsed.ok) {
+            return reply.code(400).send({ error: parsed.error });
+        }
+
+        const input = parsed.value;
+        const id = input.id ?? buildRewardSlug(input.name);
+
+        let sortOrder = input.sortOrder;
+        if (sortOrder === undefined) {
+            const [minRow] = await db
+                .select({
+                    minSort: sql<number>`COALESCE(MIN(${schema.omsRewardItems.sortOrder}), 1)::int`,
+                })
+                .from(schema.omsRewardItems);
+            sortOrder = Number(minRow?.minSort ?? 1) - 1;
+        }
+
+        const [existing] = await db
+            .select({ id: schema.omsRewardItems.id })
+            .from(schema.omsRewardItems)
+            .where(eq(schema.omsRewardItems.id, id))
+            .limit(1);
+        if (existing) {
+            return reply.code(409).send({ error: 'A reward with this id already exists.' });
+        }
 
         const [item] = await db
-            .select()
-            .from(schema.omsRewardItems)
-            .where(eq(schema.omsRewardItems.id, body.rewardId))
-            .limit(1);
-
-        if (!item) return reply.code(404).send({ error: 'Reward item not found.' });
-        if (item.availability === 'coming_soon') {
-            return reply.code(400).send({ error: 'This reward is not available yet.' });
-        }
-
-        const balance = await getUserXpBalance(user.id);
-        const pendingXp = await getUserPendingRedemptionXp(user.id);
-        if (balance - pendingXp < item.pointsCost) {
-            return reply.code(400).send({
-                error: `Insufficient available XP (need ${item.pointsCost} XP, available ${Math.max(0, balance - pendingXp)} XP).`,
-            });
-        }
-
-        const [redemption] = await db
-            .insert(schema.omsRedemptionRequests)
+            .insert(schema.omsRewardItems)
             .values({
-                userId: user.id,
-                rewardId: item.id,
-                xpCost: item.pointsCost,
-                status: 'pending',
-                note: body.note?.trim() || null,
+                id,
+                name: input.name,
+                description: input.description,
+                category: input.category,
+                categoryLabel: input.categoryLabel,
+                pointsCost: input.pointsCost,
+                availability: input.availability,
+                image: input.image,
+                featured: input.featured,
+                spec: input.spec,
+                sortOrder,
             })
             .returning();
 
-        return reply.code(201).send({ redemption });
+        return reply.code(201).send({ item });
     });
+
+    instance.patch<{ Params: { id: string } }>(
+        '/api/oms/rewards/:id',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            await ensureOmsRewardsSeeded();
+            const rewardId = String(req.params.id || '').trim();
+            if (!rewardId) {
+                return reply.code(400).send({ error: 'Invalid reward id.' });
+            }
+
+            const parsed = parseUpdateRewardInput(req.body);
+            if (!parsed.ok) {
+                return reply.code(400).send({ error: parsed.error });
+            }
+
+            const [updated] = await db
+                .update(schema.omsRewardItems)
+                .set(parsed.value)
+                .where(eq(schema.omsRewardItems.id, rewardId))
+                .returning();
+
+            if (!updated) {
+                return reply.code(404).send({ error: 'Reward item not found.' });
+            }
+
+            return reply.send({ item: updated });
+        }
+    );
+
+    instance.delete<{ Params: { id: string } }>(
+        '/api/oms/rewards/:id',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            await ensureOmsRewardsSeeded();
+            const rewardId = String(req.params.id || '').trim();
+            if (!rewardId) {
+                return reply.code(400).send({ error: 'Invalid reward id.' });
+            }
+
+            const [existing] = await db
+                .select({ id: schema.omsRewardItems.id })
+                .from(schema.omsRewardItems)
+                .where(eq(schema.omsRewardItems.id, rewardId))
+                .limit(1);
+
+            if (!existing) {
+                return reply.code(404).send({ error: 'Reward item not found.' });
+            }
+
+            const [linkedRedemption] = await db
+                .select({ id: schema.omsRedemptionRequests.id })
+                .from(schema.omsRedemptionRequests)
+                .where(eq(schema.omsRedemptionRequests.rewardId, rewardId))
+                .limit(1);
+
+            if (linkedRedemption) {
+                return reply.code(409).send({
+                    error: 'Cannot delete a reward that has redemption requests. Mark it as coming_soon or limited instead.',
+                });
+            }
+
+            await db
+                .delete(schema.omsRewardItems)
+                .where(eq(schema.omsRewardItems.id, rewardId));
+
+            return reply.send({ ok: true, id: rewardId });
+        }
+    );
+
+    async function handleRequestRewardRedemption(
+        req: FastifyRequest,
+        reply: FastifyReply,
+        rewardIdOverride?: string
+    ) {
+        await ensureOmsRewardsSeeded();
+        const user = getAuthUser(req);
+        const body = (req.body || {}) as { rewardId?: string; note?: string };
+        const rewardId = (rewardIdOverride ?? body.rewardId ?? '').trim();
+        if (!rewardId) return reply.code(400).send({ error: 'rewardId is required.' });
+
+        const note = typeof body.note === 'string' && body.note.trim()
+            ? body.note.trim().slice(0, 300)
+            : null;
+
+        const result = await db.transaction(async (tx) => {
+            // Serialize redemption requests per user to prevent double-submit XP overdrafts.
+            await tx
+                .select({ id: schema.users.id })
+                .from(schema.users)
+                .where(eq(schema.users.id, user.id))
+                .for('update');
+
+            const [item] = await tx
+                .select()
+                .from(schema.omsRewardItems)
+                .where(eq(schema.omsRewardItems.id, rewardId))
+                .limit(1);
+
+            if (!item) return { error: 'Reward item not found.', status: 404 as const };
+
+            const [balRow] = await tx
+                .select({
+                    total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+                })
+                .from(schema.omsXpEntries)
+                .where(eq(schema.omsXpEntries.userId, user.id));
+            const [pendingRow] = await tx
+                .select({
+                    total: sql<number>`COALESCE(SUM(${schema.omsRedemptionRequests.xpCost}), 0)::int`,
+                })
+                .from(schema.omsRedemptionRequests)
+                .where(
+                    and(
+                        eq(schema.omsRedemptionRequests.userId, user.id),
+                        eq(schema.omsRedemptionRequests.status, 'pending')
+                    )
+                );
+
+            const requestError = getRedemptionRequestError(
+                item.availability,
+                item.pointsCost,
+                Number(balRow?.total ?? 0),
+                Number(pendingRow?.total ?? 0)
+            );
+            if (requestError) {
+                return { error: requestError, status: 400 as const };
+            }
+
+            const [redemption] = await tx
+                .insert(schema.omsRedemptionRequests)
+                .values({
+                    userId: user.id,
+                    rewardId: item.id,
+                    xpCost: item.pointsCost,
+                    status: 'pending',
+                    note,
+                })
+                .returning();
+
+            return { redemption };
+        });
+
+        if ('error' in result && result.error) {
+            return reply.code(result.status).send({ error: result.error });
+        }
+        return reply.code(201).send({ redemption: result.redemption });
+    }
+
+    instance.post('/api/oms/rewards/redeem', { preHandler: requireOmsAccess }, (req, reply) =>
+        handleRequestRewardRedemption(req, reply)
+    );
+
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/rewards/:id/request',
+        { preHandler: requireOmsAccess },
+        (req, reply) => handleRequestRewardRedemption(req, reply, req.params.id)
+    );
 
     instance.patch<{ Params: { id: string } }>(
         '/api/oms/redemptions/:id',
@@ -1439,6 +1616,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         async (req, reply) => {
             const admin = getAuthUser(req);
             const redemptionId = Number(req.params.id);
+            if (!Number.isInteger(redemptionId) || redemptionId <= 0) {
+                return reply.code(400).send({ error: 'Invalid redemption id.' });
+            }
             const body = (req.body || {}) as { action?: 'approve' | 'reject'; note?: string };
 
             if (body.action !== 'approve' && body.action !== 'reject') {
@@ -1450,7 +1630,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     .select()
                     .from(schema.omsRedemptionRequests)
                     .where(eq(schema.omsRedemptionRequests.id, redemptionId))
-                    .limit(1);
+                    .for('update');
 
                 if (!redemption) return { error: 'Redemption not found.', status: 404 as const };
                 if (redemption.status !== 'pending') {
@@ -1458,6 +1638,14 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 }
 
                 if (body.action === 'approve') {
+                    // Lock the user row so concurrent admin approvals for the same member
+                    // cannot observe the same balance and overdraft OMS XP.
+                    await tx
+                        .select({ id: schema.users.id })
+                        .from(schema.users)
+                        .where(eq(schema.users.id, redemption.userId))
+                        .for('update');
+
                     const [balRow] = await tx
                         .select({
                             total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
@@ -1466,11 +1654,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         .where(eq(schema.omsXpEntries.userId, redemption.userId));
                     const currentBalance = Number(balRow?.total ?? 0);
 
-                    if (currentBalance < redemption.xpCost) {
-                        return {
-                            error: 'User no longer has enough XP for this redemption.',
-                            status: 400 as const,
-                        };
+                    const approvalError = getRedemptionApprovalError(
+                        redemption.status,
+                        currentBalance,
+                        redemption.xpCost
+                    );
+                    if (approvalError) {
+                        return { error: approvalError, status: 400 as const };
                     }
 
                     await tx
@@ -1491,7 +1681,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         status: body.action === 'approve' ? 'approved' : 'rejected',
                         reviewedBy: admin.id,
                         reviewedAt: new Date(),
-                        ...(body.note ? { note: body.note.trim() } : {}),
+                        ...(body.note ? { note: body.note.trim().slice(0, 300) } : {}),
                     })
                     .where(eq(schema.omsRedemptionRequests.id, redemptionId))
                     .returning();

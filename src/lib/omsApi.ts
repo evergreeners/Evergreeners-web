@@ -5,7 +5,8 @@ async function omsFetch<T>(path: string, options: RequestInit = {}): Promise<T> 
     let token: string | null = null;
     try {
         const sessionRes = await authClient.getSession();
-        token = (sessionRes as any)?.data?.session?.token ?? null;
+        const data = (sessionRes as { data?: { session?: { token?: string } } } | null)?.data;
+        token = data?.session?.token ?? null;
     } catch {
         token = null;
     }
@@ -222,6 +223,66 @@ export interface OmsSeasonPayload {
     } | null;
 }
 
+export interface OmsRewardItemDto {
+    id: string;
+    name: string;
+    description: string;
+    category: 'digital' | 'small' | 'mid' | 'premium';
+    categoryLabel: string;
+    pointsCost: number;
+    availability: 'available' | 'limited' | 'coming_soon';
+    image: string;
+    featured: boolean;
+    spec: string | null;
+    sortOrder: number;
+}
+
+export interface OmsMyRedemptionDto {
+    id: number;
+    rewardId: string;
+    xpCost: number;
+    status: 'pending' | 'approved' | 'rejected';
+    note: string | null;
+    createdAt: string;
+    rewardName: string;
+}
+
+export interface OmsAdminRedemptionDto extends OmsMyRedemptionDto {
+    userId: string;
+    userName: string;
+    userUsername: string | null;
+}
+
+export interface OmsRewardsPayload {
+    items: OmsRewardItemDto[];
+    currentUser: {
+        id: string;
+        name: string;
+        role: string | null;
+        xpBalance: number;
+        pendingXp?: number;
+        availableXp: number;
+    } | null;
+    myRedemptions: OmsMyRedemptionDto[];
+    adminRedemptions: OmsAdminRedemptionDto[];
+}
+
+export interface CreateOmsRewardPayload {
+    id?: string;
+    name: string;
+    description: string;
+    category: 'digital' | 'small' | 'mid' | 'premium';
+    categoryLabel?: string;
+    pointsCost: number;
+    availability?: 'available' | 'limited' | 'coming_soon';
+    image: string;
+    featured?: boolean;
+    spec?: string | null;
+    sortOrder?: number;
+}
+
+export type UpdateOmsRewardPayload = Partial<Omit<CreateOmsRewardPayload, 'id'>>;
+
 export const omsApi = {
     getSeason: (seasonId?: number) =>
         omsFetch<OmsSeasonPayload>(seasonId ? `/api/oms/season?seasonId=${seasonId}` : '/api/oms/season'),
@@ -306,16 +367,27 @@ export const omsApi = {
 
     getMyXp: () => omsFetch<OmsMyXpResponse>('/api/oms/me/xp'),
 
-    getRewards: () =>
-        omsFetch<{
-            items: any[];
-            currentUser: { id: string; name: string; role: string | null; xpBalance: number; availableXp: number } | null;
-            myRedemptions: any[];
-            adminRedemptions: any[];
-        }>('/api/oms/rewards'),
+    getRewards: () => omsFetch<OmsRewardsPayload>('/api/oms/rewards'),
+
+    createReward: (payload: CreateOmsRewardPayload) =>
+        omsFetch<{ item: OmsRewardItemDto }>('/api/oms/rewards', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    updateReward: (rewardId: string, payload: UpdateOmsRewardPayload) =>
+        omsFetch<{ item: OmsRewardItemDto }>(`/api/oms/rewards/${encodeURIComponent(rewardId)}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        }),
+
+    deleteReward: (rewardId: string) =>
+        omsFetch<{ ok: boolean; id: string }>(`/api/oms/rewards/${encodeURIComponent(rewardId)}`, {
+            method: 'DELETE',
+        }),
 
     redeemReward: (rewardId: string, note?: string) =>
-        omsFetch('/api/oms/rewards/redeem', {
+        omsFetch<{ redemption: OmsMyRedemptionDto }>('/api/oms/rewards/redeem', {
             method: 'POST',
             body: JSON.stringify({ rewardId, note }),
         }),
