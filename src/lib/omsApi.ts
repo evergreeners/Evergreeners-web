@@ -162,7 +162,10 @@ export interface OmsLeaderboardRow {
     name: string;
     username: string | null;
     image: string | null;
+    /** All-time ledger balance, including XP carried over from earlier seasons. */
     totalXp: number;
+    /** XP entries earned in the selected season. Falls back to totalXp for older payloads. */
+    seasonXp?: number;
     wins: number;
     battlesCompleted: number;
     judgedCount: number;
@@ -360,10 +363,31 @@ export const omsApi = {
         seasonId: number,
         payload: { memberAId: number; memberBId: number; title: string; format: 'debate' | 'podcast'; recordingUrl?: string }
     ) =>
-        omsFetch(`/api/oms/seasons/${seasonId}/episodes`, {
+        omsFetch<{
+            episode: OmsEpisodeInfo;
+            deduplicated: boolean;
+        }>(`/api/oms/seasons/${seasonId}/episodes`, {
             method: 'POST',
             body: JSON.stringify(payload),
         }),
+
+    getLeaderboard: (seasonId: number) =>
+        omsFetch<{
+            seasonId: number;
+            season: OmsSeasonInfo;
+            leaderboard: OmsLeaderboardRow[];
+            currentUser: {
+                id: string;
+                name: string;
+                email: string;
+                username: string | null;
+                image: string | null;
+                role: string | null;
+                xpBalance: number;
+                seasonXp: number;
+                memberId: number | null;
+            } | null;
+        }>(`/api/oms/seasons/${seasonId}/leaderboard`),
 
     getMyXp: () => omsFetch<OmsMyXpResponse>('/api/oms/me/xp'),
 
