@@ -21,6 +21,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { omsApi, type OmsBattleInfo, type OmsSeasonPayload } from '@/lib/omsApi';
+import {
+    formatScoreSubmitToast,
+    getParticipantName,
+    validateJudgeScoreForm,
+} from '@/lib/omsBattle';
 import { useSession } from '@/lib/auth-client';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { Button } from '@/components/ui/button';
@@ -96,6 +101,7 @@ export default function OmsSeason() {
     const [topicForm, setTopicForm] = useState({ topic: '', category: '', scheduledAt: '' });
     const [scheduleInput, setScheduleInput] = useState('');
     const [scoreForm, setScoreForm] = useState({ scoreA: '', scoreB: '', feedback: '' });
+    const [forfeitConfirmMemberId, setForfeitConfirmMemberId] = useState<number | null>(null);
 
     // Fixtures filters
     const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -161,6 +167,7 @@ export default function OmsSeason() {
             scheduledAt: battle.scheduledAt ? battle.scheduledAt.slice(0, 16) : '',
         });
         setScheduleInput(battle.scheduledAt ? battle.scheduledAt.slice(0, 16) : '');
+        setForfeitConfirmMemberId(null);
         const myExistingScore = battle.scores.find(
             (s) => s.judgeMemberId === currentUser?.memberId
         );
@@ -400,14 +407,22 @@ export default function OmsSeason() {
 
     const handleSubmitScore = async () => {
         if (!selectedBattle) return;
+        const validation = validateJudgeScoreForm(scoreForm);
+        if (!validation.ok || !validation.value) {
+            toast.error(validation.error ?? 'Enter valid scores and feedback');
+            return;
+        }
         setBusy(true);
         try {
-            await omsApi.submitScore(selectedBattle.id, {
-                scoreA: Number(scoreForm.scoreA),
-                scoreB: Number(scoreForm.scoreB),
-                feedback: scoreForm.feedback,
-            });
-            toast.success('Score saved');
+            const result = await omsApi.submitScore(selectedBattle.id, validation.value);
+            toast.success(
+                formatScoreSubmitToast(result, {
+                    memberAId: selectedBattle.memberAId,
+                    memberBId: selectedBattle.memberBId,
+                    memberAName: selectedBattle.memberA?.displayName ?? 'Member A',
+                    memberBName: selectedBattle.memberB?.displayName ?? 'Member B',
+                })
+            );
             await loadSeason(activeSeason?.id);
         } catch (err: any) {
             toast.error(err.message);
@@ -421,7 +436,15 @@ export default function OmsSeason() {
         setBusy(true);
         try {
             await omsApi.recordForfeit(selectedBattle.id, forfeitMemberId);
-            toast.success('Forfeit recorded');
+            const forfeitedName = getParticipantName(
+                forfeitMemberId,
+                selectedBattle.memberAId,
+                selectedBattle.memberBId,
+                selectedBattle.memberA?.displayName ?? 'Member A',
+                selectedBattle.memberB?.displayName ?? 'Member B'
+            );
+            setForfeitConfirmMemberId(null);
+            toast.success(`Forfeit recorded for ${forfeitedName}`);
             await loadSeason(activeSeason?.id);
         } catch (err: any) {
             toast.error(err.message);
@@ -502,14 +525,38 @@ export default function OmsSeason() {
                             <div className="font-semibold text-white">
                                 {battle.memberAAvgScore?.toFixed(1)} – {battle.memberBAvgScore?.toFixed(1)}
                             </div>
-                            <div className="text-emerald-400">
+                            <div className={battle.winnerMemberId ? 'text-emerald-400' : 'text-zinc-400'}>
                                 {battle.winnerMemberId
                                     ? `${
                                           battle.winnerMemberId === battle.memberAId
                                               ? battle.memberA?.displayName
                                               : battle.memberB?.displayName
                                       } won`
-                                    : 'Tie'}
+                                    : 'Tie · no win bonus'}
+                            </div>
+                        </div>
+                    )}
+                    {battle.status === 'forfeit' && (
+                        <div className="text-right text-xs">
+                            <div className="text-red-300">
+                                {getParticipantName(
+                                    battle.forfeitedByMemberId,
+                                    battle.memberAId,
+                                    battle.memberBId,
+                                    battle.memberA?.displayName ?? 'Member A',
+                                    battle.memberB?.displayName ?? 'Member B'
+                                )}{' '}
+                                forfeited
+                            </div>
+                            <div className="text-emerald-400">
+                                {getParticipantName(
+                                    battle.winnerMemberId,
+                                    battle.memberAId,
+                                    battle.memberBId,
+                                    battle.memberA?.displayName ?? 'Member A',
+                                    battle.memberB?.displayName ?? 'Member B'
+                                )}{' '}
+                                won
                             </div>
                         </div>
                     )}
@@ -522,15 +569,45 @@ export default function OmsSeason() {
         );
     };
 
-    const modalIsPicker =
-        selectedBattle && (currentUser?.memberId === selectedBattle.topicPickerId || isAdmin);
-    const modalIsParticipant =
+    const modalIsParticipant = Boolean(
         selectedBattle &&
-        (currentUser?.memberId === selectedBattle.memberAId ||
-            currentUser?.memberId === selectedBattle.memberBId);
-    const modalIsJudge =
+            currentUser?.memberId !== null &&
+            currentUser?.memberId !== undefined &&
+            (currentUser.memberId === selectedBattle.memberAId ||
+                currentUser.memberId === selectedBattle.memberBId)
+    );
+    const modalIsPicker = Boolean(
+        selectedBattle && (currentUser?.memberId === selectedBattle.topicPickerId || isAdmin)
+    );
+    const modalIsJudge = Boolean(
         selectedBattle &&
-        selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId);
+            !modalIsParticipant &&
+            selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId)
+    );
+    const myBattleScore =
+        selectedBattle?.scores.find((s) => s.judgeMemberId === currentUser?.memberId) ?? null;
+
+    const forfeitTargetName = selectedBattle
+        ? getParticipantName(
+              forfeitConfirmMemberId,
+              selectedBattle.memberAId,
+              selectedBattle.memberBId,
+              selectedBattle.memberA?.displayName ?? 'Member A',
+              selectedBattle.memberB?.displayName ?? 'Member B'
+          )
+        : '';
+
+    const forfeitWinnerName = selectedBattle
+        ? getParticipantName(
+              forfeitConfirmMemberId === selectedBattle.memberAId
+                  ? selectedBattle.memberBId
+                  : selectedBattle.memberAId,
+              selectedBattle.memberAId,
+              selectedBattle.memberBId,
+              selectedBattle.memberA?.displayName ?? 'Member A',
+              selectedBattle.memberB?.displayName ?? 'Member B'
+          )
+        : '';
 
     return (
         <div className="min-h-screen bg-[#07090b] text-zinc-100">
@@ -1251,8 +1328,11 @@ export default function OmsSeason() {
                                                               ? selectedBattle.memberA?.displayName
                                                               : selectedBattle.memberB?.displayName
                                                       }`
-                                                    : 'Tie'}
+                                                    : 'Tie — no win bonus'}
                                             </span>
+                                        </div>
+                                        <div className="text-[11px] text-zinc-500">
+                                            Judge scores submitted: {selectedBattle.scores.length}/2
                                         </div>
                                         {selectedBattle.scores.map((s) => (
                                             <div
@@ -1267,11 +1347,30 @@ export default function OmsSeason() {
                                 )}
 
                                 {selectedBattle.status === 'forfeit' && (
-                                    <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">
-                                        Forfeit recorded. Winner:{' '}
-                                        {selectedBattle.winnerMemberId === selectedBattle.memberAId
-                                            ? selectedBattle.memberA?.displayName
-                                            : selectedBattle.memberB?.displayName}
+                                    <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300 space-y-1">
+                                        <div className="font-semibold text-red-200">
+                                            Forfeit recorded
+                                        </div>
+                                        <div>
+                                            Forfeited by:{' '}
+                                            {getParticipantName(
+                                                selectedBattle.forfeitedByMemberId,
+                                                selectedBattle.memberAId,
+                                                selectedBattle.memberBId,
+                                                selectedBattle.memberA?.displayName ?? 'Member A',
+                                                selectedBattle.memberB?.displayName ?? 'Member B'
+                                            )}
+                                        </div>
+                                        <div>
+                                            Winner:{' '}
+                                            {getParticipantName(
+                                                selectedBattle.winnerMemberId,
+                                                selectedBattle.memberAId,
+                                                selectedBattle.memberBId,
+                                                selectedBattle.memberA?.displayName ?? 'Member A',
+                                                selectedBattle.memberB?.displayName ?? 'Member B'
+                                            )}
+                                        </div>
                                     </div>
                                 )}
 
@@ -1361,6 +1460,22 @@ export default function OmsSeason() {
                                                     <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                                                         Judge Scoring (0–100)
                                                     </h3>
+                                                    {selectedBattle.scores.length > 0 && (
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-900/40 px-3 py-2 text-xs text-zinc-400">
+                                                            <span>
+                                                                Judge scores submitted:{' '}
+                                                                {selectedBattle.scores.length}/2
+                                                            </span>
+                                                            {myBattleScore && (
+                                                                <span className="text-emerald-400">
+                                                                    Your score is saved
+                                                                    {selectedBattle.scores.length < 2
+                                                                        ? ' — waiting for the other judge'
+                                                                        : ''}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     <div className="grid gap-2 sm:grid-cols-2">
                                                         <Input
                                                             type="number"
@@ -1392,7 +1507,7 @@ export default function OmsSeason() {
                                                         />
                                                     </div>
                                                     <Textarea
-                                                        placeholder="Short feedback for both challengers..."
+                                                        placeholder="Short feedback for both challengers (challenge the idea, not the person)..."
                                                         value={scoreForm.feedback}
                                                         onChange={(e) =>
                                                             setScoreForm((p) => ({
@@ -1410,27 +1525,97 @@ export default function OmsSeason() {
                                                             className="bg-emerald-500 text-black hover:bg-emerald-400"
                                                         >
                                                             <Gavel className="h-3.5 w-3.5 mr-1.5" />
-                                                            Save Judge Score
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            disabled={busy}
-                                                            onClick={() => handleForfeit(selectedBattle.memberAId)}
-                                                            className="text-xs text-red-400 hover:text-red-300"
-                                                        >
-                                                            Forfeit: {selectedBattle.memberA?.displayName}
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            disabled={busy}
-                                                            onClick={() => handleForfeit(selectedBattle.memberBId)}
-                                                            className="text-xs text-red-400 hover:text-red-300"
-                                                        >
-                                                            Forfeit: {selectedBattle.memberB?.displayName}
+                                                            {myBattleScore
+                                                                ? 'Update Judge Score'
+                                                                : 'Save Judge Score'}
                                                         </Button>
                                                     </div>
+                                                </div>
+                                            )}
+
+                                            {(modalIsJudge || isAdmin) && (
+                                                <div className="space-y-2 border-t border-zinc-800/70 pt-2.5">
+                                                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                                                        Record Forfeit
+                                                    </div>
+                                                    {forfeitConfirmMemberId === null ? (
+                                                        <div className="space-y-1.5">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        setForfeitConfirmMemberId(
+                                                                            selectedBattle.memberAId
+                                                                        )
+                                                                    }
+                                                                    className="text-xs text-red-400 hover:text-red-300"
+                                                                >
+                                                                    Forfeit:{' '}
+                                                                    {selectedBattle.memberA?.displayName ??
+                                                                        'Member A'}
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        setForfeitConfirmMemberId(
+                                                                            selectedBattle.memberBId
+                                                                        )
+                                                                    }
+                                                                    className="text-xs text-red-400 hover:text-red-300"
+                                                                >
+                                                                    Forfeit:{' '}
+                                                                    {selectedBattle.memberB?.displayName ??
+                                                                        'Member B'}
+                                                                </Button>
+                                                            </div>
+                                                            <p className="text-[11px] text-zinc-500">
+                                                                Admin/judge override for real emergencies
+                                                                (e.g. a challenger misses their rescheduled
+                                                                date).
+                                                            </p>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3">
+                                                            <p className="text-xs text-red-200">
+                                                                Record a forfeit for{' '}
+                                                                <strong>{forfeitTargetName}</strong>?{' '}
+                                                                {forfeitWinnerName} will be marked winner;
+                                                                {forfeitTargetName} will receive no XP.
+                                                                Only use this after a missed rescheduled
+                                                                date, or as an admin/judge override for a
+                                                                real emergency.
+                                                            </p>
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        setForfeitConfirmMemberId(null)
+                                                                    }
+                                                                    className="border-zinc-700 text-zinc-300"
+                                                                >
+                                                                    Cancel
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        handleForfeit(
+                                                                            forfeitConfirmMemberId
+                                                                        )
+                                                                    }
+                                                                    className="bg-red-500 text-black hover:bg-red-400"
+                                                                >
+                                                                    Confirm Forfeit
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             )}
                                         </div>
