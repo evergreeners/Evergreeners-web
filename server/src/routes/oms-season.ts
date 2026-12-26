@@ -2,7 +2,25 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, asc, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
-import { getAuthenticatedUser, requireAdmin, requireAuth } from '../lib/session.js';
+import { getAuthenticatedUser } from '../lib/session.js';
+import { createNotification } from '../lib/notifications.js';
+import {
+    sendOmsBattleResultEmail,
+    sendOmsRedemptionReviewedEmail,
+    sendOmsSeasonDrawnEmail,
+    sendOmsTopicReviewedEmail,
+    sendOmsTopicSubmittedEmail,
+} from '../lib/email.js';
+import { createOmsNotifier } from '../lib/oms-notifications.js';
+import { createOmsPreHandlers, getRequestAuthUser } from '../lib/oms-access.js';
+import {
+    createAddSeasonMemberHandler,
+    createRemoveSeasonMemberHandler,
+    createRequestRewardRedemptionHandler,
+    createReviewRedemptionHandler,
+    createSubmitBattleScoreHandler,
+    type RewardRedemptionRepo,
+} from '../lib/oms-api-handlers.js';
 import {
     generateReturnMatchesDraw,
     generateSeasonDraw,
@@ -12,12 +30,8 @@ import {
     type DrawnPairing,
 } from '../lib/oms-draw.js';
 import {
-    computeFinalBattleResult,
     getBattleForfeitStateError,
-    getBattleScoringStateError,
-    isBattleParticipant,
     isValidJudgePairForBattle,
-    parseJudgeScoreSubmission,
     resolveForfeitOutcome,
 } from '../lib/oms-battle.js';
 import {
@@ -29,45 +43,50 @@ import { ensureOmsRewardsSeeded } from '../lib/oms-rewards-seed.js';
 import {
     buildRewardSlug,
     computeAvailableXp,
-    getRedemptionApprovalError,
-    getRedemptionRequestError,
     parseCreateRewardInput,
     parseUpdateRewardInput,
 } from '../lib/oms-rewards.js';
 import { findDuplicateEpisode, parseEpisodeInput } from '../lib/oms-episodes.js';
 import { buildOmsLeaderboardRows } from '../lib/oms-leaderboard.js';
-import {
-    planEpisodeXp,
-    planForfeitBattleXp,
-    planScoredBattleXp,
-} from '../lib/oms-xp.js';
+import { planEpisodeXp, planForfeitBattleXp } from '../lib/oms-xp.js';
 
-type AuthUser = NonNullable<Awaited<ReturnType<typeof getAuthenticatedUser>>>;
+const getAuthUser = getRequestAuthUser;
 
-function getAuthUser(req: FastifyRequest): AuthUser {
-    return (req as FastifyRequest & { authUser: AuthUser }).authUser;
-}
-
-async function requireOmsAccess(req: FastifyRequest, reply: FastifyReply) {
-    const user = await getAuthenticatedUser(req);
-    if (!user) {
-        return reply.status(401).send({ error: 'Authentication required' });
-    }
-    if (user.role !== 'admin') {
+const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
+    getAuthenticatedUser,
+    hasOmsMembership: async (userId: string) => {
         const [membership] = await db
             .select({ id: schema.omsMembers.id })
             .from(schema.omsMembers)
-            .where(eq(schema.omsMembers.userId, user.id))
+            .where(eq(schema.omsMembers.userId, userId))
             .limit(1);
-        if (!membership) {
-            return reply.status(403).send({
-                error: 'OMS access is restricted to members assigned by an admin.',
-                code: 'OMS_NOT_ASSIGNED',
-            });
-        }
-    }
-    (req as FastifyRequest & { authUser: AuthUser }).authUser = user;
-}
+        return Boolean(membership);
+    },
+});
+
+const omsNotifier = createOmsNotifier({
+    createNotification,
+    loadUsersByIds: async (userIds: string[]) => {
+        if (userIds.length === 0) return [];
+        return db
+            .select({
+                id: schema.users.id,
+                name: schema.users.name,
+                username: schema.users.username,
+                email: schema.users.email,
+                emailNotifications: schema.users.emailNotifications,
+            })
+            .from(schema.users)
+            .where(inArray(schema.users.id, userIds));
+    },
+    emails: {
+        sendSeasonDrawn: sendOmsSeasonDrawnEmail,
+        sendTopicSubmitted: sendOmsTopicSubmittedEmail,
+        sendTopicReviewed: sendOmsTopicReviewedEmail,
+        sendBattleResult: sendOmsBattleResultEmail,
+        sendRedemptionReviewed: sendOmsRedemptionReviewedEmail,
+    },
+});
 
 async function getUserXpBalance(userId: string): Promise<number> {
     const [row] = await db
@@ -456,71 +475,41 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         return reply.code(201).send({ season: created });
     });
 
-    instance.post<{ Params: { id: string } }>(
-        '/api/oms/seasons/:id/members',
-        { preHandler: requireAdmin },
-        async (req, reply) => {
-            const admin = getAuthUser(req);
-            const seasonId = Number(req.params.id);
-            const body = (req.body || {}) as { userId?: string; displayName?: string };
-            if (!Number.isInteger(seasonId) || !body.userId) {
-                return reply.code(400).send({ error: 'seasonId and userId are required.' });
-            }
-
+    const rosterRepo = {
+        findSeason: async (seasonId: number) => {
             const [season] = await db
-                .select()
+                .select({
+                    id: schema.omsSeasons.id,
+                    lockedAt: schema.omsSeasons.lockedAt,
+                    status: schema.omsSeasons.status,
+                })
                 .from(schema.omsSeasons)
                 .where(eq(schema.omsSeasons.id, seasonId))
                 .limit(1);
-
-            if (!season) return reply.code(404).send({ error: 'Season not found.' });
-            if (season.lockedAt !== null || season.status !== 'draft') {
-                return reply
-                    .code(400)
-                    .send({ error: 'Roster is locked. Nobody can be added after the lock.' });
-            }
-
+            return season ?? null;
+        },
+        findUser: async (userId: string) => {
             const [user] = await db
                 .select({ id: schema.users.id, name: schema.users.name })
                 .from(schema.users)
-                .where(eq(schema.users.id, body.userId))
+                .where(eq(schema.users.id, userId))
                 .limit(1);
-
-            if (!user) return reply.code(404).send({ error: 'User not found.' });
-
+            return user ?? null;
+        },
+        insertMember: async (input: {
+            seasonId: number;
+            userId: string;
+            displayName: string;
+            addedBy: string;
+        }) => {
             const [member] = await db
                 .insert(schema.omsMembers)
-                .values({
-                    seasonId,
-                    userId: body.userId,
-                    displayName: (body.displayName ?? user.name).trim(),
-                    addedBy: admin.id,
-                })
+                .values(input)
                 .onConflictDoNothing()
                 .returning();
-
-            return reply.code(201).send({ member: member ?? { seasonId, userId: body.userId } });
-        }
-    );
-
-    instance.delete<{ Params: { id: string; userId: string } }>(
-        '/api/oms/seasons/:id/members/:userId',
-        { preHandler: requireAdmin },
-        async (req, reply) => {
-            const seasonId = Number(req.params.id);
-            const { userId } = req.params;
-
-            const [season] = await db
-                .select()
-                .from(schema.omsSeasons)
-                .where(eq(schema.omsSeasons.id, seasonId))
-                .limit(1);
-
-            if (!season) return reply.code(404).send({ error: 'Season not found.' });
-            if (season.lockedAt !== null || season.status !== 'draft') {
-                return reply.code(400).send({ error: 'Roster is locked and cannot be modified.' });
-            }
-
+            return member ?? null;
+        },
+        deleteMember: async (seasonId: number, userId: string) => {
             await db
                 .delete(schema.omsMembers)
                 .where(
@@ -529,9 +518,19 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         eq(schema.omsMembers.userId, userId)
                     )
                 );
+        },
+    };
 
-            return reply.send({ ok: true });
-        }
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/members',
+        { preHandler: requireAdmin },
+        createAddSeasonMemberHandler(rosterRepo)
+    );
+
+    instance.delete<{ Params: { id: string; userId: string } }>(
+        '/api/oms/seasons/:id/members/:userId',
+        { preHandler: requireAdmin },
+        createRemoveSeasonMemberHandler(rosterRepo)
     );
 
     // ─── Admin: Lock Season & Run Random Draw ─────────────────────────────────
@@ -743,6 +742,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 }
             });
 
+            await omsNotifier.notifySeasonDrawn({
+                seasonName: season.name,
+                pairingsCount: drawn.length,
+                memberUserIds: members.map((m) => m.userId),
+            });
+
             return reply.send({ ok: true, pairingsCreated: drawn.length });
         }
     );
@@ -837,6 +842,26 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .where(eq(schema.omsBattles.id, battleId))
                 .returning();
 
+            try {
+                const assignedJudges = await db
+                    .select({ userId: schema.omsMembers.userId })
+                    .from(schema.omsJudgeAssignments)
+                    .innerJoin(
+                        schema.omsMembers,
+                        eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                    )
+                    .where(eq(schema.omsJudgeAssignments.battleId, battleId));
+
+                await omsNotifier.notifyTopicSubmitted({
+                    topic,
+                    category,
+                    submittedByName: user.name || user.username || 'A member',
+                    judgeUserIds: assignedJudges.map((j) => j.userId),
+                });
+            } catch (err) {
+                console.error('Failed to send topic submitted notifications:', err);
+            }
+
             return reply.send({ battle: updated });
         }
     );
@@ -872,9 +897,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     id: schema.omsBattles.id,
                     topic: schema.omsBattles.topic,
                     seasonStatus: schema.omsSeasons.status,
+                    memberAId: schema.omsPairings.memberAId,
+                    memberBId: schema.omsPairings.memberBId,
                 })
                 .from(schema.omsBattles)
                 .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
                 .where(eq(schema.omsBattles.id, battleId))
                 .limit(1);
 
@@ -893,6 +921,22 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 })
                 .where(eq(schema.omsBattles.id, battleId))
                 .returning();
+
+            try {
+                const participants = await db
+                    .select({ userId: schema.omsMembers.userId })
+                    .from(schema.omsMembers)
+                    .where(inArray(schema.omsMembers.id, [battle.memberAId, battle.memberBId]));
+
+                await omsNotifier.notifyTopicReviewed({
+                    topic: battle.topic,
+                    decision: 'approved',
+                    reviewerName: user.name || user.username || 'A judge',
+                    participantUserIds: participants.map((p) => p.userId),
+                });
+            } catch (err) {
+                console.error('Failed to send topic approved notifications:', err);
+            }
 
             return reply.send({ battle: updated });
         }
@@ -926,9 +970,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     id: schema.omsBattles.id,
                     topic: schema.omsBattles.topic,
                     seasonStatus: schema.omsSeasons.status,
+                    memberAId: schema.omsPairings.memberAId,
+                    memberBId: schema.omsPairings.memberBId,
                 })
                 .from(schema.omsBattles)
                 .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
                 .where(eq(schema.omsBattles.id, battleId))
                 .limit(1);
 
@@ -947,6 +994,22 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 })
                 .where(eq(schema.omsBattles.id, battleId))
                 .returning();
+
+            try {
+                const participants = await db
+                    .select({ userId: schema.omsMembers.userId })
+                    .from(schema.omsMembers)
+                    .where(inArray(schema.omsMembers.id, [battle.memberAId, battle.memberBId]));
+
+                await omsNotifier.notifyTopicReviewed({
+                    topic: battle.topic,
+                    decision: 'changes_requested',
+                    reviewerName: user.name || user.username || 'A judge',
+                    participantUserIds: participants.map((p) => p.userId),
+                });
+            } catch (err) {
+                console.error('Failed to send topic revision notifications:', err);
+            }
 
             return reply.send({ battle: updated });
         }
@@ -1037,204 +1100,114 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     );
 
     // ─── Judging, Scores, Results & Forfeits ──────────────────────────────────
-    async function handleSubmitBattleScore(
-        req: FastifyRequest<{ Params: { id: string } }>,
-        reply: FastifyReply
-    ) {
-        const user = getAuthUser(req);
-        const battleId = Number(req.params.id);
-        if (!Number.isInteger(battleId)) {
-            return reply.code(400).send({ error: 'Invalid battle id.' });
-        }
-
-        const parsedScore = parseJudgeScoreSubmission(
-            (req.body || {}) as {
-                memberAScore?: unknown;
-                memberBScore?: unknown;
-                scoreA?: unknown;
-                scoreB?: unknown;
-                feedback?: unknown;
-            }
-        );
-        if (!parsedScore.ok) {
-            return reply.code(400).send({ error: parsedScore.error });
-        }
-        const { memberAScore, memberBScore, feedback } = parsedScore.value;
-
-        const [battle] = await db
-            .select({
-                id: schema.omsBattles.id,
-                seasonId: schema.omsBattles.seasonId,
-                seasonStatus: schema.omsSeasons.status,
-                status: schema.omsBattles.status,
-                memberAId: schema.omsPairings.memberAId,
-                memberBId: schema.omsPairings.memberBId,
-            })
-            .from(schema.omsBattles)
-            .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
-            .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
-            .where(eq(schema.omsBattles.id, battleId))
-            .limit(1);
-
-        if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
-        if (isSeasonCompleted(battle.seasonStatus)) {
-            return reply.code(400).send({ error: 'Season is completed. Further scoring is locked.' });
-        }
-        const stateError = getBattleScoringStateError(battle.status);
-        if (stateError) return reply.code(400).send({ error: stateError });
-
-        const judges = await db
-            .select({
-                judgeMemberId: schema.omsJudgeAssignments.judgeMemberId,
-                userId: schema.omsMembers.userId,
-            })
-            .from(schema.omsJudgeAssignments)
-            .innerJoin(
-                schema.omsMembers,
-                eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
-            )
-            .where(eq(schema.omsJudgeAssignments.battleId, battleId));
-
-        if (judges.length !== 2) {
-            return reply.code(409).send({
-                error: 'Battle must have exactly 2 assigned judges before scoring.',
-            });
-        }
-
-        const myJudge = judges.find((j) => j.userId === user.id);
-        if (!myJudge) {
-            return reply
-                .code(403)
-                .send({ error: 'Only the 2 assigned judges can score this battle.' });
-        }
-        if (isBattleParticipant(myJudge.judgeMemberId, battle.memberAId, battle.memberBId)) {
-            return reply
-                .code(403)
-                .send({ error: 'A battle participant cannot judge their own battle.' });
-        }
-        if (
-            !isValidJudgePairForBattle(
-                judges.map((judge) => judge.judgeMemberId),
-                battle.memberAId,
-                battle.memberBId
-            )
-        ) {
-            return reply.code(409).send({
-                error: 'Battle judge assignments are invalid; scoring cannot proceed.',
-            });
-        }
-
-        const memberRows = await db
-            .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
-            .from(schema.omsMembers)
-            .where(inArray(schema.omsMembers.id, [battle.memberAId, battle.memberBId]));
-        const memberToUser = new Map(memberRows.map((m) => [m.id, m.userId]));
-        const userA = memberToUser.get(battle.memberAId);
-        const userB = memberToUser.get(battle.memberBId);
-        if (!userA || !userB) {
-            return reply.code(409).send({
-                error: 'Battle participants are missing from the season roster.',
-            });
-        }
-
-        const result = await db.transaction(async (tx) => {
-            // Lock the battle row so two judges submitting concurrently cannot
-            // both finalize from a partial set of scores.
-            const [lockedBattle] = await tx
-                .select({ id: schema.omsBattles.id, status: schema.omsBattles.status })
+    const handleSubmitBattleScore = createSubmitBattleScoreHandler({
+        findBattleContext: async (battleId) => {
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    seasonId: schema.omsBattles.seasonId,
+                    seasonStatus: schema.omsSeasons.status,
+                    status: schema.omsBattles.status,
+                    topic: schema.omsBattles.topic,
+                    memberAId: schema.omsPairings.memberAId,
+                    memberBId: schema.omsPairings.memberBId,
+                })
                 .from(schema.omsBattles)
+                .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
                 .where(eq(schema.omsBattles.id, battleId))
-                .for('update');
-
-            if (!lockedBattle) {
-                return { kind: 'error' as const, status: 404, error: 'Battle not found.' };
-            }
-            const lockedStateError = getBattleScoringStateError(lockedBattle.status);
-            if (lockedStateError) {
-                return { kind: 'error' as const, status: 400, error: lockedStateError };
-            }
-
-            await tx
-                .insert(schema.omsScores)
-                .values({
-                    battleId,
-                    judgeMemberId: myJudge.judgeMemberId,
-                    memberAScore,
-                    memberBScore,
-                    feedback,
+                .limit(1);
+            return battle ?? null;
+        },
+        listAssignedJudges: async (battleId) =>
+            db
+                .select({
+                    judgeMemberId: schema.omsJudgeAssignments.judgeMemberId,
+                    userId: schema.omsMembers.userId,
+                    displayName: schema.omsMembers.displayName,
                 })
-                .onConflictDoUpdate({
-                    target: [schema.omsScores.battleId, schema.omsScores.judgeMemberId],
-                    set: { memberAScore, memberBScore, feedback },
-                });
-
-            const allScores = await tx
-                .select()
-                .from(schema.omsScores)
-                .where(eq(schema.omsScores.battleId, battleId));
-
-            const finalResult = computeFinalBattleResult(
-                allScores,
-                battle.memberAId,
-                battle.memberBId
-            );
-
-            if (!finalResult) {
-                return {
-                    kind: 'saved' as const,
-                    finalized: false,
-                    scoresCount: allScores.length,
-                    requiredScores: 2,
-                };
-            }
-
-            await tx
-                .update(schema.omsBattles)
-                .set({
-                    status: 'completed',
-                    memberAAvgScore: finalResult.memberAAvgScore,
-                    memberBAvgScore: finalResult.memberBAvgScore,
-                    winnerMemberId: finalResult.winnerMemberId,
-                    completedAt: new Date(),
+                .from(schema.omsJudgeAssignments)
+                .innerJoin(
+                    schema.omsMembers,
+                    eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                )
+                .where(eq(schema.omsJudgeAssignments.battleId, battleId)),
+        listBattleParticipants: async ([memberAId, memberBId]) =>
+            db
+                .select({
+                    id: schema.omsMembers.id,
+                    userId: schema.omsMembers.userId,
+                    displayName: schema.omsMembers.displayName,
                 })
-                .where(eq(schema.omsBattles.id, battleId));
-
-            // Unique idempotency keys guarantee re-saving/replaying a final
-            // result never pays the same battle twice. Ties leave
-            // winnerMemberId === null, so no win bonus is awarded.
-            const xpEntries = planScoredBattleXp({
-                battleId,
-                seasonId: battle.seasonId,
-                memberAId: battle.memberAId,
-                memberBId: battle.memberBId,
-                memberAUserId: userA,
-                memberBUserId: userB,
-                winnerMemberId: finalResult.winnerMemberId,
-                judgeUserIds: judges.map((judge) => judge.userId),
-            });
-
-            if (xpEntries.length > 0) {
-                await tx.insert(schema.omsXpEntries).values(xpEntries).onConflictDoNothing();
-            }
-
-            return {
-                kind: 'saved' as const,
-                finalized: true,
-                scoresCount: finalResult.scoresCount,
-                memberAAvgScore: finalResult.memberAAvgScore,
-                memberBAvgScore: finalResult.memberBAvgScore,
-                winnerMemberId: finalResult.winnerMemberId,
-                isTie: finalResult.isTie,
-            };
-        });
-
-        if (result.kind === 'error') {
-            return reply.code(result.status).send({ error: result.error });
-        }
-
-        const { kind: _kind, ...payload } = result;
-        return reply.send({ ok: true, ...payload });
-    }
+                .from(schema.omsMembers)
+                .where(inArray(schema.omsMembers.id, [memberAId, memberBId])),
+        runTransaction: (fn) =>
+            db.transaction((tx) =>
+                fn({
+                    lockBattle: async (battleId) => {
+                        const [lockedBattle] = await tx
+                            .select({ id: schema.omsBattles.id, status: schema.omsBattles.status })
+                            .from(schema.omsBattles)
+                            .where(eq(schema.omsBattles.id, battleId))
+                            .for('update');
+                        return lockedBattle ?? null;
+                    },
+                    upsertScore: async ({
+                        battleId,
+                        judgeMemberId,
+                        memberAScore,
+                        memberBScore,
+                        feedback,
+                    }) => {
+                        await tx
+                            .insert(schema.omsScores)
+                            .values({
+                                battleId,
+                                judgeMemberId,
+                                memberAScore,
+                                memberBScore,
+                                feedback,
+                            })
+                            .onConflictDoUpdate({
+                                target: [schema.omsScores.battleId, schema.omsScores.judgeMemberId],
+                                set: { memberAScore, memberBScore, feedback },
+                            });
+                    },
+                    listBattleScores: async (battleId) =>
+                        tx
+                            .select({
+                                judgeMemberId: schema.omsScores.judgeMemberId,
+                                memberAScore: schema.omsScores.memberAScore,
+                                memberBScore: schema.omsScores.memberBScore,
+                                feedback: schema.omsScores.feedback,
+                            })
+                            .from(schema.omsScores)
+                            .where(eq(schema.omsScores.battleId, battleId)),
+                    finalizeBattle: async ({
+                        battleId,
+                        memberAAvgScore,
+                        memberBAvgScore,
+                        winnerMemberId,
+                        completedAt,
+                    }) => {
+                        await tx
+                            .update(schema.omsBattles)
+                            .set({
+                                status: 'completed',
+                                memberAAvgScore,
+                                memberBAvgScore,
+                                winnerMemberId,
+                                completedAt,
+                            })
+                            .where(eq(schema.omsBattles.id, battleId));
+                    },
+                    insertXpEntriesIdempotently: async (entries) => {
+                        await tx.insert(schema.omsXpEntries).values(entries).onConflictDoNothing();
+                    },
+                })
+            ),
+        notifier: omsNotifier,
+    });
 
     instance.post<{ Params: { id: string } }>(
         '/api/oms/battles/:id/scores',
@@ -1265,6 +1238,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 seasonId: schema.omsBattles.seasonId,
                 seasonStatus: schema.omsSeasons.status,
                 status: schema.omsBattles.status,
+                topic: schema.omsBattles.topic,
                 memberAId: schema.omsPairings.memberAId,
                 memberBId: schema.omsPairings.memberBId,
             })
@@ -1306,11 +1280,17 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             return reply.code(400).send({ error: outcome.error });
         }
 
-        const [winnerMember] = await db
-            .select({ userId: schema.omsMembers.userId })
+        const participants = await db
+            .select({
+                id: schema.omsMembers.id,
+                userId: schema.omsMembers.userId,
+                displayName: schema.omsMembers.displayName,
+            })
             .from(schema.omsMembers)
-            .where(eq(schema.omsMembers.id, outcome.winnerMemberId))
-            .limit(1);
+            .where(inArray(schema.omsMembers.id, [battle.memberAId, battle.memberBId]));
+        const participantById = new Map(participants.map((p) => [p.id, p]));
+        const winnerMember = participantById.get(outcome.winnerMemberId);
+        const forfeitedMember = participantById.get(outcome.forfeitedByMemberId);
 
         const result = await db.transaction(async (tx) => {
             const [lockedBattle] = await tx
@@ -1354,6 +1334,21 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         if (result.kind === 'error') {
             return reply.code(result.status).send({ error: result.error });
+        }
+
+        try {
+            const memberA = participantById.get(battle.memberAId);
+            const memberB = participantById.get(battle.memberBId);
+            await omsNotifier.notifyBattleForfeit({
+                topic: battle.topic,
+                memberAName: memberA?.displayName ?? 'Challenger A',
+                memberBName: memberB?.displayName ?? 'Challenger B',
+                winnerName: winnerMember?.displayName ?? null,
+                forfeitedByName: forfeitedMember?.displayName ?? null,
+                participantUserIds: participants.map((p) => p.userId),
+            });
+        } catch (err) {
+            console.error('Failed to send battle forfeit notifications:', err);
         }
 
         return reply.send({
@@ -1690,84 +1685,109 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
     );
 
-    async function handleRequestRewardRedemption(
-        req: FastifyRequest,
-        reply: FastifyReply,
-        rewardIdOverride?: string
-    ) {
-        await ensureOmsRewardsSeeded();
-        const user = getAuthUser(req);
-        const body = (req.body || {}) as { rewardId?: string; note?: string };
-        const rewardId = (rewardIdOverride ?? body.rewardId ?? '').trim();
-        if (!rewardId) return reply.code(400).send({ error: 'rewardId is required.' });
-
-        const note = typeof body.note === 'string' && body.note.trim()
-            ? body.note.trim().slice(0, 300)
-            : null;
-
-        const result = await db.transaction(async (tx) => {
-            // Serialize redemption requests per user to prevent double-submit XP overdrafts.
-            await tx
-                .select({ id: schema.users.id })
-                .from(schema.users)
-                .where(eq(schema.users.id, user.id))
-                .for('update');
-
-            const [item] = await tx
-                .select()
+    const rewardRedemptionRepo: RewardRedemptionRepo = {
+        ensureRewardsSeeded: ensureOmsRewardsSeeded,
+        findRewardName: async (rewardId) => {
+            const [item] = await db
+                .select({ name: schema.omsRewardItems.name })
                 .from(schema.omsRewardItems)
                 .where(eq(schema.omsRewardItems.id, rewardId))
                 .limit(1);
-
-            if (!item) return { error: 'Reward item not found.', status: 404 as const };
-
-            const [balRow] = await tx
-                .select({
-                    total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+            return item?.name ?? null;
+        },
+        runTransaction: (fn) =>
+            db.transaction((tx) =>
+                fn({
+                    lockUser: async (userId) => {
+                        await tx
+                            .select({ id: schema.users.id })
+                            .from(schema.users)
+                            .where(eq(schema.users.id, userId))
+                            .for('update');
+                    },
+                    findRewardItem: async (rewardId) => {
+                        const [item] = await tx
+                            .select({
+                                id: schema.omsRewardItems.id,
+                                name: schema.omsRewardItems.name,
+                                availability: schema.omsRewardItems.availability,
+                                pointsCost: schema.omsRewardItems.pointsCost,
+                            })
+                            .from(schema.omsRewardItems)
+                            .where(eq(schema.omsRewardItems.id, rewardId))
+                            .limit(1);
+                        return item ?? null;
+                    },
+                    getUserXpBalance: async (userId) => {
+                        const [balRow] = await tx
+                            .select({
+                                total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+                            })
+                            .from(schema.omsXpEntries)
+                            .where(eq(schema.omsXpEntries.userId, userId));
+                        return Number(balRow?.total ?? 0);
+                    },
+                    getUserPendingRedemptionXp: async (userId) => {
+                        const [pendingRow] = await tx
+                            .select({
+                                total: sql<number>`COALESCE(SUM(${schema.omsRedemptionRequests.xpCost}), 0)::int`,
+                            })
+                            .from(schema.omsRedemptionRequests)
+                            .where(
+                                and(
+                                    eq(schema.omsRedemptionRequests.userId, userId),
+                                    eq(schema.omsRedemptionRequests.status, 'pending')
+                                )
+                            );
+                        return Number(pendingRow?.total ?? 0);
+                    },
+                    insertRedemptionRequest: async (input) => {
+                        const [redemption] = await tx
+                            .insert(schema.omsRedemptionRequests)
+                            .values(input)
+                            .returning();
+                        return redemption;
+                    },
+                    lockRedemption: async (redemptionId) => {
+                        const [redemption] = await tx
+                            .select()
+                            .from(schema.omsRedemptionRequests)
+                            .where(eq(schema.omsRedemptionRequests.id, redemptionId))
+                            .for('update');
+                        return redemption ?? null;
+                    },
+                    insertRedemptionXpDeductionIdempotently: async (entry) => {
+                        await tx
+                            .insert(schema.omsXpEntries)
+                            .values(entry)
+                            .onConflictDoNothing();
+                    },
+                    updateRedemptionDecision: async ({
+                        redemptionId,
+                        status,
+                        reviewedBy,
+                        reviewedAt,
+                        note,
+                    }) => {
+                        const [updated] = await tx
+                            .update(schema.omsRedemptionRequests)
+                            .set({
+                                status,
+                                reviewedBy,
+                                reviewedAt,
+                                ...(note ? { note } : {}),
+                            })
+                            .where(eq(schema.omsRedemptionRequests.id, redemptionId))
+                            .returning();
+                        return updated;
+                    },
                 })
-                .from(schema.omsXpEntries)
-                .where(eq(schema.omsXpEntries.userId, user.id));
-            const [pendingRow] = await tx
-                .select({
-                    total: sql<number>`COALESCE(SUM(${schema.omsRedemptionRequests.xpCost}), 0)::int`,
-                })
-                .from(schema.omsRedemptionRequests)
-                .where(
-                    and(
-                        eq(schema.omsRedemptionRequests.userId, user.id),
-                        eq(schema.omsRedemptionRequests.status, 'pending')
-                    )
-                );
+            ),
+        notifier: omsNotifier,
+    };
 
-            const requestError = getRedemptionRequestError(
-                item.availability,
-                item.pointsCost,
-                Number(balRow?.total ?? 0),
-                Number(pendingRow?.total ?? 0)
-            );
-            if (requestError) {
-                return { error: requestError, status: 400 as const };
-            }
-
-            const [redemption] = await tx
-                .insert(schema.omsRedemptionRequests)
-                .values({
-                    userId: user.id,
-                    rewardId: item.id,
-                    xpCost: item.pointsCost,
-                    status: 'pending',
-                    note,
-                })
-                .returning();
-
-            return { redemption };
-        });
-
-        if ('error' in result && result.error) {
-            return reply.code(result.status).send({ error: result.error });
-        }
-        return reply.code(201).send({ redemption: result.redemption });
-    }
+    const handleRequestRewardRedemption = createRequestRewardRedemptionHandler(rewardRedemptionRepo);
+    const handleReviewRedemption = createReviewRedemptionHandler(rewardRedemptionRepo);
 
     instance.post('/api/oms/rewards/redeem', { preHandler: requireOmsAccess }, (req, reply) =>
         handleRequestRewardRedemption(req, reply)
@@ -1782,86 +1802,6 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     instance.patch<{ Params: { id: string } }>(
         '/api/oms/redemptions/:id',
         { preHandler: requireAdmin },
-        async (req, reply) => {
-            const admin = getAuthUser(req);
-            const redemptionId = Number(req.params.id);
-            if (!Number.isInteger(redemptionId) || redemptionId <= 0) {
-                return reply.code(400).send({ error: 'Invalid redemption id.' });
-            }
-            const body = (req.body || {}) as { action?: 'approve' | 'reject'; note?: string };
-
-            if (body.action !== 'approve' && body.action !== 'reject') {
-                return reply.code(400).send({ error: 'action must be "approve" or "reject".' });
-            }
-
-            const result = await db.transaction(async (tx) => {
-                const [redemption] = await tx
-                    .select()
-                    .from(schema.omsRedemptionRequests)
-                    .where(eq(schema.omsRedemptionRequests.id, redemptionId))
-                    .for('update');
-
-                if (!redemption) return { error: 'Redemption not found.', status: 404 as const };
-                if (redemption.status !== 'pending') {
-                    return { error: 'Redemption has already been reviewed.', status: 400 as const };
-                }
-
-                if (body.action === 'approve') {
-                    // Lock the user row so concurrent admin approvals for the same member
-                    // cannot observe the same balance and overdraft OMS XP.
-                    await tx
-                        .select({ id: schema.users.id })
-                        .from(schema.users)
-                        .where(eq(schema.users.id, redemption.userId))
-                        .for('update');
-
-                    const [balRow] = await tx
-                        .select({
-                            total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
-                        })
-                        .from(schema.omsXpEntries)
-                        .where(eq(schema.omsXpEntries.userId, redemption.userId));
-                    const currentBalance = Number(balRow?.total ?? 0);
-
-                    const approvalError = getRedemptionApprovalError(
-                        redemption.status,
-                        currentBalance,
-                        redemption.xpCost
-                    );
-                    if (approvalError) {
-                        return { error: approvalError, status: 400 as const };
-                    }
-
-                    await tx
-                        .insert(schema.omsXpEntries)
-                        .values({
-                            userId: redemption.userId,
-                            amount: -redemption.xpCost,
-                            reason: 'reward_redemption',
-                            redemptionId: redemption.id,
-                            idempotencyKey: `redemption:${redemption.id}:approve`,
-                        })
-                        .onConflictDoNothing();
-                }
-
-                const [updated] = await tx
-                    .update(schema.omsRedemptionRequests)
-                    .set({
-                        status: body.action === 'approve' ? 'approved' : 'rejected',
-                        reviewedBy: admin.id,
-                        reviewedAt: new Date(),
-                        ...(body.note ? { note: body.note.trim().slice(0, 300) } : {}),
-                    })
-                    .where(eq(schema.omsRedemptionRequests.id, redemptionId))
-                    .returning();
-
-                return { redemption: updated };
-            });
-
-            if ('error' in result && result.error) {
-                return reply.code(result.status ?? 400).send({ error: result.error });
-            }
-            return reply.send({ redemption: result.redemption });
-        }
+        handleReviewRedemption
     );
 }

@@ -118,6 +118,7 @@ export function NotificationCenter() {
             case 'leaderboard': return '🏆';
             case 'goal': return '🎯';
             case 'badge': return '🎖️';
+            case 'oms': return '⚔️';
             default: return '🔔';
         }
     };

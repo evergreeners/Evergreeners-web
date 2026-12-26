@@ -16,7 +16,7 @@ export function getVapidPublicKey(): string | null {
 }
 
 export interface NotificationInput {
-    type: string;   // 'goal' | 'quest' | 'badge' | 'streak' | 'leaderboard'
+    type: string;   // 'goal' | 'quest' | 'badge' | 'streak' | 'leaderboard' | 'oms'
     title: string;
     message: string;
     link?: string;
