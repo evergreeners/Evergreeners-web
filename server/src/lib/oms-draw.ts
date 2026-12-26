@@ -5,6 +5,20 @@ export interface DrawnPairing {
     judgeMemberIds: [number, number];
 }
 
+export interface PriorSeasonPairing {
+    userAId: string;
+    userBId: string;
+    topicPickerUserId: string;
+}
+
+/**
+ * Seasons 3+ are return matches of two seasons earlier (S3 -> S1, S4 -> S2, etc.).
+ * Returns null for first-cycle seasons (Season 1 and Season 2).
+ */
+export function getReturnMatchSourceSeasonNumber(seasonNumber: number): number | null {
+    return seasonNumber >= 3 ? seasonNumber - 2 : null;
+}
+
 export const OMS_CATEGORIES = [
     { id: 'tech_innovation', label: 'Tech and innovation' },
     { id: 'business_entrepreneurship', label: 'Business and entrepreneurship' },
@@ -222,4 +236,188 @@ export function generateSeasonDraw(
         topicPickerId: pickers[i],
         judgeMemberIds: battle.judges,
     }));
+}
+
+interface FlowEdge {
+    to: number;
+    rev: number;
+    cap: number;
+}
+
+/**
+ * Assigns 2 distinct non-participating judges to each battle such that every member
+ * judges the exact same number of battles they participate in (e.g. 6 in S3, 4 in S4
+ * for 11 members; 5 in S3, 4 in S4 for 10 members), using randomized-order max-flow.
+ */
+function assignBalancedJudges(
+    memberIds: number[],
+    battles: Array<{ memberAId: number; memberBId: number }>
+): Array<[number, number]> {
+    const memberCount = memberIds.length;
+    const battleCount = battles.length;
+
+    const dutiesPerMember = new Map<number, number>();
+    for (const id of memberIds) dutiesPerMember.set(id, 0);
+    for (const b of battles) {
+        dutiesPerMember.set(b.memberAId, (dutiesPerMember.get(b.memberAId) ?? 0) + 1);
+        dutiesPerMember.set(b.memberBId, (dutiesPerMember.get(b.memberBId) ?? 0) + 1);
+    }
+
+    const SOURCE = 0;
+    const MEMBER_OFFSET = 1;
+    const BATTLE_OFFSET = 1 + memberCount;
+    const SINK = BATTLE_OFFSET + battleCount;
+    const graph: FlowEdge[][] = Array.from({ length: SINK + 1 }, () => []);
+
+    const addEdge = (from: number, to: number, cap: number) => {
+        graph[from].push({ to, rev: graph[to].length, cap });
+        graph[to].push({ to: from, rev: graph[from].length - 1, cap: 0 });
+    };
+
+    const shuffledMembers = shuffle(
+        memberIds.map((id, idx) => ({ id, node: MEMBER_OFFSET + idx }))
+    );
+    const battleIndices = Array.from({ length: battleCount }, (_, i) => i);
+
+    for (const m of shuffledMembers) {
+        const targetDuties = dutiesPerMember.get(m.id) ?? 0;
+        if (targetDuties > 0) {
+            addEdge(SOURCE, m.node, targetDuties);
+        }
+        for (const bIdx of shuffle(battleIndices)) {
+            const b = battles[bIdx];
+            if (b.memberAId !== m.id && b.memberBId !== m.id) {
+                addEdge(m.node, BATTLE_OFFSET + bIdx, 1);
+            }
+        }
+    }
+
+    for (const bIdx of shuffle(battleIndices)) {
+        addEdge(BATTLE_OFFSET + bIdx, SINK, 2);
+    }
+
+    const dfs = (node: number, pushed: number, visited: Uint8Array): number => {
+        if (node === SINK) return pushed;
+        visited[node] = 1;
+        for (const edge of graph[node]) {
+            if (edge.cap > 0 && !visited[edge.to]) {
+                const flow = dfs(edge.to, Math.min(pushed, edge.cap), visited);
+                if (flow > 0) {
+                    edge.cap -= flow;
+                    graph[edge.to][edge.rev].cap += flow;
+                    return flow;
+                }
+            }
+        }
+        return 0;
+    };
+
+    let totalFlow = 0;
+    const expectedFlow = battleCount * 2;
+    while (totalFlow < expectedFlow) {
+        const visited = new Uint8Array(SINK + 1);
+        const pushed = dfs(SOURCE, expectedFlow - totalFlow, visited);
+        if (pushed === 0) break;
+        totalFlow += pushed;
+    }
+
+    if (totalFlow !== expectedFlow) {
+        throw new Error(
+            `Unable to assign balanced non-participating judges (assigned ${totalFlow}/${expectedFlow} slots).`
+        );
+    }
+
+    const judgesByBattle: number[][] = Array.from({ length: battleCount }, () => []);
+    for (let mIdx = 0; mIdx < memberCount; mIdx++) {
+        const memberId = memberIds[mIdx];
+        const node = MEMBER_OFFSET + mIdx;
+        for (const edge of graph[node]) {
+            if (edge.to >= BATTLE_OFFSET && edge.to < SINK && edge.cap === 0) {
+                judgesByBattle[edge.to - BATTLE_OFFSET].push(memberId);
+            }
+        }
+    }
+
+    return judgesByBattle.map((pair) => {
+        if (pair.length !== 2 || pair[0] === pair[1]) {
+            throw new Error('Judge assignment failed to produce 2 distinct judges per battle.');
+        }
+        return [pair[0], pair[1]];
+    });
+}
+
+/**
+ * Generates return-match pairings for Seasons 3 & 4 (and subsequent return cycles):
+ * - Reuses the exact same unordered member pairs from the source season (S3 -> S1, S4 -> S2)
+ *   mapped onto the new season's `memberId`s.
+ * - Flips `topicPickerId` to whichever member did NOT pick the topic in the source season.
+ * - Assigns 2 fresh, balanced, non-participating judges to every battle.
+ */
+export function generateReturnMatchesDraw(
+    members: Array<{ memberId: number; userId: string }>,
+    priorPairings: PriorSeasonPairing[]
+): DrawnPairing[] {
+    if (members.length !== 11 && members.length !== 10) {
+        throw new Error(
+            `OMS return-match draw requires 11 members (or 10) (got ${members.length}).`
+        );
+    }
+    if (priorPairings.length === 0) {
+        throw new Error('Prior season has no pairings to mirror for return matches.');
+    }
+
+    const userToMemberId = new Map(members.map((m) => [m.userId, m.memberId]));
+    const seenPairs = new Set<string>();
+
+    const mirroredBattles: Array<{
+        memberAId: number;
+        memberBId: number;
+        topicPickerId: number;
+    }> = [];
+
+    for (const prior of priorPairings) {
+        const mA = userToMemberId.get(prior.userAId);
+        const mB = userToMemberId.get(prior.userBId);
+        if (mA === undefined || mB === undefined) {
+            throw new Error(
+                'Return match draw requires the new season roster to contain every member from the source season.'
+            );
+        }
+        if (mA === mB) {
+            throw new Error('Invalid prior pairing with identical participants.');
+        }
+        if (
+            prior.topicPickerUserId !== prior.userAId &&
+            prior.topicPickerUserId !== prior.userBId
+        ) {
+            throw new Error('Prior pairing topicPickerUserId must match one of the participants.');
+        }
+
+        const [memberAId, memberBId] = mA < mB ? [mA, mB] : [mB, mA];
+        const pairKey = `${memberAId}:${memberBId}`;
+        if (seenPairs.has(pairKey)) {
+            throw new Error('Prior season contains duplicate pairings.');
+        }
+        seenPairs.add(pairKey);
+
+        const flippedPickerUserId =
+            prior.topicPickerUserId === prior.userAId ? prior.userBId : prior.userAId;
+        const topicPickerId = userToMemberId.get(flippedPickerUserId)!;
+
+        mirroredBattles.push({ memberAId, memberBId, topicPickerId });
+    }
+
+    const judgePairs = assignBalancedJudges(
+        members.map((m) => m.memberId),
+        mirroredBattles
+    );
+
+    const result: DrawnPairing[] = mirroredBattles.map((battle, i) => ({
+        memberAId: battle.memberAId,
+        memberBId: battle.memberBId,
+        topicPickerId: battle.topicPickerId,
+        judgeMemberIds: judgePairs[i],
+    }));
+
+    return shuffle(result);
 }
