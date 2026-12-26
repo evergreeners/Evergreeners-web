@@ -129,6 +129,31 @@ export interface OmsEpisodeInfo {
     recordedAt: string;
 }
 
+export type OmsXpEntryReason =
+    | 'battle_finish'
+    | 'battle_win'
+    | 'battle_judge'
+    | 'episode'
+    | 'reward_redemption';
+
+export interface OmsXpEntry {
+    id: number;
+    userId: string;
+    seasonId: number | null;
+    amount: number;
+    reason: OmsXpEntryReason;
+    battleId: number | null;
+    episodeId: number | null;
+    redemptionId: number | null;
+    idempotencyKey: string;
+    createdAt: string;
+}
+
+export interface OmsMyXpResponse {
+    balance: number;
+    entries: OmsXpEntry[];
+}
+
 export interface OmsLeaderboardRow {
     memberId: number;
     userId: string;
@@ -243,6 +268,8 @@ export const omsApi = {
             method: 'POST',
             body: JSON.stringify(payload),
         }),
+
+    getMyXp: () => omsFetch<OmsMyXpResponse>('/api/oms/me/xp'),
 
     getRewards: () =>
         omsFetch<{
