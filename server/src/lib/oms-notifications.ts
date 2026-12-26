@@ -1,0 +1,296 @@
+import { OMS_CATEGORIES } from './oms-draw.js';
+import type {
+    OmsBattleResultEmailOptions,
+    OmsRedemptionReviewedEmailOptions,
+    OmsSeasonDrawnEmailOptions,
+    OmsTopicReviewedEmailOptions,
+    OmsTopicSubmittedEmailOptions,
+} from './email.js';
+import type { NotificationInput } from './notifications.js';
+
+export interface OmsNotifiableUser {
+    id: string;
+    name: string | null;
+    username?: string | null;
+    email: string | null;
+    emailNotifications: boolean | null;
+}
+
+export interface OmsEmailSenders {
+    sendSeasonDrawn: (opts: OmsSeasonDrawnEmailOptions) => Promise<unknown>;
+    sendTopicSubmitted: (opts: OmsTopicSubmittedEmailOptions) => Promise<unknown>;
+    sendTopicReviewed: (opts: OmsTopicReviewedEmailOptions) => Promise<unknown>;
+    sendBattleResult: (opts: OmsBattleResultEmailOptions) => Promise<unknown>;
+    sendRedemptionReviewed: (opts: OmsRedemptionReviewedEmailOptions) => Promise<unknown>;
+}
+
+export interface OmsNotificationDeps {
+    createNotification: (userId: string, input: NotificationInput) => Promise<void>;
+    loadUsersByIds: (userIds: string[]) => Promise<OmsNotifiableUser[]>;
+    emails: OmsEmailSenders;
+    appUrl?: string;
+}
+
+function uniqueIds(userIds: string[]): string[] {
+    return Array.from(new Set(userIds.filter((id) => typeof id === 'string' && id.trim().length > 0)));
+}
+
+function resolveCategoryLabel(categoryId: string): string {
+    return OMS_CATEGORIES.find((cat) => cat.id === categoryId)?.label ?? categoryId;
+}
+
+function truncateText(text: string, maxLength: number): string {
+    const trimmed = text.trim();
+    if (trimmed.length <= maxLength) return trimmed;
+    return `${trimmed.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+function shouldEmailUser(user: OmsNotifiableUser): user is OmsNotifiableUser & { email: string } {
+    return typeof user.email === 'string' && user.email.trim().length > 0 && user.emailNotifications === true;
+}
+
+export function createOmsNotifier(deps: OmsNotificationDeps) {
+    const baseUrl = (deps.appUrl || process.env.APP_URL || 'https://evergreeners.dev').replace(/\/+$/, '');
+    const seasonUrl = `${baseUrl}/oms/season`;
+    const rewardsUrl = `${baseUrl}/oms/rewards`;
+
+    async function fanOutInApp(userIds: string[], input: NotificationInput): Promise<void> {
+        const recipients = uniqueIds(userIds);
+        if (recipients.length === 0) return;
+
+        await Promise.allSettled(
+            recipients.map(async (userId) => {
+                try {
+                    await deps.createNotification(userId, input);
+                } catch (err) {
+                    console.error(`Failed to create OMS notification for ${userId}:`, err);
+                }
+            })
+        );
+    }
+
+    async function fanOutEmails(
+        userIds: string[],
+        sendForUser: (user: OmsNotifiableUser & { email: string }) => Promise<unknown>
+    ): Promise<void> {
+        const recipients = uniqueIds(userIds);
+        if (recipients.length === 0) return;
+
+        let users: OmsNotifiableUser[];
+        try {
+            users = await deps.loadUsersByIds(recipients);
+        } catch (err) {
+            console.error('Failed to load users for OMS email notification:', err);
+            return;
+        }
+
+        const optedIn = users.filter(shouldEmailUser);
+        if (optedIn.length === 0) return;
+
+        await Promise.allSettled(
+            optedIn.map(async (user) => {
+                try {
+                    await sendForUser(user);
+                } catch (err) {
+                    console.error(`OMS email delivery failed for ${user.id}:`, err);
+                }
+            })
+        );
+    }
+
+    return {
+        async notifySeasonDrawn(params: {
+            seasonName: string;
+            pairingsCount: number;
+            memberUserIds: string[];
+        }): Promise<void> {
+            await fanOutInApp(params.memberUserIds, {
+                type: 'oms',
+                title: `${params.seasonName} fixtures are live!`,
+                message: `The roster is locked and ${params.pairingsCount} OMS battle fixtures are ready. Check your matchups and judging assignments.`,
+                link: '/oms/season',
+            });
+
+            await fanOutEmails(params.memberUserIds, (user) =>
+                deps.emails.sendSeasonDrawn({
+                    to: user.email,
+                    name: user.name || user.username || 'there',
+                    seasonName: params.seasonName,
+                    pairingsCount: params.pairingsCount,
+                    seasonUrl,
+                })
+            );
+        },
+
+        async notifyTopicSubmitted(params: {
+            topic: string;
+            category: string;
+            submittedByName: string;
+            judgeUserIds: string[];
+        }): Promise<void> {
+            const categoryLabel = resolveCategoryLabel(params.category);
+            await fanOutInApp(params.judgeUserIds, {
+                type: 'oms',
+                title: 'OMS topic ready for judge review',
+                message: `${params.submittedByName} submitted "${truncateText(params.topic, 100)}" (${categoryLabel}) for your review.`,
+                link: '/oms/season',
+            });
+
+            await fanOutEmails(params.judgeUserIds, (user) =>
+                deps.emails.sendTopicSubmitted({
+                    to: user.email,
+                    name: user.name || user.username || 'there',
+                    topic: params.topic,
+                    categoryLabel,
+                    submittedBy: params.submittedByName,
+                    seasonUrl,
+                })
+            );
+        },
+
+        async notifyTopicReviewed(params: {
+            topic: string;
+            decision: 'approved' | 'changes_requested';
+            reviewerName: string;
+            participantUserIds: string[];
+        }): Promise<void> {
+            const approved = params.decision === 'approved';
+            await fanOutInApp(params.participantUserIds, {
+                type: 'oms',
+                title: approved ? 'OMS battle topic approved' : 'OMS topic revisions requested',
+                message: approved
+                    ? `${params.reviewerName} approved "${truncateText(params.topic, 100)}". You're cleared to battle.`
+                    : `${params.reviewerName} requested revisions on "${truncateText(params.topic, 100)}". Please update and resubmit.`,
+                link: '/oms/season',
+            });
+
+            await fanOutEmails(params.participantUserIds, (user) =>
+                deps.emails.sendTopicReviewed({
+                    to: user.email,
+                    name: user.name || user.username || 'there',
+                    topic: params.topic,
+                    decision: params.decision,
+                    reviewerName: params.reviewerName,
+                    seasonUrl,
+                })
+            );
+        },
+
+        async notifyBattleScored(params: {
+            topic?: string | null;
+            memberAName: string;
+            memberBName: string;
+            memberAAvgScore: number;
+            memberBAvgScore: number;
+            winnerName: string | null;
+            isTie: boolean;
+            feedbackItems: Array<{ judgeName: string; feedback: string }>;
+            participantUserIds: string[];
+        }): Promise<void> {
+            const scoreLine = `${params.memberAName} ${params.memberAAvgScore.toFixed(1)} vs ${params.memberBName} ${params.memberBAvgScore.toFixed(1)}`;
+            const verdict = params.isTie
+                ? 'Result: Tie.'
+                : params.winnerName
+                ? `Winner: ${params.winnerName}.`
+                : 'Final scores recorded.';
+            const feedbackSummary =
+                params.feedbackItems.length > 0
+                    ? ` Feedback: ${params.feedbackItems
+                          .map((f) => `${f.judgeName}: "${truncateText(f.feedback, 90)}"`)
+                          .join(' | ')}`
+                    : '';
+
+            await fanOutInApp(params.participantUserIds, {
+                type: 'oms',
+                title: 'OMS battle scored',
+                message: `${scoreLine}. ${verdict}${feedbackSummary}`,
+                link: '/oms/season',
+            });
+
+            await fanOutEmails(params.participantUserIds, (user) =>
+                deps.emails.sendBattleResult({
+                    to: user.email,
+                    name: user.name || user.username || 'there',
+                    topic: params.topic,
+                    outcome: 'scored',
+                    memberAName: params.memberAName,
+                    memberBName: params.memberBName,
+                    memberAAvgScore: params.memberAAvgScore,
+                    memberBAvgScore: params.memberBAvgScore,
+                    winnerName: params.winnerName,
+                    isTie: params.isTie,
+                    feedbackItems: params.feedbackItems,
+                    seasonUrl,
+                })
+            );
+        },
+
+        async notifyBattleForfeit(params: {
+            topic?: string | null;
+            memberAName: string;
+            memberBName: string;
+            winnerName: string | null;
+            forfeitedByName: string | null;
+            participantUserIds: string[];
+        }): Promise<void> {
+            const message =
+                params.winnerName && params.forfeitedByName
+                    ? `${params.forfeitedByName} forfeited the OMS battle. ${params.winnerName} wins by forfeit.`
+                    : `Your OMS battle (${params.memberAName} vs ${params.memberBName}) was recorded as a forfeit.`;
+
+            await fanOutInApp(params.participantUserIds, {
+                type: 'oms',
+                title: 'OMS battle result: Forfeit',
+                message,
+                link: '/oms/season',
+            });
+
+            await fanOutEmails(params.participantUserIds, (user) =>
+                deps.emails.sendBattleResult({
+                    to: user.email,
+                    name: user.name || user.username || 'there',
+                    topic: params.topic,
+                    outcome: 'forfeit',
+                    memberAName: params.memberAName,
+                    memberBName: params.memberBName,
+                    winnerName: params.winnerName,
+                    forfeitedByName: params.forfeitedByName,
+                    seasonUrl,
+                })
+            );
+        },
+
+        async notifyRedemptionReviewed(params: {
+            userId: string;
+            rewardName: string;
+            xpCost: number;
+            decision: 'approved' | 'rejected';
+            note?: string | null;
+        }): Promise<void> {
+            const approved = params.decision === 'approved';
+            const noteSuffix = params.note ? ` Note: ${truncateText(params.note, 120)}` : '';
+            await fanOutInApp([params.userId], {
+                type: 'oms',
+                title: approved ? 'OMS reward redemption approved' : 'OMS reward redemption rejected',
+                message: approved
+                    ? `Your request for "${params.rewardName}" was approved (-${params.xpCost} OMS XP).${noteSuffix}`
+                    : `Your request for "${params.rewardName}" was rejected. Your OMS XP balance was not deducted.${noteSuffix}`,
+                link: '/oms/rewards',
+            });
+
+            await fanOutEmails([params.userId], (user) =>
+                deps.emails.sendRedemptionReviewed({
+                    to: user.email,
+                    name: user.name || user.username || 'there',
+                    rewardName: params.rewardName,
+                    xpCost: params.xpCost,
+                    decision: params.decision,
+                    note: params.note,
+                    rewardsUrl,
+                })
+            );
+        },
+    };
+}
+
+export type OmsNotifier = ReturnType<typeof createOmsNotifier>;
