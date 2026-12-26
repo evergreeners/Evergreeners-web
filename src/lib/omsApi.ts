@@ -41,6 +41,7 @@ export interface OmsSeasonInfo {
     name: string;
     status: 'draft' | 'locked' | 'drawn' | 'active' | 'completed';
     lockedAt: string | null;
+    endsAt: string | null;
     createdAt: string;
 }
 
@@ -172,6 +173,34 @@ export interface OmsCategoryMeta {
     label: string;
 }
 
+export interface OmsAwardNominee {
+    memberId: number;
+    userId: string;
+    name: string;
+    username: string | null;
+    image: string | null;
+    totalXp: number;
+    wins: number;
+    judgedCount: number;
+}
+
+export interface OmsBestEpisodeAward {
+    id: number;
+    title: string;
+    format: string;
+    memberAId: number;
+    memberBId: number;
+    recordingUrl: string | null;
+}
+
+export interface OmsSeasonAwards {
+    champion: OmsAwardNominee | null;
+    runnerUp: OmsAwardNominee | null;
+    thirdPlace: OmsAwardNominee | null;
+    bestJudge: OmsAwardNominee | null;
+    bestEpisode: OmsBestEpisodeAward | null;
+}
+
 export interface OmsSeasonPayload {
     seasons: OmsSeasonInfo[];
     activeSeason: OmsSeasonInfo | null;
@@ -179,6 +208,7 @@ export interface OmsSeasonPayload {
     battles: OmsBattleInfo[];
     episodes: OmsEpisodeInfo[];
     leaderboard: OmsLeaderboardRow[];
+    awards: OmsSeasonAwards | null;
     categories: OmsCategoryMeta[];
     currentUser: {
         id: string;
@@ -220,6 +250,11 @@ export const omsApi = {
 
     lockSeason: (seasonId: number) =>
         omsFetch<{ ok: boolean; pairingsCreated: number }>(`/api/oms/seasons/${seasonId}/lock`, {
+            method: 'POST',
+        }),
+
+    completeSeason: (seasonId: number) =>
+        omsFetch<{ ok: boolean; season: OmsSeasonInfo }>(`/api/oms/seasons/${seasonId}/complete`, {
             method: 'POST',
         }),
 
