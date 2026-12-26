@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts"
+    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts src/lib/oms-xp.test.ts src/lib/oms-episodes.test.ts src/lib/oms-leaderboard.test.ts"
   },
   "keywords": [],
   "author": "",
