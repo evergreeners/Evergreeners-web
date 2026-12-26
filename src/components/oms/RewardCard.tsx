@@ -199,7 +199,7 @@ export function RewardCard({
             <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
               {item.pointsCost.toLocaleString()}{" "}
               <span className="text-xs font-normal text-muted-foreground">
-                pts
+                XP
               </span>
             </div>
             <div className="text-[11px] text-muted-foreground">
@@ -208,10 +208,10 @@ export function RewardCard({
                 : isComingSoon
                   ? "Not yet open"
                   : isRedeemed
-                    ? "Redeemed in preview"
+                    ? "Pending admin approval"
                     : canAfford
-                      ? "Ready to redeem"
-                      : `${pointsNeeded.toLocaleString()} pts needed`}
+                      ? "Ready to request"
+                      : `${pointsNeeded.toLocaleString()} XP needed`}
             </div>
           </div>
 
@@ -253,10 +253,10 @@ export function RewardCard({
             ) : isRedeemed ? (
               <>
                 <Check className="w-3.5 h-3.5 mr-1.5 text-primary" />
-                Redeemed
+                Requested
               </>
             ) : canAfford ? (
-              "Redeem Reward"
+              "Request Reward"
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5 mr-1.5" />
