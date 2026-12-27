@@ -41,7 +41,10 @@ import {
 import { computeTopicCategoryGuardrail } from '@/lib/omsSeasonGuardrails';
 import { useSession } from '@/lib/auth-client';
 import { OmsNav } from '@/components/oms/OmsNav';
+import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
+import { OmsSeasonTree } from '@/components/oms/OmsSeasonTree';
 import { OmsXpHistory } from '@/components/oms/OmsXpHistory';
+import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -178,6 +181,12 @@ export default function OmsSeason() {
             setAccessError(null);
 
             if (payload.currentUser) {
+                setCachedOmsIdentity({
+                    xpBalance: payload.currentUser.xpBalance,
+                    isAdmin: Boolean(
+                        payload.currentUser.isOmsAdmin || payload.currentUser.role === 'admin'
+                    ),
+                });
                 if (xpRes.status === 'fulfilled') {
                     setXpData(xpRes.value);
                 } else {
@@ -1000,7 +1009,7 @@ export default function OmsSeason() {
                 )}
 
                 {loading ? (
-                    <div className="py-16 text-center text-sm text-zinc-500">Loading OMS Season...</div>
+                    <EvergreenersLoader label="Loading OMS Season" />
                 ) : accessError === 'unauthenticated' ? (
                     <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-10 text-center space-y-4">
                         <Lock className="h-8 w-8 text-emerald-400 mx-auto" />
@@ -1058,6 +1067,7 @@ export default function OmsSeason() {
                             <TabsTrigger value="fixtures">
                                 All Fixtures ({data?.battles.length ?? 0})
                             </TabsTrigger>
+                            <TabsTrigger value="tree">Season Tree</TabsTrigger>
                             <TabsTrigger value="standings">Standings & Finale</TabsTrigger>
                         </TabsList>
 
@@ -1195,6 +1205,15 @@ export default function OmsSeason() {
                                 </div>
                             ) : (
                                 <div className="space-y-2.5">{filteredBattles.map(renderFixtureRow)}</div>
+                            )}
+                        </TabsContent>
+
+                        <TabsContent value="tree" className="space-y-6">
+                            {data && (
+                                <OmsSeasonTree
+                                    data={data}
+                                    onSelectBattle={(id) => setSelectedBattleId(id)}
+                                />
                             )}
                         </TabsContent>
 
