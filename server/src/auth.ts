@@ -37,6 +37,7 @@ export const auth = betterAuth({
     trustedOrigins: [
         "https://www.evergreeners.dev",
         "https://evergreeners.dev",
+        "https://oms.evergreeners.dev",
         "https://evergreeners.vercel.app",
         "http://localhost:5173",
         "http://localhost:8080",

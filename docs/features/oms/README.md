@@ -1,12 +1,12 @@
 # Open Minds Society (OMS) — In Plain Words
 
-> **Host:** `evergreeners.dev/oms`
+> **Host:** `oms.evergreeners.dev`
 > **Status:** Season 1 specification (working draft · 25 December 2026)
 > **Related docs:** [How a Season Works](./HOW-A-SEASON-WORKS.md) · [Season 1 PRD & Issues](./PRD-SEASON-1.md) · [Data Model](./DATA-MODEL.md) · [ADR-0005 (XP Ledger)](../../adr/0005-oms-append-only-xp-ledger.md)
 
 ## What is OMS?
 
-Open Minds Society (OMS) is our private circle — about 10 of us who want to keep learning, challenge each other, and grow without falling out over it. It is hosted under Evergreeners at [`evergreeners.dev/oms`](https://evergreeners.dev/oms).
+Open Minds Society (OMS) is our private circle — about 10 of us who want to keep learning, challenge each other, and grow without falling out over it. It is hosted under Evergreeners at [`oms.evergreeners.dev`](https://oms.evergreeners.dev).
 
 ## What we actually do
 

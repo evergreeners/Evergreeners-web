@@ -29,6 +29,7 @@ import WrappedShare from "./pages/WrappedShare";
 import OmsLanding from "./pages/OmsLanding";
 import OmsRewards from "./pages/OmsRewards";
 import OmsInvite from "./pages/OmsInvite";
+import { isMainEvergreenersHost, isOmsSubdomainHost } from "./lib/omsSubdomain";
 import OmsSeason from "./pages/OmsSeason";
 import ScrollToTop from "./components/ScrollToTop";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -97,6 +98,34 @@ const AppContents = () => {
     }
   }, [session?.session?.token]);
 
+function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
+  if (isMainEvergreenersHost() && typeof window !== "undefined") {
+    window.location.replace(`https://oms.evergreeners.dev${subPath}${window.location.search}`);
+  }
+  return null;
+}
+
+  if (isOmsSubdomainHost()) {
+    return (
+      <BrowserRouter>
+        <ScrollToTop />
+        <Routes>
+          <Route path="/" element={<OmsLanding />} />
+          <Route path="/season" element={<OmsSeason />} />
+          <Route path="/rewards" element={<OmsRewards />} />
+          <Route path="/invite" element={<OmsInvite />} />
+          <Route path="/oms" element={<Navigate to="/" replace />} />
+          <Route path="/oms/season" element={<Navigate to="/season" replace />} />
+          <Route path="/oms/rewards" element={<Navigate to="/rewards" replace />} />
+          <Route path="/oms/invite" element={<Navigate to="/invite" replace />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    );
+  }
+
   return (
     <BrowserRouter>
       <ScrollToTop />
@@ -105,10 +134,22 @@ const AppContents = () => {
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/community" element={<Community />} />
-        <Route path="/oms" element={<OmsLanding />} />
-        <Route path="/oms/season" element={<OmsSeason />} />
-        <Route path="/oms/rewards" element={<OmsRewards />} />
-        <Route path="/oms/invite" element={<OmsInvite />} />
+        <Route
+          path="/oms"
+          element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/" /> : <OmsLanding />}
+        />
+        <Route
+          path="/oms/season"
+          element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/season" /> : <OmsSeason />}
+        />
+        <Route
+          path="/oms/rewards"
+          element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/rewards" /> : <OmsRewards />}
+        />
+        <Route
+          path="/oms/invite"
+          element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/invite" /> : <OmsInvite />}
+        />
         <Route path="/rewards" element={<Navigate to="/oms/rewards" replace />} />
         <Route path="/merchandise" element={<Navigate to="/oms/rewards" replace />} />
         <Route path="/academy" element={<Academy />} />

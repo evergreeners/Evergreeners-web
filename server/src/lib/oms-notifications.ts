@@ -50,9 +50,10 @@ function shouldEmailUser(user: OmsNotifiableUser): user is OmsNotifiableUser & {
 }
 
 export function createOmsNotifier(deps: OmsNotificationDeps) {
-    const baseUrl = (deps.appUrl || process.env.APP_URL || 'https://evergreeners.dev').replace(/\/+$/, '');
-    const seasonUrl = `${baseUrl}/oms/season`;
-    const rewardsUrl = `${baseUrl}/oms/rewards`;
+    const baseUrl = (deps.appUrl || process.env.OMS_APP_URL || process.env.APP_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
+    const prefix = baseUrl.includes('oms.') ? '' : '/oms';
+    const seasonUrl = `${baseUrl}${prefix}/season`;
+    const rewardsUrl = `${baseUrl}${prefix}/rewards`;
 
     async function fanOutInApp(userIds: string[], input: NotificationInput): Promise<void> {
         const recipients = uniqueIds(userIds);

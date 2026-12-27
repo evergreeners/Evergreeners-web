@@ -79,7 +79,7 @@ function hashInviteToken(rawToken: string): string {
 }
 
 function getOmsAppBaseUrl(): string {
-    return (process.env.FRONTEND_URL || process.env.APP_URL || 'https://evergreeners.dev').replace(/\/+$/, '');
+    return (process.env.OMS_APP_URL || process.env.FRONTEND_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
 }
 
 const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
@@ -766,7 +766,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             return created;
         });
 
-        const inviteUrl = `${getOmsAppBaseUrl()}/oms/invite?token=${rawToken}`;
+        const base = getOmsAppBaseUrl();
+        const invitePath = base.includes('oms.') ? '/invite' : '/oms/invite';
+        const inviteUrl = `${base}${invitePath}?token=${rawToken}`;
         let emailSent = true;
         try {
             await sendOmsInviteEmail({

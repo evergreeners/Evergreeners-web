@@ -7,7 +7,7 @@
 
 ## 1. What we are building
 
-Just enough to run Season 1 at `evergreeners.dev/oms`:
+Just enough to run Season 1 at `oms.evergreeners.dev`:
 
 - A locked Season roster managed by admins
 - A fair random draw for pairings, judges, and topic pickers

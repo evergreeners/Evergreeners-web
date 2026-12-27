@@ -1,6 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import { ArrowLeft, Gift, Home, Swords } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { getMainSiteUrl, getOmsRoutePath, isOmsSubdomainHost } from '@/lib/omsSubdomain';
 
 interface OmsNavProps {
     isLight?: boolean;
@@ -17,6 +18,9 @@ const OMS_SECTIONS = [
 
 export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNavProps) {
     const { pathname } = useLocation();
+    const onSubdomain = isOmsSubdomainHost();
+    const homeHref = getOmsRoutePath('/oms');
+    const mainSiteHref = getMainSiteUrl('/');
 
     return (
         <nav
@@ -28,21 +32,36 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
             )}
         >
             <div className="flex items-center gap-3">
-                <Link
-                    to="/"
-                    className={cn(
-                        'inline-flex items-center gap-1.5 text-xs font-medium transition-colors',
-                        isLight
-                            ? 'text-zinc-500 hover:text-zinc-900'
-                            : 'text-zinc-400 hover:text-zinc-100'
-                    )}
-                >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    Evergreeners
-                </Link>
+                {onSubdomain ? (
+                    <a
+                        href={mainSiteHref}
+                        className={cn(
+                            'inline-flex items-center gap-1.5 text-xs font-medium transition-colors',
+                            isLight
+                                ? 'text-zinc-500 hover:text-zinc-900'
+                                : 'text-zinc-400 hover:text-zinc-100'
+                        )}
+                    >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        Evergreeners
+                    </a>
+                ) : (
+                    <Link
+                        to="/"
+                        className={cn(
+                            'inline-flex items-center gap-1.5 text-xs font-medium transition-colors',
+                            isLight
+                                ? 'text-zinc-500 hover:text-zinc-900'
+                                : 'text-zinc-400 hover:text-zinc-100'
+                        )}
+                    >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        Evergreeners
+                    </Link>
+                )}
                 <span className={isLight ? 'text-zinc-300' : 'text-zinc-700'}>/</span>
                 <Link
-                    to="/oms"
+                    to={homeHref}
                     className={cn(
                         'text-sm font-semibold tracking-tight',
                         isLight ? 'text-zinc-900' : 'text-white'
@@ -55,7 +74,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
             <div className="flex items-center gap-2.5">
                 {typeof xpBalance === 'number' && (
                     <Link
-                        to="/oms/rewards"
+                        to={getOmsRoutePath('/oms/rewards')}
                         className={cn(
                             'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors',
                             isLight
@@ -88,13 +107,14 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
                 >
                     {OMS_SECTIONS.map((item) => {
                         const Icon = item.icon;
+                        const targetTo = getOmsRoutePath(item.to);
                         const active = item.exact
-                            ? pathname === item.to
-                            : pathname.startsWith(item.to);
+                            ? pathname === targetTo
+                            : pathname.startsWith(targetTo);
                         return (
                             <Link
                                 key={item.to}
-                                to={item.to}
+                                to={targetTo}
                                 className={cn(
                                     'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
                                     active
