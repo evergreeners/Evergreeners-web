@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Download, Link2, ShieldAlert } from 'lucide-react';
@@ -7,7 +7,6 @@ import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
     exportOmsBadgePng,
-    getInitials,
     OmsMemberPassBadge,
     type OmsBadgeUser,
 } from '@/components/oms/OmsMemberPassBadge';
@@ -18,12 +17,15 @@ import { useSession } from '@/lib/auth-client';
 import { omsApi } from '@/lib/omsApi';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
+const LeInviteOpening = lazy(() => import('@/components/ui/le-invite-scroll-to-unwrap'));
+
 export default function OmsInvite() {
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     const { data: session, isPending } = useSession();
     const token = (searchParams.get('token') ?? '').trim();
     const isPreview = searchParams.get('preview') === '1' || searchParams.get('demo') === '1';
+    const isUnwrapPreview = searchParams.get('unwrap') === '1';
 
     const [accepting, setAccepting] = useState(false);
     const [accepted, setAccepted] = useState(false);
@@ -34,7 +36,8 @@ export default function OmsInvite() {
 
     const user = session?.user as OmsBadgeUser | undefined;
 
-    const showWelcome = Boolean(user && (accepted || isPreview));
+    const showEnvelopeUnwrap = Boolean(user && !accepted && (!isPreview || isUnwrapPreview));
+    const showWelcome = Boolean(user && (accepted || (isPreview && !isUnwrapPreview)));
 
     useEffect(() => {
         if (!showWelcome) {
@@ -120,48 +123,45 @@ export default function OmsInvite() {
                             </Button>
                         </Link>
                     </div>
-                ) : !accepted && !isPreview ? (
-                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-6">
-                        <div className="flex flex-col items-center gap-3">
-                            {user.image ? (
-                                <img
-                                    src={user.image}
-                                    alt={user.name || 'Member'}
-                                    className="h-16 w-16 rounded-full border-2 border-primary/60 object-cover"
-                                />
-                            ) : (
-                                <div className="h-16 w-16 rounded-full border-2 border-primary/60 bg-primary/15 flex items-center justify-center text-lg font-bold text-primary">
-                                    {initials}
-                                </div>
-                            )}
-                            <div className="space-y-1">
-                                <h1 className="text-2xl font-bold text-white">
-                                    Welcome, {user.name}
-                                </h1>
-                                <p className="text-sm text-zinc-400">
-                                    {user.username ? `@${user.username} · ` : ''}{user.email}
-                                </p>
-                            </div>
-                        </div>
-
-                        <p className="text-sm text-zinc-300 leading-relaxed">
-                            Accept this invitation to link your Evergreeners account to{' '}
-                            <span className="text-white font-semibold">Open Minds Society</span> and receive your official member badge.
-                        </p>
-
-                        {error && (
-                            <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                                {error}
-                            </p>
-                        )}
-
-                        <Button
-                            onClick={handleAccept}
-                            disabled={accepting}
-                            className="font-semibold h-11 px-6"
-                        >
-                            {accepting ? 'Claiming Member Pass...' : 'Accept Invite & Claim Badge'}
-                        </Button>
+                ) : showEnvelopeUnwrap ? (
+                    <div className="-mx-4 sm:-mx-8 lg:-mx-10 mt-4">
+                        <Suspense fallback={<EvergreenersLoader className="py-24" />}>
+                            <LeInviteOpening
+                                theme="dark"
+                                headline={
+                                    <>
+                                        You&apos;re invited,
+                                        <br />
+                                        {user.name?.split(' ')[0] || 'Member'}.
+                                    </>
+                                }
+                                message="Your Evergreeners account has been selected for Open Minds Society. Unseal this invitation to link your account and claim your member pass."
+                                signature="Evergreeners Circle · Open Minds Society"
+                                actions={
+                                    <div className="space-y-2">
+                                        {error && (
+                                            <p className="text-xs text-red-600 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-1.5">
+                                                {error}
+                                            </p>
+                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (isPreview && !token) {
+                                                    setAccepted(true);
+                                                    return;
+                                                }
+                                                void handleAccept();
+                                            }}
+                                            disabled={accepting}
+                                            className="inline-flex items-center justify-center rounded-lg bg-[#090b0a] border border-emerald-500 px-5 py-2.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-emerald-950 transition-colors disabled:opacity-50"
+                                        >
+                                            {accepting ? 'Claiming Pass...' : 'Accept & Claim Pass →'}
+                                        </button>
+                                    </div>
+                                }
+                            />
+                        </Suspense>
                     </div>
                 ) : (
                     <>

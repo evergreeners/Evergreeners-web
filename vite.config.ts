@@ -43,6 +43,7 @@ export default defineConfig(({ mode }) => ({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         // Exclude server-proxied routes from the Service Worker's navigation fallback
         // This ensures the browser actually hits the network for auth callbacks, OG shares, and labs
         navigateFallbackDenylist: [/^\/api/, /^\/w\//, /^\/learn-git-branching/],
@@ -77,6 +78,17 @@ export default defineConfig(({ mode }) => ({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+    },
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          three: ["three"],
+          motion: ["framer-motion"],
+          charts: ["recharts"],
+        },
+      },
     },
   },
 }));

@@ -2919,22 +2919,121 @@ export interface OmsInviteEmailOptions {
 }
 
 export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
-    const firstName = opts.name?.split(' ')[0] || 'there';
-    const seasonCopy = opts.seasonName
-        ? ` for <strong>${escapeOmsHtml(opts.seasonName)}</strong>`
-        : '';
+    const firstName = escapeOmsHtml(opts.name?.split(' ')[0] || 'there');
+    const inviter = escapeOmsHtml(opts.invitedByName);
+    const seasonLine = opts.seasonName
+        ? `for <strong style="color:#18181b;">${escapeOmsHtml(opts.seasonName)}</strong>`
+        : 'to join the current circle';
 
-    return sendOmsEmailBase({
-        to: opts.to,
-        name: opts.name,
-        badge: 'OMS Invitation',
-        subject: `You're invited to Open Minds Society`,
-        heading: `Join Open Minds Society, ${firstName}`,
-        introHtml: `<strong>${escapeOmsHtml(opts.invitedByName)}</strong> invited you to link your Evergreeners account to <strong>Open Minds Society (OMS)</strong>${seasonCopy}. Accept below with your existing Evergreeners account—no separate signup needed.`,
-        ctaLabel: 'Accept Invite & Link Account →',
-        ctaUrl: opts.inviteUrl,
-        logLabel: 'member invite',
-    });
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>You're invited to Open Minds Society</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap" rel="stylesheet" />
+</head>
+<body style="margin:0;padding:0;background-color:#050505;color:#18181b;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#050505;padding:40px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;background-color:#f8f5ec;border-radius:12px;overflow:hidden;border:1px solid #d9d0bc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
+          <!-- Emerald silk ribbon accent -->
+          <tr>
+            <td style="height:6px;background:linear-gradient(90deg,#064e3b,#10b981,#064e3b);font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
+          <tr>
+            <td style="padding:36px 36px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #dfd7c4;padding:34px 28px;background-color:#fcfaf2;">
+                <!-- Handwritten Wordmark -->
+                <tr>
+                  <td align="center" style="padding-bottom:22px;">
+                    <span style="font-family:'Caveat','Brush Script MT',Georgia,serif;font-size:34px;font-weight:700;color:#18181b;letter-spacing:0.01em;line-height:1;">
+                      Open Minds <span style="color:#10b981;">Society</span>
+                    </span>
+                  </td>
+                </tr>
+                <!-- Wax-style Monogram Crest -->
+                <tr>
+                  <td align="center" style="padding-bottom:22px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td align="center" valign="middle" style="width:46px;height:46px;border-radius:999px;background-color:#090b0a;border:2px solid #10b981;font-family:Georgia,serif;font-size:12px;font-weight:700;letter-spacing:0.14em;color:#10b981;">
+                          OMS
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+                <!-- Headline -->
+                <tr>
+                  <td align="center" style="padding-bottom:14px;">
+                    <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:500;color:#18181b;line-height:1.2;letter-spacing:-0.02em;">
+                      You&apos;re invited, ${firstName}.
+                    </h1>
+                  </td>
+                </tr>
+                <!-- Divider -->
+                <tr>
+                  <td align="center" style="padding-bottom:18px;">
+                    <div style="width:36px;height:1px;background-color:#10b981;font-size:0;line-height:0;">&nbsp;</div>
+                  </td>
+                </tr>
+                <!-- Copy (No ID card shown here) -->
+                <tr>
+                  <td align="center" style="padding-bottom:26px;">
+                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.68;color:#4b483f;max-width:390px;">
+                      <strong>${inviter}</strong> has invited your Evergreeners account ${seasonLine}. Unseal your invitation below to link your account and claim your pass.
+                    </p>
+                  </td>
+                </tr>
+                <!-- CTA -->
+                <tr>
+                  <td align="center" style="padding-bottom:22px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td style="background-color:#090b0a;border:1px solid #10b981;border-radius:8px;">
+                          <a href="${escapeOmsHtml(opts.inviteUrl)}" style="display:inline-block;padding:13px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;letter-spacing:0.01em;">
+                            Open Your Invitation &rarr;
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+                <!-- Signature -->
+                <tr>
+                  <td align="center">
+                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#78716c;">
+                      Evergreeners Circle &middot; No Separate Signup Needed
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    try {
+        const result = await getResend().emails.send({
+            from: FROM_EMAIL,
+            to: opts.to,
+            subject: `You're invited to Open Minds Society`,
+            html,
+        });
+        console.log(`OMS member invite email sent to ${opts.to}:`, result.data?.id);
+        return result;
+    } catch (err) {
+        console.error(`Failed to send OMS member invite email to ${opts.to}:`, err);
+        throw err;
+    }
 }
 
 export interface OmsSeasonDrawnEmailOptions {
