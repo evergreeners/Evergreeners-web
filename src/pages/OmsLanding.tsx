@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { omsApi, type OmsMyInviteDto, type OmsSeasonPayload } from '@/lib/omsApi';
 import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
+import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 const OmsWinterCanvas = lazy(() =>
@@ -93,6 +94,15 @@ export default function OmsLanding() {
                 if (cancelled) return;
                 setSeasonData(payload);
                 setAccessState('member');
+                if (payload.currentUser) {
+                    setCachedOmsIdentity({
+                        xpBalance: payload.currentUser.xpBalance,
+                        isAdmin: Boolean(
+                            payload.currentUser.isOmsAdmin ||
+                                payload.currentUser.role === 'admin'
+                        ),
+                    });
+                }
             })
             .catch((err: any) => {
                 if (cancelled) return;

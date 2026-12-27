@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
-import { Award, CheckCircle2, Loader2, Lock, Moon, Plus, RefreshCw, Sun } from "lucide-react";
+import { Award, CheckCircle2, Lock, Moon, Plus, RefreshCw, Sun } from "lucide-react";
 import {
   omsApi,
   type OmsAdminRedemptionDto,
@@ -9,6 +9,8 @@ import {
 } from "@/lib/omsApi";
 import { useSession } from "@/lib/auth-client";
 import { OmsNav } from "@/components/oms/OmsNav";
+import { EvergreenersLoader } from "@/components/oms/EvergreenersLoader";
+import { setCachedOmsIdentity } from "@/lib/omsSessionCache";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
 import { RewardEditorDialog } from "@/components/oms/RewardEditorDialog";
@@ -116,6 +118,10 @@ export default function OmsRewards() {
           xpBalance,
           pendingXp,
           availableXp,
+        });
+        setCachedOmsIdentity({
+          xpBalance: availableXp,
+          isAdmin: Boolean(res.currentUser.isOmsAdmin || res.currentUser.role === "admin"),
         });
       } else {
         setLiveUser(null);
@@ -292,7 +298,8 @@ export default function OmsRewards() {
     <div
       style={isLight ? LIGHT_THEME_VARS : undefined}
       className={cn(
-        "font-oms relative min-h-screen bg-background text-foreground pb-28 md:pb-16 transition-colors duration-200"
+        "font-oms relative min-h-screen pb-28 md:pb-16 transition-colors duration-200",
+        isLight ? "bg-background text-foreground" : "bg-black text-zinc-100"
       )}
     >
       {holidayEnabled && (
@@ -326,12 +333,7 @@ export default function OmsRewards() {
             </div>
           </div>
         ) : loading && catalogue.length === 0 ? (
-          <div className="rounded-2xl border border-white/10 bg-card/70 p-12 flex flex-col items-center justify-center gap-3 text-center">
-            <Loader2 className="w-6 h-6 animate-spin text-primary" />
-            <p className="text-sm text-muted-foreground">
-              Loading OMS rewards catalogue and XP balance...
-            </p>
-          </div>
+          <EvergreenersLoader label="Loading OMS rewards" />
         ) : loadError && catalogue.length === 0 ? (
           <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-10 text-center space-y-4">
             <p className="text-sm text-muted-foreground">{loadError}</p>
