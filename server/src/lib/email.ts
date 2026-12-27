@@ -2910,6 +2910,33 @@ async function sendOmsEmailBase(opts: OmsEmailBaseOptions) {
     }
 }
 
+export interface OmsInviteEmailOptions {
+    to: string;
+    name: string;
+    invitedByName: string;
+    seasonName?: string | null;
+    inviteUrl: string;
+}
+
+export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const seasonCopy = opts.seasonName
+        ? ` for <strong>${escapeOmsHtml(opts.seasonName)}</strong>`
+        : '';
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'OMS Invitation',
+        subject: `You're invited to Open Minds Society`,
+        heading: `Join Open Minds Society, ${firstName}`,
+        introHtml: `<strong>${escapeOmsHtml(opts.invitedByName)}</strong> invited you to link your Evergreeners account to <strong>Open Minds Society (OMS)</strong>${seasonCopy}. Accept below with your existing Evergreeners account—no separate signup needed.`,
+        ctaLabel: 'Accept Invite & Link Account →',
+        ctaUrl: opts.inviteUrl,
+        logLabel: 'member invite',
+    });
+}
+
 export interface OmsSeasonDrawnEmailOptions {
     to: string;
     name: string;

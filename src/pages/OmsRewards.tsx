@@ -135,7 +135,7 @@ export default function OmsRewards() {
   }, [loadLiveRewards, authSession?.session?.token]);
 
   const isLight = theme === "light";
-  const isAdmin = liveUser?.role === "admin";
+  const isAdmin = Boolean(liveUser?.isOmsAdmin || liveUser?.role === "admin");
   const userPoints = liveUser?.availableXp ?? 0;
   const redemptionsOpen = liveUser !== null;
 
@@ -592,7 +592,7 @@ export default function OmsRewards() {
           </section>
         )}
 
-        {liveUser?.role === "admin" && adminRedemptions.length > 0 && (
+        {isAdmin && adminRedemptions.length > 0 && (
           <section className="space-y-3">
             <h2 className="text-lg font-semibold">Admin: Redemption Approvals</h2>
             <div className="grid gap-2">

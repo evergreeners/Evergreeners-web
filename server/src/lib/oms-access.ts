@@ -7,11 +7,17 @@ export interface OmsAuthUser {
     username: string | null;
     image: string | null;
     role: string | null;
+    isOmsAdmin?: boolean;
 }
 
 export interface OmsAuthDeps {
     getAuthenticatedUser: (req: FastifyRequest) => Promise<OmsAuthUser | null>;
     hasOmsMembership: (userId: string) => Promise<boolean>;
+    hasOmsAdminAccess?: (userId: string) => Promise<boolean>;
+}
+
+export function isOmsAdminUser(user: OmsAuthUser | null | undefined): boolean {
+    return Boolean(user && (user.isOmsAdmin || user.role === 'admin'));
 }
 
 export function getRequestAuthUser(req: FastifyRequest): OmsAuthUser {
@@ -19,11 +25,18 @@ export function getRequestAuthUser(req: FastifyRequest): OmsAuthUser {
 }
 
 export function createOmsPreHandlers(deps: OmsAuthDeps) {
+    async function checkAdmin(user: OmsAuthUser): Promise<boolean> {
+        if (user.role === 'admin') return true;
+        if (!deps.hasOmsAdminAccess) return false;
+        return deps.hasOmsAdminAccess(user.id);
+    }
+
     async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
         const user = await deps.getAuthenticatedUser(req);
         if (!user) {
             return reply.status(401).send({ error: 'Authentication required' });
         }
+        user.isOmsAdmin = await checkAdmin(user);
         (req as FastifyRequest & { authUser: OmsAuthUser }).authUser = user;
     }
 
@@ -32,9 +45,11 @@ export function createOmsPreHandlers(deps: OmsAuthDeps) {
         if (!user) {
             return reply.status(401).send({ error: 'Authentication required' });
         }
-        if (user.role !== 'admin') {
+        const isAdmin = await checkAdmin(user);
+        if (!isAdmin) {
             return reply.status(403).send({ error: 'Admin access required' });
         }
+        user.isOmsAdmin = true;
         (req as FastifyRequest & { authUser: OmsAuthUser }).authUser = user;
     }
 
@@ -43,7 +58,9 @@ export function createOmsPreHandlers(deps: OmsAuthDeps) {
         if (!user) {
             return reply.status(401).send({ error: 'Authentication required' });
         }
-        if (user.role !== 'admin') {
+        const isAdmin = await checkAdmin(user);
+        user.isOmsAdmin = isAdmin;
+        if (!isAdmin) {
             const isMember = await deps.hasOmsMembership(user.id);
             if (!isMember) {
                 return reply.status(403).send({

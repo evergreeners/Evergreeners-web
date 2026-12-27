@@ -120,6 +120,13 @@
       "when": 1798222415970,
       "tag": "0016_uneven_wild_child",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1798382253304,
+      "tag": "0017_tan_omega_red",
+      "breakpoints": true
     }
   ]
 }

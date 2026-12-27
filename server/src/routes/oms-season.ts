@@ -1,18 +1,20 @@
+import { randomBytes, createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { getAuthenticatedUser } from '../lib/session.js';
 import { createNotification } from '../lib/notifications.js';
 import {
     sendOmsBattleResultEmail,
+    sendOmsInviteEmail,
     sendOmsRedemptionReviewedEmail,
     sendOmsSeasonDrawnEmail,
     sendOmsTopicReviewedEmail,
     sendOmsTopicSubmittedEmail,
 } from '../lib/email.js';
 import { createOmsNotifier } from '../lib/oms-notifications.js';
-import { createOmsPreHandlers, getRequestAuthUser } from '../lib/oms-access.js';
+import { createOmsPreHandlers, getRequestAuthUser, isOmsAdminUser } from '../lib/oms-access.js';
 import {
     createAddSeasonMemberHandler,
     createRemoveSeasonMemberHandler,
@@ -68,7 +70,16 @@ function sanitizeCurrentUser(user: ReturnType<typeof getAuthUser>) {
         username: user.username,
         image: user.image,
         role: user.role,
+        isOmsAdmin: isOmsAdminUser(user),
     };
+}
+
+function hashInviteToken(rawToken: string): string {
+    return createHash('sha256').update(rawToken).digest('hex');
+}
+
+function getOmsAppBaseUrl(): string {
+    return (process.env.FRONTEND_URL || process.env.APP_URL || 'https://evergreeners.dev').replace(/\/+$/, '');
 }
 
 const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
@@ -79,7 +90,26 @@ const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
             .from(schema.omsMembers)
             .where(eq(schema.omsMembers.userId, userId))
             .limit(1);
-        return Boolean(membership);
+        if (membership) return true;
+        const [acceptedInvite] = await db
+            .select({ id: schema.omsInvites.id })
+            .from(schema.omsInvites)
+            .where(
+                and(
+                    eq(schema.omsInvites.userId, userId),
+                    eq(schema.omsInvites.status, 'accepted')
+                )
+            )
+            .limit(1);
+        return Boolean(acceptedInvite);
+    },
+    hasOmsAdminAccess: async (userId: string) => {
+        const [adminRow] = await db
+            .select({ userId: schema.omsAdmins.userId })
+            .from(schema.omsAdmins)
+            .where(eq(schema.omsAdmins.userId, userId))
+            .limit(1);
+        return Boolean(adminRow);
     },
 });
 
@@ -454,6 +484,439 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             });
         }
     );
+
+    // ─── Admin: Manage OMS Admins ─────────────────────────────────────────────
+    instance.get('/api/oms/admins', { preHandler: requireAdmin }, async (_req, reply) => {
+        const [globalAdmins, omsAdminRows] = await Promise.all([
+            db
+                .select({
+                    userId: schema.users.id,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    username: schema.users.username,
+                    image: schema.users.image,
+                    createdAt: schema.users.createdAt,
+                })
+                .from(schema.users)
+                .where(eq(schema.users.role, 'admin')),
+            db
+                .select({
+                    userId: schema.omsAdmins.userId,
+                    grantedBy: schema.omsAdmins.grantedBy,
+                    createdAt: schema.omsAdmins.createdAt,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    username: schema.users.username,
+                    image: schema.users.image,
+                })
+                .from(schema.omsAdmins)
+                .innerJoin(schema.users, eq(schema.omsAdmins.userId, schema.users.id))
+                .orderBy(asc(schema.omsAdmins.createdAt)),
+        ]);
+
+        const adminMap = new Map<
+            string,
+            {
+                userId: string;
+                name: string;
+                email: string;
+                username: string | null;
+                image: string | null;
+                isGlobalAdmin: boolean;
+                grantedBy: string | null;
+                createdAt: Date;
+            }
+        >();
+
+        for (const g of globalAdmins) {
+            adminMap.set(g.userId, {
+                ...g,
+                isGlobalAdmin: true,
+                grantedBy: null,
+            });
+        }
+        for (const o of omsAdminRows) {
+            const existing = adminMap.get(o.userId);
+            if (existing) {
+                existing.grantedBy = o.grantedBy;
+            } else {
+                adminMap.set(o.userId, {
+                    userId: o.userId,
+                    name: o.name,
+                    email: o.email,
+                    username: o.username,
+                    image: o.image,
+                    isGlobalAdmin: false,
+                    grantedBy: o.grantedBy,
+                    createdAt: o.createdAt,
+                });
+            }
+        }
+
+        return reply.send({ admins: Array.from(adminMap.values()) });
+    });
+
+    instance.post('/api/oms/admins', { preHandler: requireAdmin }, async (req, reply) => {
+        const currentAdmin = getAuthUser(req);
+        const body = (req.body || {}) as { userId?: string };
+        const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+        if (!userId) {
+            return reply.code(400).send({ error: 'userId is required.' });
+        }
+
+        const [targetUser] = await db
+            .select({
+                id: schema.users.id,
+                name: schema.users.name,
+                email: schema.users.email,
+                username: schema.users.username,
+                image: schema.users.image,
+                role: schema.users.role,
+            })
+            .from(schema.users)
+            .where(eq(schema.users.id, userId))
+            .limit(1);
+
+        if (!targetUser) {
+            return reply.code(404).send({ error: 'User not found.' });
+        }
+        if (targetUser.role === 'admin') {
+            return reply.code(409).send({ error: 'User is already a global Evergreeners admin.' });
+        }
+
+        const [inserted] = await db
+            .insert(schema.omsAdmins)
+            .values({ userId, grantedBy: currentAdmin.id })
+            .onConflictDoNothing()
+            .returning();
+
+        if (!inserted) {
+            return reply.code(409).send({ error: 'User is already an OMS admin.' });
+        }
+
+        return reply.code(201).send({
+            admin: {
+                userId: targetUser.id,
+                name: targetUser.name,
+                email: targetUser.email,
+                username: targetUser.username,
+                image: targetUser.image,
+                isGlobalAdmin: false,
+                grantedBy: inserted.grantedBy,
+                createdAt: inserted.createdAt,
+            },
+        });
+    });
+
+    instance.delete<{ Params: { userId: string } }>(
+        '/api/oms/admins/:userId',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const currentAdmin = getAuthUser(req);
+            const targetUserId = (req.params.userId ?? '').trim();
+            if (!targetUserId) {
+                return reply.code(400).send({ error: 'Invalid userId.' });
+            }
+
+            if (targetUserId === currentAdmin.id && currentAdmin.role !== 'admin') {
+                return reply.code(400).send({ error: 'You cannot revoke your own OMS admin access.' });
+            }
+
+            const [targetUser] = await db
+                .select({ role: schema.users.role })
+                .from(schema.users)
+                .where(eq(schema.users.id, targetUserId))
+                .limit(1);
+
+            if (targetUser?.role === 'admin') {
+                return reply.code(400).send({
+                    error: 'Global Evergreeners admins cannot be revoked from OMS admins here.',
+                });
+            }
+
+            await db.delete(schema.omsAdmins).where(eq(schema.omsAdmins.userId, targetUserId));
+            return reply.send({ ok: true });
+        }
+    );
+
+    // ─── Admin & Member: OMS Email Invites & Account Linking ──────────────────
+    instance.get('/api/oms/invites', { preHandler: requireAdmin }, async (_req, reply) => {
+        const rows = await db
+            .select({
+                id: schema.omsInvites.id,
+                userId: schema.omsInvites.userId,
+                email: schema.omsInvites.email,
+                seasonId: schema.omsInvites.seasonId,
+                status: schema.omsInvites.status,
+                expiresAt: schema.omsInvites.expiresAt,
+                acceptedAt: schema.omsInvites.acceptedAt,
+                createdAt: schema.omsInvites.createdAt,
+                userName: schema.users.name,
+                userUsername: schema.users.username,
+                seasonName: schema.omsSeasons.name,
+            })
+            .from(schema.omsInvites)
+            .innerJoin(schema.users, eq(schema.omsInvites.userId, schema.users.id))
+            .leftJoin(schema.omsSeasons, eq(schema.omsInvites.seasonId, schema.omsSeasons.id))
+            .orderBy(desc(schema.omsInvites.createdAt))
+            .limit(100);
+
+        return reply.send({ invites: rows });
+    });
+
+    instance.post('/api/oms/invites', { preHandler: requireAdmin }, async (req, reply) => {
+        const admin = getAuthUser(req);
+        const body = (req.body || {}) as { userId?: string; seasonId?: number | null };
+        const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+        if (!userId) {
+            return reply.code(400).send({ error: 'userId is required.' });
+        }
+
+        const [targetUser] = await db
+            .select({
+                id: schema.users.id,
+                name: schema.users.name,
+                email: schema.users.email,
+                username: schema.users.username,
+            })
+            .from(schema.users)
+            .where(eq(schema.users.id, userId))
+            .limit(1);
+
+        if (!targetUser || !targetUser.email) {
+            return reply.code(404).send({ error: 'Evergreeners user or email not found.' });
+        }
+
+        let seasonId: number | null = null;
+        let seasonName: string | null = null;
+        if (body.seasonId !== undefined && body.seasonId !== null) {
+            const parsedSeasonId = Number(body.seasonId);
+            if (!Number.isInteger(parsedSeasonId) || parsedSeasonId <= 0) {
+                return reply.code(400).send({ error: 'Invalid seasonId.' });
+            }
+            const [season] = await db
+                .select({
+                    id: schema.omsSeasons.id,
+                    name: schema.omsSeasons.name,
+                    lockedAt: schema.omsSeasons.lockedAt,
+                    status: schema.omsSeasons.status,
+                })
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, parsedSeasonId))
+                .limit(1);
+            if (!season) {
+                return reply.code(404).send({ error: 'Season not found.' });
+            }
+            if (season.lockedAt !== null || season.status !== 'draft') {
+                return reply.code(400).send({ error: 'Cannot invite directly into a locked season.' });
+            }
+            seasonId = season.id;
+            seasonName = season.name;
+        }
+
+        const rawToken = randomBytes(24).toString('hex');
+        const tokenHash = hashInviteToken(rawToken);
+        const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+
+        const invite = await db.transaction(async (tx) => {
+            await tx
+                .update(schema.omsInvites)
+                .set({ status: 'revoked' })
+                .where(
+                    and(
+                        eq(schema.omsInvites.userId, targetUser.id),
+                        eq(schema.omsInvites.status, 'pending')
+                    )
+                );
+
+            const [created] = await tx
+                .insert(schema.omsInvites)
+                .values({
+                    userId: targetUser.id,
+                    email: targetUser.email,
+                    seasonId,
+                    tokenHash,
+                    invitedBy: admin.id,
+                    status: 'pending',
+                    expiresAt,
+                })
+                .returning();
+
+            return created;
+        });
+
+        const inviteUrl = `${getOmsAppBaseUrl()}/oms/invite?token=${rawToken}`;
+        let emailSent = true;
+        try {
+            await sendOmsInviteEmail({
+                to: targetUser.email,
+                name: targetUser.name,
+                invitedByName: admin.name || admin.username || 'An OMS admin',
+                seasonName,
+                inviteUrl,
+            });
+        } catch (err) {
+            emailSent = false;
+            console.error('Failed to send OMS invite email:', err);
+        }
+
+        return reply.code(201).send({
+            invite: {
+                id: invite.id,
+                userId: invite.userId,
+                email: invite.email,
+                seasonId: invite.seasonId,
+                status: invite.status,
+                expiresAt: invite.expiresAt,
+                acceptedAt: invite.acceptedAt,
+                createdAt: invite.createdAt,
+                userName: targetUser.name,
+                userUsername: targetUser.username,
+                seasonName,
+            },
+            emailSent,
+            inviteUrl,
+        });
+    });
+
+    instance.delete<{ Params: { id: string } }>(
+        '/api/oms/invites/:id',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const inviteId = parsePositiveIntId(req.params.id);
+            if (!inviteId) {
+                return reply.code(400).send({ error: 'Invalid invite id.' });
+            }
+            const [updated] = await db
+                .update(schema.omsInvites)
+                .set({ status: 'revoked' })
+                .where(
+                    and(
+                        eq(schema.omsInvites.id, inviteId),
+                        eq(schema.omsInvites.status, 'pending')
+                    )
+                )
+                .returning();
+
+            if (!updated) {
+                return reply.code(404).send({ error: 'Pending invite not found.' });
+            }
+            return reply.send({ ok: true });
+        }
+    );
+
+    instance.get('/api/oms/invites/mine', { preHandler: requireAuth }, async (req, reply) => {
+        const user = getAuthUser(req);
+        const now = new Date();
+        const rows = await db
+            .select({
+                id: schema.omsInvites.id,
+                seasonId: schema.omsInvites.seasonId,
+                expiresAt: schema.omsInvites.expiresAt,
+                createdAt: schema.omsInvites.createdAt,
+                seasonName: schema.omsSeasons.name,
+            })
+            .from(schema.omsInvites)
+            .leftJoin(schema.omsSeasons, eq(schema.omsInvites.seasonId, schema.omsSeasons.id))
+            .where(
+                and(
+                    eq(schema.omsInvites.userId, user.id),
+                    eq(schema.omsInvites.status, 'pending'),
+                    gt(schema.omsInvites.expiresAt, now)
+                )
+            )
+            .orderBy(desc(schema.omsInvites.createdAt))
+            .limit(5);
+
+        return reply.send({ invites: rows });
+    });
+
+    instance.post('/api/oms/invites/accept', { preHandler: requireAuth }, async (req, reply) => {
+        const user = getAuthUser(req);
+        const body = (req.body || {}) as { token?: string; inviteId?: number };
+        const rawToken = typeof body.token === 'string' ? body.token.trim() : '';
+        const inviteId = body.inviteId !== undefined ? Number(body.inviteId) : null;
+
+        if (!rawToken && (!inviteId || !Number.isInteger(inviteId) || inviteId <= 0)) {
+            return reply.code(400).send({ error: 'Invite token or inviteId is required.' });
+        }
+
+        const tokenHash = rawToken ? hashInviteToken(rawToken) : null;
+
+        const result = await db.transaction(async (tx) => {
+            const [invite] = await tx
+                .select()
+                .from(schema.omsInvites)
+                .where(
+                    tokenHash
+                        ? eq(schema.omsInvites.tokenHash, tokenHash)
+                        : and(
+                              eq(schema.omsInvites.id, inviteId!),
+                              eq(schema.omsInvites.userId, user.id)
+                          )
+                )
+                .for('update');
+
+            if (!invite) {
+                return { error: 'Invite not found.', statusCode: 404 as const };
+            }
+            if (invite.userId !== user.id) {
+                return {
+                    error: 'This invite belongs to a different Evergreeners account.',
+                    statusCode: 403 as const,
+                };
+            }
+            if (invite.status === 'accepted') {
+                return { ok: true, seasonId: invite.seasonId, addedToSeason: false };
+            }
+            if (invite.status !== 'pending') {
+                return { error: 'This invite is no longer active.', statusCode: 400 as const };
+            }
+            if (invite.expiresAt <= new Date()) {
+                return { error: 'This invite has expired.', statusCode: 400 as const };
+            }
+
+            await tx
+                .update(schema.omsInvites)
+                .set({ status: 'accepted', acceptedAt: new Date() })
+                .where(eq(schema.omsInvites.id, invite.id));
+
+            let addedToSeason = false;
+            if (invite.seasonId) {
+                const [season] = await tx
+                    .select({
+                        id: schema.omsSeasons.id,
+                        lockedAt: schema.omsSeasons.lockedAt,
+                        status: schema.omsSeasons.status,
+                    })
+                    .from(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.id, invite.seasonId))
+                    .for('update');
+
+                if (season && season.lockedAt === null && season.status === 'draft') {
+                    const [insertedMember] = await tx
+                        .insert(schema.omsMembers)
+                        .values({
+                            seasonId: season.id,
+                            userId: user.id,
+                            displayName: (user.name || user.username || 'Member').trim().slice(0, 80),
+                            addedBy: invite.invitedBy,
+                        })
+                        .onConflictDoNothing()
+                        .returning();
+                    addedToSeason = Boolean(insertedMember);
+                }
+            }
+
+            return { ok: true, seasonId: invite.seasonId, addedToSeason };
+        });
+
+        if ('error' in result) {
+            return reply.code(result.statusCode ?? 400).send({ error: result.error });
+        }
+
+        return reply.send(result);
+    });
 
     // ─── Admin: Search Users & Manage Seasons / Roster ────────────────────────
     instance.get('/api/oms/users/search', { preHandler: requireAdmin }, async (req, reply) => {
@@ -928,7 +1391,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 if (isSeasonCompleted(battle.seasonStatus)) {
                     return { error: 'Season is completed. Topics are locked.', statusCode: 400 as const };
                 }
-                if (battle.pickerUserId !== user.id && user.role !== 'admin') {
+                if (battle.pickerUserId !== user.id && !isOmsAdminUser(user)) {
                     return {
                         error: 'Only the assigned topic picker can submit the topic.',
                         statusCode: 403 as const,
@@ -1003,7 +1466,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .where(eq(schema.omsJudgeAssignments.battleId, battleId));
 
             const matchingJudge = judges.find((j) => j.userId === user.id);
-            if (!matchingJudge && user.role !== 'admin') {
+            if (!matchingJudge && !isOmsAdminUser(user)) {
                 return reply
                     .code(403)
                     .send({ error: 'Only an assigned judge or admin can approve the topic.' });
@@ -1090,7 +1553,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .where(eq(schema.omsJudgeAssignments.battleId, battleId));
 
             const isJudge = judges.some((j) => j.userId === user.id);
-            if (!isJudge && user.role !== 'admin') {
+            if (!isJudge && !isOmsAdminUser(user)) {
                 return reply
                     .code(403)
                     .send({ error: 'Only an assigned judge or admin can request topic revisions.' });
@@ -1217,7 +1680,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
                 const isParticipant = participants.some((p) => p.userId === user.id);
                 const isJudge = judges.some((j) => j.userId === user.id);
-                if (!isParticipant && !isJudge && user.role !== 'admin') {
+                if (!isParticipant && !isJudge && !isOmsAdminUser(user)) {
                     return {
                         error: 'Only battle participants, assigned judges, or admin can schedule.',
                         statusCode: 403 as const,
@@ -1225,7 +1688,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 }
 
                 const isReschedule = battle.scheduledAt !== null;
-                if (isReschedule && battle.rescheduleCount >= 1 && user.role !== 'admin') {
+                if (isReschedule && battle.rescheduleCount >= 1 && !isOmsAdminUser(user)) {
                     return {
                         error: 'Early reschedule limit reached (only 1 reschedule is allowed per battle).',
                         statusCode: 400 as const,
@@ -1679,7 +2142,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             : [];
 
         const adminRedemptions =
-            currentUser?.role === 'admin'
+            isOmsAdminUser(currentUser)
                 ? await db
                       .select({
                           id: schema.omsRedemptionRequests.id,
@@ -1712,6 +2175,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       id: currentUser.id,
                       name: currentUser.name,
                       role: currentUser.role,
+                      isOmsAdmin: isOmsAdminUser(currentUser),
                       xpBalance,
                       pendingXp,
                       availableXp: computeAvailableXp(xpBalance, pendingXp),
