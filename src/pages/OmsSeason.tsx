@@ -23,7 +23,15 @@ import {
     Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { omsApi, type OmsAdminUserInfo, type OmsBattleInfo, type OmsMyXpResponse, type OmsSeasonPayload } from '@/lib/omsApi';
+import {
+    omsApi,
+    type OmsAdminUserInfo,
+    type OmsBattleInfo,
+    type OmsInviteDto,
+    type OmsMyInviteDto,
+    type OmsMyXpResponse,
+    type OmsSeasonPayload,
+} from '@/lib/omsApi';
 import {
     formatScoreSubmitToast,
     getParticipantName,
@@ -123,6 +131,8 @@ export default function OmsSeason() {
     const [newSeasonNum, setNewSeasonNum] = useState('1');
     const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
     const [omsAdmins, setOmsAdmins] = useState<OmsAdminUserInfo[]>([]);
+    const [omsInvites, setOmsInvites] = useState<OmsInviteDto[]>([]);
+    const [myPendingInvites, setMyPendingInvites] = useState<OmsMyInviteDto[]>([]);
     const [episodeForm, setEpisodeForm] = useState({
         memberAId: '',
         memberBId: '',
@@ -164,6 +174,10 @@ export default function OmsSeason() {
                 setAccessError('unauthenticated');
             } else if (err.status === 403) {
                 setAccessError('forbidden');
+                omsApi
+                    .getMyInvites()
+                    .then((res) => setMyPendingInvites(res.invites))
+                    .catch(() => setMyPendingInvites([]));
             } else {
                 toast.error(err.message || 'Failed to load OMS season');
             }
@@ -184,11 +198,16 @@ export default function OmsSeason() {
     const loadOmsAdmins = useCallback(async () => {
         if (!isAdmin) {
             setOmsAdmins([]);
+            setOmsInvites([]);
             return;
         }
         try {
-            const res = await omsApi.getAdmins();
-            setOmsAdmins(res.admins);
+            const [adminsRes, invitesRes] = await Promise.all([
+                omsApi.getAdmins(),
+                omsApi.getInvites(),
+            ]);
+            setOmsAdmins(adminsRes.admins);
+            setOmsInvites(invitesRes.invites);
         } catch {
             // Silently ignore if not admin
         }
@@ -365,6 +384,55 @@ export default function OmsSeason() {
             await loadOmsAdmins();
         } catch (err: any) {
             toast.error(err.message || 'Failed to revoke OMS admin');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleSendInvite = async (userId: string) => {
+        setBusy(true);
+        try {
+            const seasonId =
+                activeSeason && !activeSeason.lockedAt && activeSeason.status === 'draft'
+                    ? activeSeason.id
+                    : null;
+            const res = await omsApi.createInvite({ userId, seasonId });
+            if (res.emailSent) {
+                toast.success(`Invite emailed to ${res.invite.email}`);
+            } else {
+                await navigator.clipboard?.writeText(res.inviteUrl).catch(() => {});
+                toast.success('Invite created (email delivery unavailable; link copied if supported).');
+            }
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to send invite');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleRevokeInvite = async (inviteId: number) => {
+        setBusy(true);
+        try {
+            await omsApi.revokeInvite(inviteId);
+            toast.success('Invite revoked');
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to revoke invite');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleAcceptPendingInvite = async (inviteId: number) => {
+        setBusy(true);
+        try {
+            await omsApi.acceptInvite({ inviteId });
+            toast.success('Evergreeners account linked to OMS');
+            setMyPendingInvites([]);
+            await loadSeason(selectedSeasonId);
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to accept invite');
         } finally {
             setBusy(false);
         }
@@ -904,14 +972,32 @@ export default function OmsSeason() {
                         </Link>
                     </div>
                 ) : accessError === 'forbidden' ? (
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-3">
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-4">
                         <Shield className="h-8 w-8 text-amber-400 mx-auto" />
                         <div className="space-y-1">
                             <h2 className="text-lg font-semibold text-white">OMS Access Restricted</h2>
                             <p className="text-sm text-zinc-400 max-w-md mx-auto">
-                                You are signed in to Evergreeners, but OMS is a closed circle. An admin must assign you to an OMS Season before you can view fixtures, standings, or rewards.
+                                You are signed in to Evergreeners, but OMS is a closed circle. An admin must invite you or assign you to an OMS Season before you can view fixtures, standings, or rewards.
                             </p>
                         </div>
+                        {myPendingInvites.length > 0 && (
+                            <div className="pt-2 space-y-2">
+                                <p className="text-xs text-emerald-300">
+                                    You have a pending OMS invitation
+                                    {myPendingInvites[0].seasonName
+                                        ? ` for ${myPendingInvites[0].seasonName}`
+                                        : ''}
+                                    .
+                                </p>
+                                <Button
+                                    disabled={busy}
+                                    onClick={() => handleAcceptPendingInvite(myPendingInvites[0].id)}
+                                    className="bg-emerald-500 text-black hover:bg-emerald-400"
+                                >
+                                    Accept OMS Invite & Link Account
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 ) : (
                     <Tabs defaultValue="workspace" className="space-y-6">
@@ -1452,6 +1538,15 @@ export default function OmsSeason() {
                                                                         <Button
                                                                             size="sm"
                                                                             variant="ghost"
+                                                                            disabled={busy}
+                                                                            onClick={() => handleSendInvite(u.id)}
+                                                                            className="h-7 text-sky-400"
+                                                                        >
+                                                                            Invite
+                                                                        </Button>
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
                                                                             disabled={busy || omsAdmins.some((a) => a.userId === u.id)}
                                                                             onClick={() => handleGrantOmsAdmin(u.id)}
                                                                             className="h-7 text-zinc-300"
@@ -1681,6 +1776,48 @@ export default function OmsSeason() {
                                             </div>
                                         ))}
                                     </div>
+                                </div>
+
+                                <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+                                    <div>
+                                        <h2 className="text-sm font-semibold text-white">Evergreeners Member Invites</h2>
+                                        <p className="text-xs text-zinc-400">
+                                            Email selected Evergreeners members to link their account to OMS. Accepting links their account automatically.
+                                        </p>
+                                    </div>
+                                    {omsInvites.length === 0 ? (
+                                        <p className="text-xs text-zinc-500">No invites sent yet. Search for an Evergreeners user above and click Invite.</p>
+                                    ) : (
+                                        <div className="divide-y divide-zinc-800 rounded-lg border border-zinc-800">
+                                            {omsInvites.slice(0, 20).map((inv) => (
+                                                <div key={inv.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                                                    <div>
+                                                        <span className="font-medium text-zinc-100">{inv.userName}</span>
+                                                        <span className="ml-2 text-zinc-500">{inv.email}</span>
+                                                        {inv.seasonName && (
+                                                            <span className="ml-2 text-zinc-400">· {inv.seasonName}</span>
+                                                        )}
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <Badge variant="outline" className="text-[10px] border-zinc-700 text-zinc-300 capitalize">
+                                                            {inv.status}
+                                                        </Badge>
+                                                        {inv.status === 'pending' && (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                disabled={busy}
+                                                                onClick={() => handleRevokeInvite(inv.id)}
+                                                                className="h-7 px-2 text-red-400 hover:text-red-300"
+                                                            >
+                                                                Revoke
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             </TabsContent>
                         )}

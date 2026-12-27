@@ -268,6 +268,28 @@ export interface OmsAdminUserInfo {
     createdAt: string;
 }
 
+export interface OmsInviteDto {
+    id: number;
+    userId: string;
+    email: string;
+    seasonId: number | null;
+    status: 'pending' | 'accepted' | 'revoked';
+    expiresAt: string;
+    acceptedAt: string | null;
+    createdAt: string;
+    userName: string;
+    userUsername: string | null;
+    seasonName: string | null;
+}
+
+export interface OmsMyInviteDto {
+    id: number;
+    seasonId: number | null;
+    expiresAt: string;
+    createdAt: string;
+    seasonName: string | null;
+}
+
 export interface OmsRewardsPayload {
     items: OmsRewardItemDto[];
     currentUser: {
@@ -416,6 +438,30 @@ export const omsApi = {
         omsFetch<{ ok: boolean }>(`/api/oms/admins/${encodeURIComponent(userId)}`, {
             method: 'DELETE',
         }),
+
+    getInvites: () => omsFetch<{ invites: OmsInviteDto[] }>('/api/oms/invites'),
+
+    createInvite: (payload: { userId: string; seasonId?: number | null }) =>
+        omsFetch<{ invite: OmsInviteDto; emailSent: boolean; inviteUrl: string }>('/api/oms/invites', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    revokeInvite: (inviteId: number) =>
+        omsFetch<{ ok: boolean }>(`/api/oms/invites/${inviteId}`, {
+            method: 'DELETE',
+        }),
+
+    getMyInvites: () => omsFetch<{ invites: OmsMyInviteDto[] }>('/api/oms/invites/mine'),
+
+    acceptInvite: (payload: { token?: string; inviteId?: number }) =>
+        omsFetch<{ ok: boolean; seasonId: number | null; addedToSeason: boolean }>(
+            '/api/oms/invites/accept',
+            {
+                method: 'POST',
+                body: JSON.stringify(payload),
+            }
+        ),
 
     getRewards: () => omsFetch<OmsRewardsPayload>('/api/oms/rewards'),
 
