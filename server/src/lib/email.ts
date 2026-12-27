@@ -2922,7 +2922,7 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
     const firstName = escapeOmsHtml(opts.name?.split(' ')[0] || 'there');
     const inviter = escapeOmsHtml(opts.invitedByName);
     const seasonLine = opts.seasonName
-        ? `for <strong style="color:#18181b;">${escapeOmsHtml(opts.seasonName)}</strong>`
+        ? `for <strong style="color:#09090b;">${escapeOmsHtml(opts.seasonName)}</strong>`
         : 'to join the current circle';
 
     const html = `<!DOCTYPE html>
@@ -2935,67 +2935,57 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap" rel="stylesheet" />
 </head>
-<body style="margin:0;padding:0;background-color:#050505;color:#18181b;-webkit-font-smoothing:antialiased;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#050505;padding:40px 16px;">
+<body style="margin:0;padding:0;background-color:#ffffff;color:#09090b;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;background-color:#f8f5ec;border-radius:12px;overflow:hidden;border:1px solid #d9d0bc;box-shadow:0 24px 60px rgba(0,0,0,0.65);">
-          <!-- Emerald silk ribbon accent -->
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e4e7;">
+          <!-- Evergreeners Emerald Accent Bar -->
           <tr>
-            <td style="height:6px;background:linear-gradient(90deg,#064e3b,#10b981,#064e3b);font-size:0;line-height:0;">&nbsp;</td>
+            <td style="height:4px;background-color:#10b981;font-size:0;line-height:0;">&nbsp;</td>
           </tr>
           <tr>
-            <td style="padding:36px 36px 32px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #dfd7c4;padding:34px 28px;background-color:#fcfaf2;">
+            <td style="padding:36px 32px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                 <!-- Handwritten Wordmark -->
                 <tr>
-                  <td align="center" style="padding-bottom:22px;">
-                    <span style="font-family:'Caveat','Brush Script MT',Georgia,serif;font-size:34px;font-weight:700;color:#18181b;letter-spacing:0.01em;line-height:1;">
+                  <td align="center" style="padding-bottom:16px;">
+                    <span style="font-family:'Caveat','Segoe Script','Apple Chancery','Brush Script MT',cursive;font-size:34px;font-weight:700;color:#09090b;line-height:1.1;">
                       Open Minds <span style="color:#10b981;">Society</span>
                     </span>
                   </td>
                 </tr>
-                <!-- Wax-style Monogram Crest -->
+                <!-- Pill Badge -->
                 <tr>
-                  <td align="center" style="padding-bottom:22px;">
-                    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
-                      <tr>
-                        <td align="center" valign="middle" style="width:46px;height:46px;border-radius:999px;background-color:#090b0a;border:2px solid #10b981;font-family:Georgia,serif;font-size:12px;font-weight:700;letter-spacing:0.14em;color:#10b981;">
-                          OMS
-                        </td>
-                      </tr>
-                    </table>
+                  <td align="center" style="padding-bottom:20px;">
+                    <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:#ecfdf5;border:1px solid #a7f3d0;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11px;font-weight:700;color:#059669;letter-spacing:0.08em;text-transform:uppercase;">
+                      Evergreeners Circle &middot; Invitation
+                    </span>
                   </td>
                 </tr>
                 <!-- Headline -->
                 <tr>
-                  <td align="center" style="padding-bottom:14px;">
-                    <h1 style="margin:0;font-family:Georgia,'Times New Roman',serif;font-size:26px;font-weight:500;color:#18181b;line-height:1.2;letter-spacing:-0.02em;">
+                  <td align="center" style="padding-bottom:12px;">
+                    <h1 style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:26px;font-weight:700;color:#09090b;line-height:1.25;letter-spacing:-0.025em;">
                       You&apos;re invited, ${firstName}.
                     </h1>
                   </td>
                 </tr>
-                <!-- Divider -->
+                <!-- Body Copy (No ID badge shown in email) -->
                 <tr>
-                  <td align="center" style="padding-bottom:18px;">
-                    <div style="width:36px;height:1px;background-color:#10b981;font-size:0;line-height:0;">&nbsp;</div>
-                  </td>
-                </tr>
-                <!-- Copy (No ID card shown here) -->
-                <tr>
-                  <td align="center" style="padding-bottom:26px;">
-                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.68;color:#4b483f;max-width:390px;">
-                      <strong>${inviter}</strong> has invited your Evergreeners account ${seasonLine}. Unseal your invitation below to link your account and claim your pass.
+                  <td align="center" style="padding-bottom:28px;">
+                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#52525b;max-width:410px;">
+                      <strong style="color:#09090b;">${inviter}</strong> invited your Evergreeners account ${seasonLine}. Open your invitation below to link your account and claim your member pass.
                     </p>
                   </td>
                 </tr>
-                <!-- CTA -->
+                <!-- Evergreeners Green CTA -->
                 <tr>
-                  <td align="center" style="padding-bottom:22px;">
+                  <td align="center" style="padding-bottom:24px;">
                     <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                       <tr>
-                        <td style="background-color:#090b0a;border:1px solid #10b981;border-radius:8px;">
-                          <a href="${escapeOmsHtml(opts.inviteUrl)}" style="display:inline-block;padding:13px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;letter-spacing:0.01em;">
+                        <td style="background-color:#10b981;border-radius:10px;">
+                          <a href="${escapeOmsHtml(opts.inviteUrl)}" style="display:inline-block;padding:13px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;letter-spacing:-0.01em;">
                             Open Your Invitation &rarr;
                           </a>
                         </td>
@@ -3003,11 +2993,11 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
                     </table>
                   </td>
                 </tr>
-                <!-- Signature -->
+                <!-- Footer Note -->
                 <tr>
-                  <td align="center">
-                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#78716c;">
-                      Evergreeners Circle &middot; No Separate Signup Needed
+                  <td align="center" style="border-top:1px solid #f4f4f5;padding-top:20px;">
+                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#71717a;line-height:1.5;">
+                      Sign in with your existing Evergreeners account &mdash; no separate signup needed.
                     </p>
                   </td>
                 </tr>
