@@ -72,8 +72,6 @@ export default function OmsInvite() {
         setError(null);
     }, [token]);
 
-    const initials = getInitials(user?.name);
-
     const handleDownloadBadge = async () => {
         setDownloading(true);
         await exportOmsBadgePng(badgeFrontRef.current, user);

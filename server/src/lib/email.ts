@@ -2940,10 +2940,6 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e4e7;">
-          <!-- Evergreeners Emerald Accent Bar -->
-          <tr>
-            <td style="height:4px;background-color:#10b981;font-size:0;line-height:0;">&nbsp;</td>
-          </tr>
           <tr>
             <td style="padding:36px 32px 32px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
