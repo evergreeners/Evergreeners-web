@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+    Check,
     Crown,
     Flag,
     Lock,
     Mail,
     Mic,
     Plus,
+    Search,
     Shield,
     Snowflake,
     Trash2,
+    UserPlus,
     Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -38,6 +41,10 @@ import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
+function getErrorMessage(err: unknown, fallback: string): string {
+    return err instanceof Error && err.message ? err.message : fallback;
+}
+
 export default function OmsAdmin() {
     const { data: authSession } = useSession();
     const [data, setData] = useState<OmsSeasonPayload | null>(null);
@@ -47,10 +54,13 @@ export default function OmsAdmin() {
     const [busy, setBusy] = useState(false);
 
     const [userQuery, setUserQuery] = useState('');
-    const [searchResults, setSearchResults] = useState<
-        Array<{ id: string; name: string; email: string; username: string | null }>
+    const [allUsers, setAllUsers] = useState<
+        Array<{ id: string; name: string; email: string; username: string | null; image?: string | null }>
     >([]);
     const [searchingUsers, setSearchingUsers] = useState(false);
+    const [rosterModalOpen, setRosterModalOpen] = useState(false);
+    const [rosterModalQuery, setRosterModalQuery] = useState('');
+    const [confirmPurgeOpen, setConfirmPurgeOpen] = useState(false);
     const [pendingAction, setPendingAction] = useState<{
         type: 'roster' | 'invite' | 'admin';
         user: { id: string; name: string; email: string; username: string | null };
@@ -85,22 +95,25 @@ export default function OmsAdmin() {
                 isAdmin: adminFlag,
             });
             setAccessError(null);
-            const [adminsRes, invitesRes, holidayRes] = await Promise.all([
+            const [adminsRes, invitesRes, holidayRes, usersRes] = await Promise.all([
                 omsApi.getAdmins(),
                 omsApi.getInvites(),
                 omsApi.getHolidayMode().catch(() => ({ holidayEnabled: getOmsHolidayEnabled() })),
+                omsApi.searchUsers('').catch(() => ({ users: [] })),
             ]);
             setOmsAdmins(adminsRes.admins);
             setOmsInvites(invitesRes.invites);
             setHolidayEnabled(holidayRes.holidayEnabled);
             setOmsHolidayEnabled(holidayRes.holidayEnabled);
-        } catch (err: any) {
-            if (err?.status === 401) {
+            setAllUsers(usersRes.users);
+        } catch (err: unknown) {
+            const status = (err as { status?: number })?.status;
+            if (status === 401) {
                 setAccessError('unauthenticated');
-            } else if (err?.status === 403) {
+            } else if (status === 403) {
                 setAccessError('forbidden');
             } else {
-                toast.error(err?.message || 'Failed to load OMS Admin');
+                toast.error(getErrorMessage(err, 'Failed to load OMS Admin'));
             }
         } finally {
             setLoading(false);
@@ -111,33 +124,70 @@ export default function OmsAdmin() {
         void loadAll(selectedSeasonId);
     }, [loadAll, selectedSeasonId, authSession?.session?.token]);
 
-    // Live auto-suggest search as admin types
+    // Keep the full Evergreeners user directory fresh when modal opens or query changes
+    const refreshUsersDirectory = useCallback(async () => {
+        setSearchingUsers(true);
+        try {
+            const res = await omsApi.searchUsers('');
+            setAllUsers(res.users);
+        } catch {
+            // keep previously loaded directory
+        } finally {
+            setSearchingUsers(false);
+        }
+    }, []);
+
     useEffect(() => {
-        if (accessError !== null || loading) return;
-        let cancelled = false;
-        const timer = setTimeout(async () => {
-            setSearchingUsers(true);
-            try {
-                const res = await omsApi.searchUsers(userQuery.trim());
-                if (!cancelled) {
-                    setSearchResults(res.users);
-                }
-            } catch {
-                if (!cancelled) setSearchResults([]);
-            } finally {
-                if (!cancelled) setSearchingUsers(false);
-            }
-        }, 200);
-        return () => {
-            cancelled = true;
-            clearTimeout(timer);
-        };
-    }, [userQuery, accessError, loading]);
+        if (rosterModalOpen && accessError === null && !loading) {
+            void refreshUsersDirectory();
+        }
+    }, [rosterModalOpen, accessError, loading, refreshUsersDirectory]);
 
     const currentUser = data?.currentUser ?? null;
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
     const activeSeason = data?.activeSeason ?? null;
     const isSeasonCompleted = activeSeason?.status === 'completed';
+
+    const rosterUserIds = useMemo(
+        () => new Set((data?.members ?? []).map((m) => m.userId)),
+        [data?.members]
+    );
+
+    const filterDirectory = useCallback(
+        (query: string) => {
+            const q = query.trim().toLowerCase();
+            if (!q) return allUsers;
+            return allUsers.filter((u) => {
+                const haystack = `${u.name} ${u.username ?? ''} ${u.email}`.toLowerCase();
+                return haystack.includes(q);
+            });
+        },
+        [allUsers]
+    );
+
+    const searchResults = useMemo(() => filterDirectory(userQuery), [filterDirectory, userQuery]);
+    const modalUsers = useMemo(
+        () => filterDirectory(rosterModalQuery),
+        [filterDirectory, rosterModalQuery]
+    );
+
+    const handlePurgeMockData = async () => {
+        setBusy(true);
+        try {
+            const res = await omsApi.purgeMockData({ resetAllSeasons: true });
+            setConfirmPurgeOpen(false);
+            setSelectedSeasonId(undefined);
+            toast.success(
+                `Purged ${res.purgedUsers} mock user(s) and reset ${res.purgedSeasons} season(s). Swags preserved.`
+            );
+            await loadAll(undefined);
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : 'Failed to purge mock data';
+            toast.error(msg);
+        } finally {
+            setBusy(false);
+        }
+    };
 
     const handleConfirmPendingAction = async () => {
         if (!pendingAction) return;
@@ -164,8 +214,8 @@ export default function OmsAdmin() {
             toast.success(`Created ${res.season.name}`);
             setSelectedSeasonId(res.season.id);
             await loadAll(res.season.id);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to create season');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to create season'));
         } finally {
             setBusy(false);
         }
@@ -178,8 +228,8 @@ export default function OmsAdmin() {
             await omsApi.addMember(activeSeason.id, userId);
             toast.success('Member added to roster');
             await loadAll(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to add member');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to add member'));
         } finally {
             setBusy(false);
         }
@@ -192,8 +242,8 @@ export default function OmsAdmin() {
             await omsApi.removeMember(activeSeason.id, userId);
             toast.success('Member removed from roster');
             await loadAll(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to remove member');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to remove member'));
         } finally {
             setBusy(false);
         }
@@ -206,8 +256,8 @@ export default function OmsAdmin() {
             const res = await omsApi.lockSeason(activeSeason.id);
             toast.success(`Roster locked & ${res.pairingsCreated} battle fixtures drawn`);
             await loadAll(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to lock & draw season');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to lock & draw season'));
         } finally {
             setBusy(false);
         }
@@ -221,8 +271,8 @@ export default function OmsAdmin() {
             toast.success(`${activeSeason.name} completed & awards finalized`);
             setConfirmCompleteSeason(false);
             await loadAll(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to complete season');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to complete season'));
         } finally {
             setBusy(false);
         }
@@ -252,8 +302,8 @@ export default function OmsAdmin() {
                 recordingUrl: '',
             });
             await loadAll(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to record episode');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to record episode'));
         } finally {
             setBusy(false);
         }
@@ -265,8 +315,8 @@ export default function OmsAdmin() {
             await omsApi.addAdmin(userId);
             toast.success('OMS admin access granted');
             await loadAll(selectedSeasonId);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to grant OMS admin');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to grant OMS admin'));
         } finally {
             setBusy(false);
         }
@@ -278,8 +328,8 @@ export default function OmsAdmin() {
             await omsApi.removeAdmin(userId);
             toast.success('OMS admin access revoked');
             await loadAll(selectedSeasonId);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to revoke OMS admin');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to revoke OMS admin'));
         } finally {
             setBusy(false);
         }
@@ -300,8 +350,8 @@ export default function OmsAdmin() {
                 toast.success('Invite created (email delivery unavailable; link copied).');
             }
             await loadAll(selectedSeasonId);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to send invite');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to send invite'));
         } finally {
             setBusy(false);
         }
@@ -313,8 +363,8 @@ export default function OmsAdmin() {
             await omsApi.revokeInvite(inviteId);
             toast.success('Invite revoked');
             await loadAll(selectedSeasonId);
-        } catch (err: any) {
-            toast.error(err?.message || 'Failed to revoke invite');
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to revoke invite'));
         } finally {
             setBusy(false);
         }
@@ -330,10 +380,10 @@ export default function OmsAdmin() {
                     ? 'Christmas & winter effects enabled across OMS.'
                     : 'Christmas & winter effects turned off.'
             );
-        } catch (err: any) {
+        } catch (err: unknown) {
             setHolidayEnabled(!checked);
             setOmsHolidayEnabled(!checked);
-            toast.error(err?.message || 'Failed to update holiday mode');
+            toast.error(getErrorMessage(err, 'Failed to update holiday mode'));
         }
     };
 
@@ -436,18 +486,33 @@ export default function OmsAdmin() {
                                             </h2>
                                         </div>
                                         {!activeSeason.lockedAt ? (
-                                            <Button
-                                                disabled={
-                                                    busy ||
-                                                    ((data?.members.length ?? 0) !== 11 &&
-                                                        (data?.members.length ?? 0) !== 10)
-                                                }
-                                                onClick={handleLockAndDraw}
-                                                className="h-9 bg-amber-500 text-black hover:bg-amber-400 font-semibold"
-                                            >
-                                                <Lock className="h-3.5 w-3.5 mr-1.5" />
-                                                Lock Roster &amp; Run Draw
-                                            </Button>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={busy}
+                                                    onClick={() => {
+                                                        setRosterModalQuery('');
+                                                        setRosterModalOpen(true);
+                                                    }}
+                                                    className="h-9 border-white/15 bg-black text-white hover:bg-white/10 font-semibold"
+                                                >
+                                                    <UserPlus className="h-3.5 w-3.5 mr-1.5 text-emerald-400" />
+                                                    Add Members ({allUsers.length})
+                                                </Button>
+                                                <Button
+                                                    disabled={
+                                                        busy ||
+                                                        ((data?.members.length ?? 0) !== 11 &&
+                                                            (data?.members.length ?? 0) !== 10)
+                                                    }
+                                                    onClick={handleLockAndDraw}
+                                                    className="h-9 bg-amber-500 text-black hover:bg-amber-400 font-semibold"
+                                                >
+                                                    <Lock className="h-3.5 w-3.5 mr-1.5" />
+                                                    Lock Roster &amp; Run Draw
+                                                </Button>
+                                            </div>
                                         ) : (
                                             <Badge className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
                                                 Roster Locked
@@ -503,19 +568,19 @@ export default function OmsAdmin() {
                             )}
                         </div>
 
-                        {/* Always-visible Evergreeners Member Search with Live Auto-Suggest */}
+                        {/* Always-visible Evergreeners Member Directory */}
                         <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="space-y-1">
                                     <h2 className="text-base font-bold text-white">
-                                        Search Evergreeners Members
+                                        Evergreeners Members ({searchResults.length} of {allUsers.length})
                                     </h2>
                                     <p className="text-sm text-zinc-400">
-                                        Type a name, username, or email to filter existing Evergreeners accounts. Every action asks for confirmation first.
+                                        All Evergreeners accounts are loaded below. Filter by name, username, or email to add to the season roster, invite, or promote to admin.
                                     </p>
                                 </div>
                                 {searchingUsers && (
-                                    <span className="text-xs font-medium text-zinc-400">Searching...</span>
+                                    <span className="text-xs font-medium text-zinc-400">Refreshing...</span>
                                 )}
                             </div>
                             <Input
@@ -527,58 +592,71 @@ export default function OmsAdmin() {
                             {searchResults.length === 0 ? (
                                 <p className="text-sm text-zinc-500">
                                     {searchingUsers
-                                        ? 'Finding Evergreeners accounts...'
+                                        ? 'Loading Evergreeners accounts...'
                                         : 'No matching Evergreeners accounts found.'}
                                 </p>
                             ) : (
-                                <div className="grid gap-2 max-h-64 overflow-y-auto">
-                                    {searchResults.map((u) => (
-                                        <div
-                                            key={u.id}
-                                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#121212] px-4 py-2.5 text-sm"
-                                        >
-                                            <div>
-                                                <span className="font-semibold text-white">{u.name}</span>
-                                                <span className="ml-2 text-xs text-zinc-400">
-                                                    {u.username ? `@${u.username} · ` : ''}{u.email}
-                                                </span>
-                                            </div>
-                                            <div className="flex items-center gap-1.5">
-                                                {activeSeason && !activeSeason.lockedAt && (
+                                <div className="grid gap-2 max-h-[420px] overflow-y-auto pr-1">
+                                    {searchResults.map((u) => {
+                                        const isInRoster = rosterUserIds.has(u.id);
+                                        return (
+                                            <div
+                                                key={u.id}
+                                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#121212] px-4 py-2.5 text-sm"
+                                            >
+                                                <div className="min-w-0">
+                                                    <span className="font-semibold text-white">{u.name}</span>
+                                                    <span className="ml-2 text-xs text-zinc-400">
+                                                        {u.username ? `@${u.username} · ` : ''}{u.email}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-1.5">
+                                                    {activeSeason && !activeSeason.lockedAt && (
+                                                        isInRoster ? (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs"
+                                                            >
+                                                                <Check className="h-3 w-3 mr-1" />
+                                                                In Roster
+                                                            </Badge>
+                                                        ) : (
+                                                            <Button
+                                                                size="sm"
+                                                                variant="ghost"
+                                                                disabled={busy}
+                                                                onClick={() => setPendingAction({ type: 'roster', user: u })}
+                                                                className="h-8 text-primary font-semibold"
+                                                            >
+                                                                + Roster
+                                                            </Button>
+                                                        )
+                                                    )}
                                                     <Button
                                                         size="sm"
                                                         variant="ghost"
                                                         disabled={busy}
-                                                        onClick={() => setPendingAction({ type: 'roster', user: u })}
-                                                        className="h-8 text-primary font-semibold"
+                                                        onClick={() => setPendingAction({ type: 'invite', user: u })}
+                                                        className="h-8 text-sky-400 font-semibold"
                                                     >
-                                                        + Roster
+                                                        <Mail className="h-3.5 w-3.5 mr-1" />
+                                                        Invite
                                                     </Button>
-                                                )}
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    disabled={busy}
-                                                    onClick={() => setPendingAction({ type: 'invite', user: u })}
-                                                    className="h-8 text-sky-400 font-semibold"
-                                                >
-                                                    <Mail className="h-3.5 w-3.5 mr-1" />
-                                                    Invite
-                                                </Button>
-                                                <Button
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    disabled={busy || omsAdmins.some((a) => a.userId === u.id)}
-                                                    onClick={() => setPendingAction({ type: 'admin', user: u })}
-                                                    className="h-8 text-zinc-200 font-semibold"
-                                                >
-                                                    {omsAdmins.some((a) => a.userId === u.id)
-                                                        ? 'Admin'
-                                                        : '+ Admin'}
-                                                </Button>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        disabled={busy || omsAdmins.some((a) => a.userId === u.id)}
+                                                        onClick={() => setPendingAction({ type: 'admin', user: u })}
+                                                        className="h-8 text-zinc-200 font-semibold"
+                                                    >
+                                                        {omsAdmins.some((a) => a.userId === u.id)
+                                                            ? 'Admin'
+                                                            : '+ Admin'}
+                                                    </Button>
+                                                </div>
                                             </div>
-                                        </div>
-                                    ))}
+                                        );
+                                    })}
                                 </div>
                             )}
                         </section>
@@ -829,11 +907,163 @@ export default function OmsAdmin() {
                                         aria-label="Toggle Christmas and winter effects"
                                     />
                                 </section>
+
+                                <section className="rounded-2xl border border-red-500/30 bg-[#0B0B0B] p-6 space-y-3">
+                                    <div className="space-y-1">
+                                        <h2 className="text-base font-bold text-white flex items-center gap-2">
+                                            <Trash2 className="h-4 w-4 text-red-400" />
+                                            Purge Mock Data &amp; Reset OMS
+                                        </h2>
+                                        <p className="text-sm text-zinc-400">
+                                            Removes all mocked members, their XP, and test seasons so you can manually create Season 1, add real Evergreeners members, and lock it. All swags and real accounts are preserved.
+                                        </p>
+                                    </div>
+                                    <Button
+                                        variant="outline"
+                                        disabled={busy}
+                                        onClick={() => setConfirmPurgeOpen(true)}
+                                        className="border-red-500/40 text-red-300 hover:bg-red-500/10 hover:text-red-200 font-semibold"
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                                        Purge Mock Members &amp; Reset Seasons
+                                    </Button>
+                                </section>
                             </div>
                         </div>
                     </div>
                 )}
             </div>
+
+            {/* Add Members to Season Roster Modal (loads ALL Evergreeners members) */}
+            <Dialog open={rosterModalOpen} onOpenChange={setRosterModalOpen}>
+                <DialogContent className="bg-[#0B0B0B] border-white/15 text-zinc-100 sm:max-w-2xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">
+                            Add Members to {activeSeason?.name ?? 'Season'} ({data?.members.length ?? 0}/11)
+                        </DialogTitle>
+                        <DialogDescription className="text-zinc-400">
+                            Showing {modalUsers.length} of {allUsers.length} Evergreeners members. Add 10 or 11 members, then lock the roster to run the draw.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-3">
+                        <div className="relative">
+                            <Search className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <Input
+                                placeholder="Filter all Evergreeners members by name, @username, or email..."
+                                value={rosterModalQuery}
+                                onChange={(e) => setRosterModalQuery(e.target.value)}
+                                className="pl-9 bg-black border-white/15 text-sm"
+                            />
+                        </div>
+                        <div className="grid gap-2 max-h-[55vh] overflow-y-auto pr-1">
+                            {modalUsers.length === 0 ? (
+                                <p className="text-sm text-zinc-500 py-6 text-center">
+                                    {searchingUsers
+                                        ? 'Loading all Evergreeners members...'
+                                        : 'No matching Evergreeners members found.'}
+                                </p>
+                            ) : (
+                                modalUsers.map((u) => {
+                                    const isInRoster = rosterUserIds.has(u.id);
+                                    return (
+                                        <div
+                                            key={u.id}
+                                            className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121212] px-3.5 py-2.5 text-sm"
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="font-semibold text-white truncate">
+                                                    {u.name}
+                                                </div>
+                                                <div className="text-xs text-zinc-400 truncate">
+                                                    {u.username ? `@${u.username} · ` : ''}
+                                                    {u.email}
+                                                </div>
+                                            </div>
+                                            {isInRoster ? (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={busy}
+                                                    onClick={() => handleRemoveMember(u.id)}
+                                                    className="h-8 border-red-500/30 text-red-300 hover:bg-red-500/10 shrink-0"
+                                                >
+                                                    Remove
+                                                </Button>
+                                            ) : (
+                                                <Button
+                                                    size="sm"
+                                                    disabled={busy}
+                                                    onClick={() => handleAddMember(u.id)}
+                                                    className="h-8 bg-emerald-500 text-black hover:bg-emerald-400 font-semibold shrink-0"
+                                                >
+                                                    + Add
+                                                </Button>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+                    </div>
+                    <DialogFooter className="gap-2">
+                        <Button
+                            variant="outline"
+                            onClick={() => setRosterModalOpen(false)}
+                            className="border-white/15"
+                        >
+                            Done
+                        </Button>
+                        {activeSeason && !activeSeason.lockedAt && (
+                            <Button
+                                disabled={
+                                    busy ||
+                                    ((data?.members.length ?? 0) !== 11 &&
+                                        (data?.members.length ?? 0) !== 10)
+                                }
+                                onClick={async () => {
+                                    setRosterModalOpen(false);
+                                    await handleLockAndDraw();
+                                }}
+                                className="bg-amber-500 text-black hover:bg-amber-400 font-semibold"
+                            >
+                                <Lock className="h-3.5 w-3.5 mr-1.5" />
+                                Lock Roster &amp; Run Draw
+                            </Button>
+                        )}
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* Confirm Purge Mock Data & Reset Seasons Dialog */}
+            <Dialog open={confirmPurgeOpen} onOpenChange={setConfirmPurgeOpen}>
+                <DialogContent className="bg-[#0B0B0B] border-red-500/30 text-zinc-100">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">
+                            Purge Mock Members &amp; Reset OMS Seasons?
+                        </DialogTitle>
+                        <DialogDescription className="text-zinc-400">
+                            This will remove all seeded mock users, their XP entries, and existing OMS seasons/battles so you can start cleanly from Season 1 and add real members manually. Swag items on /oms/rewards, OMS admins, and real Evergreeners user accounts will NOT be affected.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => setConfirmPurgeOpen(false)}
+                            className="border-white/15"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            disabled={busy}
+                            onClick={handlePurgeMockData}
+                            className="bg-red-500 text-white hover:bg-red-400 font-semibold"
+                        >
+                            {busy ? 'Purging...' : 'Confirm Purge & Reset'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             <Dialog
                 open={pendingAction !== null}

@@ -326,8 +326,25 @@ export const omsApi = {
         omsFetch<OmsSeasonPayload>(seasonId ? `/api/oms/season?seasonId=${seasonId}` : '/api/oms/season'),
 
     searchUsers: (q: string) =>
-        omsFetch<{ users: Array<{ id: string; name: string; email: string; username: string | null; role: string | null }> }>(
-            `/api/oms/users/search?q=${encodeURIComponent(q)}`
+        omsFetch<{
+            users: Array<{
+                id: string;
+                name: string;
+                email: string;
+                username: string | null;
+                image?: string | null;
+                role: string | null;
+            }>;
+            total?: number;
+        }>(`/api/oms/users/search?q=${encodeURIComponent(q)}`),
+
+    purgeMockData: (payload?: { resetAllSeasons?: boolean }) =>
+        omsFetch<{ ok: boolean; purgedUsers: number; purgedSeasons: number }>(
+            '/api/oms/admin/purge-mock-data',
+            {
+                method: 'POST',
+                body: JSON.stringify(payload ?? {}),
+            }
         ),
 
     createSeason: (payload: { number: number; name?: string }) =>
