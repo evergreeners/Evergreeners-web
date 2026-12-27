@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowLeft, Gift, Home, Swords } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getMainSiteUrl, getOmsRoutePath, isOmsSubdomainHost } from '@/lib/omsSubdomain';
 
@@ -11,9 +11,9 @@ interface OmsNavProps {
 }
 
 const OMS_SECTIONS = [
-    { to: '/oms', label: 'Home', icon: Home, exact: true },
-    { to: '/oms/season', label: 'Season', icon: Swords, exact: false },
-    { to: '/oms/rewards', label: 'Rewards', icon: Gift, exact: false },
+    { to: '/oms', label: 'Overview', exact: true },
+    { to: '/oms/season', label: 'Season', exact: false },
+    { to: '/oms/rewards', label: 'Rewards', exact: false },
 ] as const;
 
 export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNavProps) {
@@ -23,23 +23,23 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
     const mainSiteHref = getMainSiteUrl('/');
 
     return (
-        <nav
+        <header
             aria-label="OMS Navigation"
             className={cn(
-                'flex flex-wrap items-center justify-between gap-3 border-b pb-4',
-                isLight ? 'border-zinc-200' : 'border-zinc-800/80',
+                'font-oms flex flex-wrap items-center justify-between gap-4 border-b pb-4',
+                isLight ? 'border-stone-200' : 'border-white/[0.08]',
                 className
             )}
         >
-            <div className="flex items-center gap-3">
+            <div className="flex items-baseline gap-3">
                 {onSubdomain ? (
                     <a
                         href={mainSiteHref}
                         className={cn(
                             'inline-flex items-center gap-1.5 text-xs font-medium transition-colors',
                             isLight
-                                ? 'text-zinc-500 hover:text-zinc-900'
-                                : 'text-zinc-400 hover:text-zinc-100'
+                                ? 'text-stone-500 hover:text-stone-900'
+                                : 'text-stone-400 hover:text-[#F4F1EA]'
                         )}
                     >
                         <ArrowLeft className="h-3.5 w-3.5" />
@@ -51,62 +51,29 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
                         className={cn(
                             'inline-flex items-center gap-1.5 text-xs font-medium transition-colors',
                             isLight
-                                ? 'text-zinc-500 hover:text-zinc-900'
-                                : 'text-zinc-400 hover:text-zinc-100'
+                                ? 'text-stone-500 hover:text-stone-900'
+                                : 'text-stone-400 hover:text-[#F4F1EA]'
                         )}
                     >
                         <ArrowLeft className="h-3.5 w-3.5" />
                         Evergreeners
                     </Link>
                 )}
-                <span className={isLight ? 'text-zinc-300' : 'text-zinc-700'}>/</span>
+                <span className={isLight ? 'text-stone-300' : 'text-stone-700'}>/</span>
                 <Link
                     to={homeHref}
                     className={cn(
-                        'text-sm font-semibold tracking-tight',
-                        isLight ? 'text-zinc-900' : 'text-white'
+                        'font-serif text-lg sm:text-xl font-medium tracking-tight',
+                        isLight ? 'text-stone-900' : 'text-[#F4F1EA]'
                     )}
                 >
                     Open Minds Society
                 </Link>
             </div>
 
-            <div className="flex items-center gap-2.5">
-                {typeof xpBalance === 'number' && (
-                    <Link
-                        to={getOmsRoutePath('/oms/rewards')}
-                        className={cn(
-                            'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors',
-                            isLight
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                                : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15'
-                        )}
-                    >
-                        <span>{xpBalance.toLocaleString()} XP</span>
-                    </Link>
-                )}
-                {isAdmin && (
-                    <span
-                        className={cn(
-                            'hidden sm:inline-flex items-center rounded-lg border px-2 py-1 text-[11px] font-medium',
-                            isLight
-                                ? 'border-zinc-200 bg-zinc-100 text-zinc-700'
-                                : 'border-zinc-800 bg-zinc-900 text-zinc-300'
-                        )}
-                    >
-                        Admin
-                    </span>
-                )}
-                <div
-                    className={cn(
-                        'inline-flex items-center rounded-xl border p-1 gap-1',
-                        isLight
-                            ? 'border-zinc-200 bg-zinc-100/80'
-                            : 'border-zinc-800 bg-zinc-900/80'
-                    )}
-                >
+            <div className="flex items-center gap-5 sm:gap-6">
+                <nav className="flex items-center gap-5">
                     {OMS_SECTIONS.map((item) => {
-                        const Icon = item.icon;
                         const targetTo = getOmsRoutePath(item.to);
                         const active = item.exact
                             ? pathname === targetTo
@@ -116,24 +83,60 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
                                 key={item.to}
                                 to={targetTo}
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors',
+                                    'relative py-1 text-[13px] font-medium transition-colors',
                                     active
                                         ? isLight
-                                            ? 'bg-white text-zinc-900 shadow-sm'
-                                            : 'bg-emerald-500 text-black'
+                                            ? 'text-stone-950'
+                                            : 'text-[#F4F1EA]'
                                         : isLight
-                                        ? 'text-zinc-600 hover:text-zinc-900'
-                                        : 'text-zinc-400 hover:text-zinc-100'
+                                        ? 'text-stone-500 hover:text-stone-900'
+                                        : 'text-stone-400 hover:text-[#F4F1EA]'
                                 )}
                             >
-                                <Icon className="h-3.5 w-3.5" />
-                                <span>{item.label}</span>
+                                {item.label}
+                                {active && (
+                                    <span
+                                        className={cn(
+                                            'absolute inset-x-0 -bottom-[17px] h-[2px] rounded-full',
+                                            isLight ? 'bg-emerald-600' : 'bg-emerald-400'
+                                        )}
+                                    />
+                                )}
                             </Link>
                         );
                     })}
-                </div>
+                </nav>
+
+                {(typeof xpBalance === 'number' || isAdmin) && (
+                    <div className="flex items-center gap-2 pl-2 border-l border-white/[0.08]">
+                        {typeof xpBalance === 'number' && (
+                            <Link
+                                to={getOmsRoutePath('/oms/rewards')}
+                                className={cn(
+                                    'font-mono text-xs font-medium tabular-nums transition-colors',
+                                    isLight
+                                        ? 'text-emerald-700 hover:text-emerald-900'
+                                        : 'text-emerald-400 hover:text-emerald-300'
+                                )}
+                            >
+                                {xpBalance.toLocaleString()} XP
+                            </Link>
+                        )}
+                        {isAdmin && (
+                            <span
+                                className={cn(
+                                    'hidden sm:inline-block text-[11px] font-medium px-2 py-0.5 rounded-md',
+                                    isLight
+                                        ? 'bg-stone-100 text-stone-700'
+                                        : 'bg-white/[0.06] text-stone-300'
+                                )}
+                            >
+                                Admin
+                            </span>
+                        )}
+                    </div>
+                )}
             </div>
-        </nav>
+        </header>
     );
 }
-

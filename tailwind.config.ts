@@ -65,6 +65,8 @@ export default {
       },
       fontFamily: {
         sans: ["-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "sans-serif"],
+        serif: ["Newsreader", "Georgia", "Times New Roman", "serif"],
+        oms: ["Plus Jakarta Sans", "-apple-system", "BlinkMacSystemFont", "sans-serif"],
         mono: ["SF Mono", "Fira Code", "monospace"],
       },
       keyframes: {
