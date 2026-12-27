@@ -307,7 +307,7 @@ export default function OmsRewards() {
           <OmsHolidayBackdrop isLight={isLight} />
         </Suspense>
       )}
-      <main className="relative z-20 container max-w-6xl mx-auto px-4 pt-8 md:pt-10 space-y-8">
+      <main className="relative z-20 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pt-8 md:pt-10 space-y-8">
         <OmsNav isLight={isLight} xpBalance={liveUser?.availableXp ?? null} isAdmin={isAdmin} />
         {accessError === "unauthenticated" ? (
           <div className="rounded-2xl border border-zinc-800 bg-card/70 p-10 text-center space-y-4">

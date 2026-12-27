@@ -856,7 +856,7 @@ export default function OmsSeason() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
-            <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 space-y-6 pb-28 md:pb-16">
+            <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-6 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Season Header */}
@@ -1011,32 +1011,72 @@ export default function OmsSeason() {
                 {loading ? (
                     <EvergreenersLoader label="Loading OMS Season" />
                 ) : accessError === 'unauthenticated' ? (
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-10 text-center space-y-4">
-                        <Lock className="h-8 w-8 text-emerald-400 mx-auto" />
-                        <div className="space-y-1">
-                            <h2 className="text-lg font-semibold text-white">Sign in required</h2>
-                            <p className="text-sm text-zinc-400 max-w-md mx-auto">
-                                Open Minds Society seasons are private to assigned circle members. Sign in with your Evergreeners account to continue.
-                            </p>
+                    <div className="grid gap-8 lg:grid-cols-12 items-start pt-2">
+                        <div className="lg:col-span-7 space-y-6">
+                            <div className="space-y-3">
+                                <h2 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight text-white leading-tight">
+                                    A private circle for sharp arguments and honest craft.
+                                </h2>
+                                <p className="text-base text-zinc-300 leading-relaxed max-w-2xl">
+                                    Open Minds Society is a closed learning and challenge circle hosted under Evergreeners. Members compete in judged battles across six disciplines, record end-of-season episodes, and earn carry-over OMS XP.
+                                </p>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                {[
+                                    { title: '1. Locked Roster & Draw', desc: 'Admins lock the circle and draw randomized opponents, judges, and topic pickers.' },
+                                    { title: '2. Topic & Preparation', desc: 'Topic pickers propose a question across six disciplines for judge approval.' },
+                                    { title: '3. Independent Judging', desc: 'Two non-participating judges score each challenger out of 100 with feedback.' },
+                                    { title: '4. Finale & Swag XP', desc: 'Pairs record end-of-season episodes and redeem carry-over XP for OMS swag.' },
+                                ].map((step) => (
+                                    <div key={step.title} className="rounded-xl border border-white/15 bg-[#0B0B0B] p-4 space-y-1">
+                                        <div className="text-sm font-bold text-white">{step.title}</div>
+                                        <p className="text-xs text-zinc-400 leading-relaxed">{step.desc}</p>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
-                        <Link to="/login">
-                            <Button>
-                                Sign In to Evergreeners
-                            </Button>
-                        </Link>
+
+                        <div className="lg:col-span-5 rounded-2xl border border-white/15 bg-[#0B0B0B] p-7 space-y-5">
+                            <div className="flex items-center gap-3">
+                                <div className="h-10 w-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center">
+                                    <Lock className="h-5 w-5 text-primary" />
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-bold text-white">Member Sign In</h3>
+                                    <p className="text-xs text-zinc-400">Use your existing Evergreeners account</p>
+                                </div>
+                            </div>
+                            <p className="text-sm text-zinc-300 leading-relaxed">
+                                There is no separate OMS signup. Sign in with your Evergreeners account to view your fixtures, judge assigned battles, or accept an email invitation.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <Link to={`/login?redirect=${encodeURIComponent('/oms')}`}>
+                                    <Button className="font-semibold">
+                                        Sign In with Evergreeners
+                                    </Button>
+                                </Link>
+                                <Link to="/oms/help">
+                                    <Button variant="outline" className="border-white/15 font-semibold">
+                                        How OMS Works
+                                    </Button>
+                                </Link>
+                            </div>
+                        </div>
                     </div>
                 ) : accessError === 'forbidden' ? (
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-4">
-                        <Shield className="h-8 w-8 text-amber-400 mx-auto" />
-                        <div className="space-y-1">
-                            <h2 className="text-lg font-semibold text-white">OMS Access Restricted</h2>
-                            <p className="text-sm text-zinc-400 max-w-md mx-auto">
-                                You are signed in to Evergreeners, but OMS is a closed circle. An admin must invite you or assign you to an OMS Season before you can view fixtures, standings, or rewards.
-                            </p>
+                    <div className="rounded-2xl border border-amber-500/30 bg-[#0B0B0B] p-8 sm:p-10 space-y-4">
+                        <div className="flex items-center gap-3">
+                            <Shield className="h-7 w-7 text-amber-400 shrink-0" />
+                            <div>
+                                <h2 className="text-xl font-bold text-white">Invite-Only Circle</h2>
+                                <p className="text-sm text-zinc-400">
+                                    Your Evergreeners account is signed in, but an OMS admin must invite or assign you to a Season before you can view fixtures or swag.
+                                </p>
+                            </div>
                         </div>
                         {myPendingInvites.length > 0 && (
-                            <div className="pt-2 space-y-2">
-                                <p className="text-xs text-emerald-300">
+                            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4">
+                                <p className="text-sm font-medium text-white">
                                     You have a pending OMS invitation
                                     {myPendingInvites[0].seasonName
                                         ? ` for ${myPendingInvites[0].seasonName}`
@@ -1046,6 +1086,7 @@ export default function OmsSeason() {
                                 <Button
                                     disabled={busy}
                                     onClick={() => handleAcceptPendingInvite(myPendingInvites[0].id)}
+                                    className="font-semibold"
                                 >
                                     Accept OMS Invite & Link Account
                                 </Button>

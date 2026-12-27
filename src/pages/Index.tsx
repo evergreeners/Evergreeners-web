@@ -4,7 +4,7 @@ import { FloatingNav } from "@/components/FloatingNav";
 import { StreakDisplay } from "@/components/StreakDisplay";
 import { TodayStatus } from "@/components/TodayStatus";
 import { WeeklyChart } from "@/components/WeeklyChart";
-import { ActivityGrid } from "@/components/ActivityGrid";
+import ContributionSkyline from "@/components/ui/contribution-skyline";
 import { GoalProgress } from "@/components/GoalProgress";
 import { InsightCard } from "@/components/InsightCard";
 import { StatItem } from "@/components/StatItem";
@@ -137,6 +137,29 @@ export default function Index() {
     return result;
   }, [profile?.contributionData, profile?.todayCommits]);
 
+  const skylineData = useMemo(() => {
+    const contribs = Array.isArray(profile?.contributionData) ? profile.contributionData : [];
+    const todayStr = new Date().toISOString().slice(0, 10);
+    let hasToday = false;
+    const mapped = contribs
+      .filter((item: any) => item && typeof item.date === "string")
+      .map((item: any) => {
+        const d = item.date.slice(0, 10);
+        let count = Number(item.contributionCount ?? item.count ?? 0);
+        if (d === todayStr) {
+          hasToday = true;
+          if (count === 0 && (profile?.todayCommits || 0) > 0) {
+            count = profile.todayCommits;
+          }
+        }
+        return { date: d, count };
+      });
+    if (!hasToday && (profile?.todayCommits || 0) > 0) {
+      mapped.push({ date: todayStr, count: profile.todayCommits });
+    }
+    return mapped;
+  }, [profile?.contributionData, profile?.todayCommits]);
+
   const calculatedWeeklyTotal = useMemo(() => {
     return weeklyChartData.reduce((sum, item) => sum + (item.value || 0), 0);
   }, [weeklyChartData]);
@@ -225,24 +248,18 @@ export default function Index() {
               className="animate-fade-up"
               style={{ animationDelay: "0.25s" }}
             >
-              <ActivityGrid data={profile?.contributionData} loading={!profile} weeks={46} />
-              <div className="flex items-center justify-end gap-2 mt-3">
-                <span className="text-xs text-muted-foreground">Less</span>
-                <div className="flex gap-1">
-                  {[0, 1, 2, 3, 4].map((level) => (
-                    <div
-                      key={level}
-                      className={`w-3 h-3 rounded-sm ${level === 0 ? "bg-secondary" :
-                        level === 1 ? "bg-primary/25" :
-                          level === 2 ? "bg-primary/50" :
-                            level === 3 ? "bg-primary/75" :
-                              "bg-primary"
-                        }`}
-                    />
-                  ))}
-                </div>
-                <span className="text-xs text-muted-foreground">More</span>
-              </div>
+              {!profile ? (
+                <div className="h-[260px] w-full rounded-xl border border-white/10 bg-card/40 animate-pulse" />
+              ) : (
+                <ContributionSkyline
+                  data={skylineData}
+                  defaultView="3d"
+                  palette="github"
+                  unit="commit"
+                  showStats={false}
+                  footer={null}
+                />
+              )}
             </Section>
 
             {/* ── The Eye ────────────────────────────────── */}

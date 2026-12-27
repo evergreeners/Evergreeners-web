@@ -17,6 +17,14 @@ import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { useSession } from '@/lib/auth-client';
@@ -42,6 +50,11 @@ export default function OmsAdmin() {
     const [searchResults, setSearchResults] = useState<
         Array<{ id: string; name: string; email: string; username: string | null }>
     >([]);
+    const [searchingUsers, setSearchingUsers] = useState(false);
+    const [pendingAction, setPendingAction] = useState<{
+        type: 'roster' | 'invite' | 'admin';
+        user: { id: string; name: string; email: string; username: string | null };
+    } | null>(null);
     const [newSeasonNum, setNewSeasonNum] = useState('1');
     const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
     const [omsAdmins, setOmsAdmins] = useState<OmsAdminUserInfo[]>([]);
@@ -98,20 +111,44 @@ export default function OmsAdmin() {
         void loadAll(selectedSeasonId);
     }, [loadAll, selectedSeasonId, authSession?.session?.token]);
 
+    // Live auto-suggest search as admin types
+    useEffect(() => {
+        if (accessError !== null || loading) return;
+        let cancelled = false;
+        const timer = setTimeout(async () => {
+            setSearchingUsers(true);
+            try {
+                const res = await omsApi.searchUsers(userQuery.trim());
+                if (!cancelled) {
+                    setSearchResults(res.users);
+                }
+            } catch {
+                if (!cancelled) setSearchResults([]);
+            } finally {
+                if (!cancelled) setSearchingUsers(false);
+            }
+        }, 200);
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [userQuery, accessError, loading]);
+
     const currentUser = data?.currentUser ?? null;
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
     const activeSeason = data?.activeSeason ?? null;
     const isSeasonCompleted = activeSeason?.status === 'completed';
 
-    const handleSearchUsers = async () => {
-        setBusy(true);
-        try {
-            const res = await omsApi.searchUsers(userQuery);
-            setSearchResults(res.users);
-        } catch (err: any) {
-            toast.error(err?.message || 'User search failed');
-        } finally {
-            setBusy(false);
+    const handleConfirmPendingAction = async () => {
+        if (!pendingAction) return;
+        const { type, user } = pendingAction;
+        setPendingAction(null);
+        if (type === 'roster') {
+            await handleAddMember(user.id);
+        } else if (type === 'invite') {
+            await handleSendInvite(user.id);
+        } else if (type === 'admin') {
+            await handleGrantOmsAdmin(user.id);
         }
     };
 
@@ -302,7 +339,7 @@ export default function OmsAdmin() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
-            <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 space-y-8 pb-28 md:pb-16">
+            <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-8 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 <header className="flex flex-col gap-4 border-b border-white/15 pb-6 sm:flex-row sm:items-center sm:justify-between">
@@ -466,45 +503,45 @@ export default function OmsAdmin() {
                             )}
                         </div>
 
-                        {/* Always-visible Evergreeners Member Search */}
+                        {/* Always-visible Evergreeners Member Search with Live Auto-Suggest */}
                         <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
-                            <div className="space-y-1">
-                                <h2 className="text-base font-bold text-white">
-                                    Search Evergreeners Members
-                                </h2>
-                                <p className="text-sm text-zinc-400">
-                                    Find existing Evergreeners accounts to add to a draft season roster, send an email invite, or grant OMS admin access.
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="space-y-1">
+                                    <h2 className="text-base font-bold text-white">
+                                        Search Evergreeners Members
+                                    </h2>
+                                    <p className="text-sm text-zinc-400">
+                                        Type a name, username, or email to filter existing Evergreeners accounts. Every action asks for confirmation first.
+                                    </p>
+                                </div>
+                                {searchingUsers && (
+                                    <span className="text-xs font-medium text-zinc-400">Searching...</span>
+                                )}
+                            </div>
+                            <Input
+                                placeholder="Start typing a name, @username, or email..."
+                                value={userQuery}
+                                onChange={(e) => setUserQuery(e.target.value)}
+                                className="h-11 bg-black border-white/15 text-sm"
+                            />
+                            {searchResults.length === 0 ? (
+                                <p className="text-sm text-zinc-500">
+                                    {searchingUsers
+                                        ? 'Finding Evergreeners accounts...'
+                                        : 'No matching Evergreeners accounts found.'}
                                 </p>
-                            </div>
-                            <div className="flex gap-2.5">
-                                <Input
-                                    placeholder="Search Evergreeners members by name, email, or username..."
-                                    value={userQuery}
-                                    onChange={(e) => setUserQuery(e.target.value)}
-                                    onKeyDown={(e) => {
-                                        if (e.key === 'Enter') void handleSearchUsers();
-                                    }}
-                                    className="h-10 bg-black border-white/15"
-                                />
-                                <Button
-                                    variant="outline"
-                                    onClick={handleSearchUsers}
-                                    disabled={busy}
-                                    className="h-10 border-white/15 font-semibold"
-                                >
-                                    Search
-                                </Button>
-                            </div>
-                            {searchResults.length > 0 && (
-                                <div className="grid gap-2 max-h-60 overflow-y-auto">
+                            ) : (
+                                <div className="grid gap-2 max-h-64 overflow-y-auto">
                                     {searchResults.map((u) => (
                                         <div
                                             key={u.id}
-                                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#121212] px-3.5 py-2.5 text-sm"
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#121212] px-4 py-2.5 text-sm"
                                         >
                                             <div>
                                                 <span className="font-semibold text-white">{u.name}</span>
-                                                <span className="ml-2 text-xs text-zinc-400">{u.email}</span>
+                                                <span className="ml-2 text-xs text-zinc-400">
+                                                    {u.username ? `@${u.username} · ` : ''}{u.email}
+                                                </span>
                                             </div>
                                             <div className="flex items-center gap-1.5">
                                                 {activeSeason && !activeSeason.lockedAt && (
@@ -512,8 +549,8 @@ export default function OmsAdmin() {
                                                         size="sm"
                                                         variant="ghost"
                                                         disabled={busy}
-                                                        onClick={() => handleAddMember(u.id)}
-                                                        className="h-8 text-emerald-400 font-semibold"
+                                                        onClick={() => setPendingAction({ type: 'roster', user: u })}
+                                                        className="h-8 text-primary font-semibold"
                                                     >
                                                         + Roster
                                                     </Button>
@@ -522,7 +559,7 @@ export default function OmsAdmin() {
                                                     size="sm"
                                                     variant="ghost"
                                                     disabled={busy}
-                                                    onClick={() => handleSendInvite(u.id)}
+                                                    onClick={() => setPendingAction({ type: 'invite', user: u })}
                                                     className="h-8 text-sky-400 font-semibold"
                                                 >
                                                     <Mail className="h-3.5 w-3.5 mr-1" />
@@ -532,7 +569,7 @@ export default function OmsAdmin() {
                                                     size="sm"
                                                     variant="ghost"
                                                     disabled={busy || omsAdmins.some((a) => a.userId === u.id)}
-                                                    onClick={() => handleGrantOmsAdmin(u.id)}
+                                                    onClick={() => setPendingAction({ type: 'admin', user: u })}
                                                     className="h-8 text-zinc-200 font-semibold"
                                                 >
                                                     {omsAdmins.some((a) => a.userId === u.id)
@@ -797,6 +834,48 @@ export default function OmsAdmin() {
                     </div>
                 )}
             </div>
+
+            <Dialog
+                open={pendingAction !== null}
+                onOpenChange={(open) => {
+                    if (!open) setPendingAction(null);
+                }}
+            >
+                <DialogContent className="bg-[#0B0B0B] border-white/15 text-zinc-100">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">
+                            {pendingAction?.type === 'admin'
+                                ? 'Confirm OMS Admin Access'
+                                : pendingAction?.type === 'roster'
+                                ? 'Confirm Roster Addition'
+                                : 'Confirm OMS Email Invite'}
+                        </DialogTitle>
+                        <DialogDescription className="text-zinc-400">
+                            {pendingAction?.type === 'admin'
+                                ? `Grant OMS Admin privileges to ${pendingAction.user.name} (${pendingAction.user.email})? They will be able to manage seasons, rosters, invites, and rewards.`
+                                : pendingAction?.type === 'roster'
+                                ? `Add ${pendingAction.user.name} (${pendingAction.user.email}) to ${activeSeason?.name ?? 'this season'}'s roster?`
+                                : `Send an OMS invitation email to ${pendingAction?.user.name} (${pendingAction?.user.email})?`}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button
+                            variant="outline"
+                            onClick={() => setPendingAction(null)}
+                            className="border-white/15"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            disabled={busy}
+                            onClick={handleConfirmPendingAction}
+                            className="font-semibold"
+                        >
+                            Confirm
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

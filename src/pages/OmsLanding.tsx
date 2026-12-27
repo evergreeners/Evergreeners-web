@@ -154,7 +154,7 @@ export default function OmsLanding() {
                 </Suspense>
             )}
 
-            <div className="relative z-20 mx-auto max-w-5xl px-6 py-9 sm:px-10 space-y-16 pb-28">
+            <div className="relative z-20 mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-12 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Opening Statement & Member Status */}
