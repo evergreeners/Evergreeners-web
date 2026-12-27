@@ -217,10 +217,11 @@ export interface OmsSeasonPayload {
     currentUser: {
         id: string;
         name: string;
-        email: string;
+        email?: string;
         username: string | null;
         image: string | null;
         role: string | null;
+        isOmsAdmin?: boolean;
         xpBalance: number;
         memberId: number | null;
     } | null;
@@ -256,12 +257,24 @@ export interface OmsAdminRedemptionDto extends OmsMyRedemptionDto {
     userUsername: string | null;
 }
 
+export interface OmsAdminUserInfo {
+    userId: string;
+    name: string;
+    email: string;
+    username: string | null;
+    image: string | null;
+    isGlobalAdmin: boolean;
+    grantedBy: string | null;
+    createdAt: string;
+}
+
 export interface OmsRewardsPayload {
     items: OmsRewardItemDto[];
     currentUser: {
         id: string;
         name: string;
         role: string | null;
+        isOmsAdmin?: boolean;
         xpBalance: number;
         pendingXp?: number;
         availableXp: number;
@@ -390,6 +403,19 @@ export const omsApi = {
         }>(`/api/oms/seasons/${seasonId}/leaderboard`),
 
     getMyXp: () => omsFetch<OmsMyXpResponse>('/api/oms/me/xp'),
+
+    getAdmins: () => omsFetch<{ admins: OmsAdminUserInfo[] }>('/api/oms/admins'),
+
+    addAdmin: (userId: string) =>
+        omsFetch<{ admin: OmsAdminUserInfo }>('/api/oms/admins', {
+            method: 'POST',
+            body: JSON.stringify({ userId }),
+        }),
+
+    removeAdmin: (userId: string) =>
+        omsFetch<{ ok: boolean }>(`/api/oms/admins/${encodeURIComponent(userId)}`, {
+            method: 'DELETE',
+        }),
 
     getRewards: () => omsFetch<OmsRewardsPayload>('/api/oms/rewards'),
 

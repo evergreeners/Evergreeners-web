@@ -329,6 +329,7 @@ export const omsMembers = mySchema.table('oms_members', {
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
     uniqueSeasonMember: unique('oms_members_season_user_unique').on(table.seasonId, table.userId),
+    userIdx: index('oms_members_user_idx').on(table.userId),
 }));
 
 export const omsPairings = mySchema.table('oms_pairings', {
@@ -359,7 +360,9 @@ export const omsBattles = mySchema.table('oms_battles', {
     memberAAvgScore: doublePrecision('member_a_avg_score'),
     memberBAvgScore: doublePrecision('member_b_avg_score'),
     completedAt: timestamp('completed_at', { withTimezone: true }),
-});
+}, (table) => ({
+    seasonIdx: index('oms_battles_season_idx').on(table.seasonId),
+}));
 
 export const omsJudgeAssignments = mySchema.table('oms_judge_assignments', {
     id: serial('id').primaryKey(),
@@ -391,7 +394,9 @@ export const omsEpisodes = mySchema.table('oms_episodes', {
     title: text('title').notNull(),
     recordingUrl: text('recording_url'),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => ({
+    seasonIdx: index('oms_episodes_season_idx').on(table.seasonId),
+}));
 
 export const omsRewardItems = mySchema.table('oms_reward_items', {
     id: text('id').primaryKey(),
@@ -417,7 +422,9 @@ export const omsRedemptionRequests = mySchema.table('oms_redemption_requests', {
     reviewedBy: text('reviewed_by').references(() => users.id, { onDelete: 'set null' }),
     reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => ({
+    userStatusIdx: index('oms_redemption_requests_user_status_idx').on(table.userId, table.status),
+}));
 
 export const omsXpEntries = mySchema.table('oms_xp_entries', {
     id: serial('id').primaryKey(),
@@ -432,6 +439,7 @@ export const omsXpEntries = mySchema.table('oms_xp_entries', {
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
     userIdx: index('oms_xp_entries_user_idx').on(table.userId),
+    seasonIdx: index('oms_xp_entries_season_idx').on(table.seasonId),
     sourceCheck: check(
         'oms_xp_entries_single_source_check',
         sql`(
@@ -440,4 +448,26 @@ export const omsXpEntries = mySchema.table('oms_xp_entries', {
             (${table.redemptionId} IS NOT NULL)::int
         ) = 1`
     ),
+}));
+
+export const omsAdmins = mySchema.table('oms_admins', {
+    userId: text('user_id').primaryKey().references(() => users.id, { onDelete: 'cascade' }),
+    grantedBy: text('granted_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const omsInvites = mySchema.table('oms_invites', {
+    id: serial('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    seasonId: integer('season_id').references(() => omsSeasons.id, { onDelete: 'set null' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    invitedBy: text('invited_by').references(() => users.id, { onDelete: 'set null' }),
+    status: text('status').notNull().default('pending'), // 'pending' | 'accepted' | 'revoked'
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    userIdx: index('oms_invites_user_idx').on(table.userId),
+    statusIdx: index('oms_invites_status_idx').on(table.status),
 }));

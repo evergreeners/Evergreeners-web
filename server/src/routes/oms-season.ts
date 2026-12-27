@@ -12,7 +12,7 @@ import {
     sendOmsTopicSubmittedEmail,
 } from '../lib/email.js';
 import { createOmsNotifier } from '../lib/oms-notifications.js';
-import { createOmsPreHandlers, getRequestAuthUser } from '../lib/oms-access.js';
+import { createOmsPreHandlers, getRequestAuthUser, isOmsAdminUser } from '../lib/oms-access.js';
 import {
     createAddSeasonMemberHandler,
     createRemoveSeasonMemberHandler,
@@ -68,6 +68,7 @@ function sanitizeCurrentUser(user: ReturnType<typeof getAuthUser>) {
         username: user.username,
         image: user.image,
         role: user.role,
+        isOmsAdmin: isOmsAdminUser(user),
     };
 }
 
@@ -79,7 +80,26 @@ const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
             .from(schema.omsMembers)
             .where(eq(schema.omsMembers.userId, userId))
             .limit(1);
-        return Boolean(membership);
+        if (membership) return true;
+        const [acceptedInvite] = await db
+            .select({ id: schema.omsInvites.id })
+            .from(schema.omsInvites)
+            .where(
+                and(
+                    eq(schema.omsInvites.userId, userId),
+                    eq(schema.omsInvites.status, 'accepted')
+                )
+            )
+            .limit(1);
+        return Boolean(acceptedInvite);
+    },
+    hasOmsAdminAccess: async (userId: string) => {
+        const [adminRow] = await db
+            .select({ userId: schema.omsAdmins.userId })
+            .from(schema.omsAdmins)
+            .where(eq(schema.omsAdmins.userId, userId))
+            .limit(1);
+        return Boolean(adminRow);
     },
 });
 
@@ -452,6 +472,160 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     memberId: membership?.id ?? null,
                 },
             });
+        }
+    );
+
+    // ─── Admin: Manage OMS Admins ─────────────────────────────────────────────
+    instance.get('/api/oms/admins', { preHandler: requireAdmin }, async (_req, reply) => {
+        const [globalAdmins, omsAdminRows] = await Promise.all([
+            db
+                .select({
+                    userId: schema.users.id,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    username: schema.users.username,
+                    image: schema.users.image,
+                    createdAt: schema.users.createdAt,
+                })
+                .from(schema.users)
+                .where(eq(schema.users.role, 'admin')),
+            db
+                .select({
+                    userId: schema.omsAdmins.userId,
+                    grantedBy: schema.omsAdmins.grantedBy,
+                    createdAt: schema.omsAdmins.createdAt,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    username: schema.users.username,
+                    image: schema.users.image,
+                })
+                .from(schema.omsAdmins)
+                .innerJoin(schema.users, eq(schema.omsAdmins.userId, schema.users.id))
+                .orderBy(asc(schema.omsAdmins.createdAt)),
+        ]);
+
+        const adminMap = new Map<
+            string,
+            {
+                userId: string;
+                name: string;
+                email: string;
+                username: string | null;
+                image: string | null;
+                isGlobalAdmin: boolean;
+                grantedBy: string | null;
+                createdAt: Date;
+            }
+        >();
+
+        for (const g of globalAdmins) {
+            adminMap.set(g.userId, {
+                ...g,
+                isGlobalAdmin: true,
+                grantedBy: null,
+            });
+        }
+        for (const o of omsAdminRows) {
+            const existing = adminMap.get(o.userId);
+            if (existing) {
+                existing.grantedBy = o.grantedBy;
+            } else {
+                adminMap.set(o.userId, {
+                    userId: o.userId,
+                    name: o.name,
+                    email: o.email,
+                    username: o.username,
+                    image: o.image,
+                    isGlobalAdmin: false,
+                    grantedBy: o.grantedBy,
+                    createdAt: o.createdAt,
+                });
+            }
+        }
+
+        return reply.send({ admins: Array.from(adminMap.values()) });
+    });
+
+    instance.post('/api/oms/admins', { preHandler: requireAdmin }, async (req, reply) => {
+        const currentAdmin = getAuthUser(req);
+        const body = (req.body || {}) as { userId?: string };
+        const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+        if (!userId) {
+            return reply.code(400).send({ error: 'userId is required.' });
+        }
+
+        const [targetUser] = await db
+            .select({
+                id: schema.users.id,
+                name: schema.users.name,
+                email: schema.users.email,
+                username: schema.users.username,
+                image: schema.users.image,
+                role: schema.users.role,
+            })
+            .from(schema.users)
+            .where(eq(schema.users.id, userId))
+            .limit(1);
+
+        if (!targetUser) {
+            return reply.code(404).send({ error: 'User not found.' });
+        }
+        if (targetUser.role === 'admin') {
+            return reply.code(409).send({ error: 'User is already a global Evergreeners admin.' });
+        }
+
+        const [inserted] = await db
+            .insert(schema.omsAdmins)
+            .values({ userId, grantedBy: currentAdmin.id })
+            .onConflictDoNothing()
+            .returning();
+
+        if (!inserted) {
+            return reply.code(409).send({ error: 'User is already an OMS admin.' });
+        }
+
+        return reply.code(201).send({
+            admin: {
+                userId: targetUser.id,
+                name: targetUser.name,
+                email: targetUser.email,
+                username: targetUser.username,
+                image: targetUser.image,
+                isGlobalAdmin: false,
+                grantedBy: inserted.grantedBy,
+                createdAt: inserted.createdAt,
+            },
+        });
+    });
+
+    instance.delete<{ Params: { userId: string } }>(
+        '/api/oms/admins/:userId',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const currentAdmin = getAuthUser(req);
+            const targetUserId = (req.params.userId ?? '').trim();
+            if (!targetUserId) {
+                return reply.code(400).send({ error: 'Invalid userId.' });
+            }
+
+            if (targetUserId === currentAdmin.id && currentAdmin.role !== 'admin') {
+                return reply.code(400).send({ error: 'You cannot revoke your own OMS admin access.' });
+            }
+
+            const [targetUser] = await db
+                .select({ role: schema.users.role })
+                .from(schema.users)
+                .where(eq(schema.users.id, targetUserId))
+                .limit(1);
+
+            if (targetUser?.role === 'admin') {
+                return reply.code(400).send({
+                    error: 'Global Evergreeners admins cannot be revoked from OMS admins here.',
+                });
+            }
+
+            await db.delete(schema.omsAdmins).where(eq(schema.omsAdmins.userId, targetUserId));
+            return reply.send({ ok: true });
         }
     );
 
@@ -928,7 +1102,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 if (isSeasonCompleted(battle.seasonStatus)) {
                     return { error: 'Season is completed. Topics are locked.', statusCode: 400 as const };
                 }
-                if (battle.pickerUserId !== user.id && user.role !== 'admin') {
+                if (battle.pickerUserId !== user.id && !isOmsAdminUser(user)) {
                     return {
                         error: 'Only the assigned topic picker can submit the topic.',
                         statusCode: 403 as const,
@@ -1003,7 +1177,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .where(eq(schema.omsJudgeAssignments.battleId, battleId));
 
             const matchingJudge = judges.find((j) => j.userId === user.id);
-            if (!matchingJudge && user.role !== 'admin') {
+            if (!matchingJudge && !isOmsAdminUser(user)) {
                 return reply
                     .code(403)
                     .send({ error: 'Only an assigned judge or admin can approve the topic.' });
@@ -1090,7 +1264,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .where(eq(schema.omsJudgeAssignments.battleId, battleId));
 
             const isJudge = judges.some((j) => j.userId === user.id);
-            if (!isJudge && user.role !== 'admin') {
+            if (!isJudge && !isOmsAdminUser(user)) {
                 return reply
                     .code(403)
                     .send({ error: 'Only an assigned judge or admin can request topic revisions.' });
@@ -1217,7 +1391,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
                 const isParticipant = participants.some((p) => p.userId === user.id);
                 const isJudge = judges.some((j) => j.userId === user.id);
-                if (!isParticipant && !isJudge && user.role !== 'admin') {
+                if (!isParticipant && !isJudge && !isOmsAdminUser(user)) {
                     return {
                         error: 'Only battle participants, assigned judges, or admin can schedule.',
                         statusCode: 403 as const,
@@ -1225,7 +1399,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 }
 
                 const isReschedule = battle.scheduledAt !== null;
-                if (isReschedule && battle.rescheduleCount >= 1 && user.role !== 'admin') {
+                if (isReschedule && battle.rescheduleCount >= 1 && !isOmsAdminUser(user)) {
                     return {
                         error: 'Early reschedule limit reached (only 1 reschedule is allowed per battle).',
                         statusCode: 400 as const,
@@ -1679,7 +1853,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             : [];
 
         const adminRedemptions =
-            currentUser?.role === 'admin'
+            isOmsAdminUser(currentUser)
                 ? await db
                       .select({
                           id: schema.omsRedemptionRequests.id,
@@ -1712,6 +1886,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       id: currentUser.id,
                       name: currentUser.name,
                       role: currentUser.role,
+                      isOmsAdmin: isOmsAdminUser(currentUser),
                       xpBalance,
                       pendingXp,
                       availableXp: computeAvailableXp(xpBalance, pendingXp),

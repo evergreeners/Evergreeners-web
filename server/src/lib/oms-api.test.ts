@@ -234,6 +234,7 @@ function createInMemoryOmsApp() {
             }
             return false;
         },
+        hasOmsAdminAccess: async (userId) => userId === 'oms-admin-1',
     });
 
     const app = Fastify();
@@ -480,6 +481,7 @@ function createInMemoryOmsApp() {
 
     return {
         app,
+        users,
         members,
         battles,
         xpEntries,
@@ -575,6 +577,34 @@ describe('OMS API access control (requireOmsAccess & requireAdmin)', () => {
                 headers: { 'x-test-user-id': 'admin-1' },
             });
             assert.equal(adminCreate.statusCode, 201);
+        } finally {
+            await app.close();
+        }
+    });
+    it('grants requireAdmin and requireOmsAccess to delegated OMS admins via hasOmsAdminAccess', async () => {
+        const { app, users } = createInMemoryOmsApp();
+        users.set('oms-admin-1', {
+            id: 'oms-admin-1',
+            name: 'Delegated OMS Admin',
+            email: 'omsadmin@example.com',
+            username: 'omsadmin',
+            image: null,
+            role: 'user',
+        });
+        try {
+            const seasonRes = await app.inject({
+                method: 'GET',
+                url: '/api/oms/season',
+                headers: { 'x-test-user-id': 'oms-admin-1' },
+            });
+            assert.equal(seasonRes.statusCode, 200);
+
+            const adminCreateRes = await app.inject({
+                method: 'POST',
+                url: '/api/oms/rewards',
+                headers: { 'x-test-user-id': 'oms-admin-1' },
+            });
+            assert.equal(adminCreateRes.statusCode, 201);
         } finally {
             await app.close();
         }

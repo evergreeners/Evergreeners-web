@@ -23,7 +23,7 @@ import {
     Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { omsApi, type OmsBattleInfo, type OmsMyXpResponse, type OmsSeasonPayload } from '@/lib/omsApi';
+import { omsApi, type OmsAdminUserInfo, type OmsBattleInfo, type OmsMyXpResponse, type OmsSeasonPayload } from '@/lib/omsApi';
 import {
     formatScoreSubmitToast,
     getParticipantName,
@@ -122,6 +122,7 @@ export default function OmsSeason() {
     >([]);
     const [newSeasonNum, setNewSeasonNum] = useState('1');
     const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
+    const [omsAdmins, setOmsAdmins] = useState<OmsAdminUserInfo[]>([]);
     const [episodeForm, setEpisodeForm] = useState({
         memberAId: '',
         memberBId: '',
@@ -176,9 +177,26 @@ export default function OmsSeason() {
     }, [loadSeason, selectedSeasonId, authSession?.session?.token]);
 
     const currentUser = data?.currentUser ?? null;
-    const isAdmin = currentUser?.role === 'admin';
+    const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
     const activeSeason = data?.activeSeason ?? null;
     const isSeasonCompleted = activeSeason?.status === 'completed';
+
+    const loadOmsAdmins = useCallback(async () => {
+        if (!isAdmin) {
+            setOmsAdmins([]);
+            return;
+        }
+        try {
+            const res = await omsApi.getAdmins();
+            setOmsAdmins(res.admins);
+        } catch {
+            // Silently ignore if not admin
+        }
+    }, [isAdmin]);
+
+    useEffect(() => {
+        void loadOmsAdmins();
+    }, [loadOmsAdmins]);
 
     const categoryLabelMap = useMemo(() => {
         const map = new Map<string, string>();
@@ -326,6 +344,32 @@ export default function OmsSeason() {
     }, [activeSeason, seasonStats]);
 
     // ─── Handlers ─────────────────────────────────────────────────────────────
+    const handleGrantOmsAdmin = async (userId: string) => {
+        setBusy(true);
+        try {
+            await omsApi.addAdmin(userId);
+            toast.success('OMS admin access granted');
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to grant OMS admin');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleRevokeOmsAdmin = async (userId: string) => {
+        setBusy(true);
+        try {
+            await omsApi.removeAdmin(userId);
+            toast.success('OMS admin access revoked');
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to revoke OMS admin');
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const handleSearchUsers = async () => {
         try {
             const res = await omsApi.searchUsers(userQuery);
@@ -1395,15 +1439,26 @@ export default function OmsSeason() {
                                                                     <span>
                                                                         {u.name} ({u.email})
                                                                     </span>
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="ghost"
-                                                                        disabled={busy}
-                                                                        onClick={() => handleAddMember(u.id)}
-                                                                        className="h-7 text-emerald-400"
-                                                                    >
-                                                                        + Add
-                                                                    </Button>
+                                                                    <div className="flex items-center gap-1">
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            disabled={busy}
+                                                                            onClick={() => handleAddMember(u.id)}
+                                                                            className="h-7 text-emerald-400"
+                                                                        >
+                                                                            + Add
+                                                                        </Button>
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            disabled={busy || omsAdmins.some((a) => a.userId === u.id)}
+                                                                            onClick={() => handleGrantOmsAdmin(u.id)}
+                                                                            className="h-7 text-zinc-300"
+                                                                        >
+                                                                            {omsAdmins.some((a) => a.userId === u.id) ? 'Admin' : '+ Admin'}
+                                                                        </Button>
+                                                                    </div>
                                                                 </div>
                                                             ))}
                                                         </div>
@@ -1590,6 +1645,43 @@ export default function OmsSeason() {
                                         )}
                                     </div>
                                 )}
+
+                                <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 space-y-3">
+                                    <div>
+                                        <h2 className="text-sm font-semibold text-white">OMS Admins</h2>
+                                        <p className="text-xs text-zinc-400">
+                                            OMS admins can manage seasons, rosters, invites, rewards, and promote other Evergreeners members to OMS admin.
+                                        </p>
+                                    </div>
+                                    <div className="divide-y divide-zinc-800 rounded-lg border border-zinc-800">
+                                        {omsAdmins.map((admin) => (
+                                            <div key={admin.userId} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                                                <div>
+                                                    <span className="font-medium text-zinc-100">{admin.name}</span>
+                                                    <span className="ml-2 text-zinc-500">
+                                                        {admin.username ? `@${admin.username}` : admin.email}
+                                                    </span>
+                                                </div>
+                                                <div className="flex items-center gap-2">
+                                                    <Badge variant="outline" className="text-[10px] border-zinc-700 text-zinc-300">
+                                                        {admin.isGlobalAdmin ? 'Global Admin' : 'OMS Admin'}
+                                                    </Badge>
+                                                    {!admin.isGlobalAdmin && admin.userId !== currentUser?.id && (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            disabled={busy}
+                                                            onClick={() => handleRevokeOmsAdmin(admin.userId)}
+                                                            className="h-7 px-2 text-red-400 hover:text-red-300"
+                                                        >
+                                                            Revoke
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
                             </TabsContent>
                         )}
                     </Tabs>
