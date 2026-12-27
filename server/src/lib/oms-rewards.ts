@@ -64,6 +64,24 @@ export function buildRewardSlug(name: string, suffix: string = Date.now().toStri
     return `oms-${base || 'reward'}-${suffix}`;
 }
 
+const MAX_IMAGE_LENGTH = 500_000;
+
+export function isValidRewardImage(image: string): boolean {
+    if (!image || image.length > MAX_IMAGE_LENGTH) return false;
+    if (image.startsWith('/')) {
+        return !image.startsWith('//');
+    }
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(image)) {
+        return true;
+    }
+    try {
+        const parsed = new URL(image);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+        return false;
+    }
+}
+
 export function parseCreateRewardInput(raw: unknown): ParseResult<ParsedCreateRewardInput> {
     if (!raw || typeof raw !== 'object') {
         return { ok: false, error: 'Invalid reward payload.' };
@@ -104,8 +122,11 @@ export function parseCreateRewardInput(raw: unknown): ParseResult<ParsedCreateRe
     }
 
     const image = typeof body.image === 'string' ? body.image.trim() : '';
-    if (!image) {
-        return { ok: false, error: 'Product image URL or data URL is required.' };
+    if (!isValidRewardImage(image)) {
+        return {
+            ok: false,
+            error: 'Product image must be a valid http(s) URL, relative path, or raster image data URL.',
+        };
     }
 
     const categoryLabel =
@@ -224,8 +245,11 @@ export function parseUpdateRewardInput(raw: unknown): ParseResult<ParsedUpdateRe
 
     if (body.image !== undefined) {
         const image = typeof body.image === 'string' ? body.image.trim() : '';
-        if (!image) {
-            return { ok: false, error: 'Image cannot be empty.' };
+        if (!isValidRewardImage(image)) {
+            return {
+                ok: false,
+                error: 'Image must be a valid http(s) URL, relative path, or raster image data URL.',
+            };
         }
         updates.image = image;
     }

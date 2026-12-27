@@ -600,6 +600,37 @@ describe('OMS roster lock enforcement', () => {
             });
             assert.equal(removeDraft.statusCode, 200);
 
+            const invalidRemove = await app.inject({
+                method: 'DELETE',
+                url: '/api/oms/seasons/not-a-number/members/outsider-user',
+                headers: { 'x-test-user-id': 'admin-1' },
+            });
+            assert.equal(invalidRemove.statusCode, 400);
+
+            const firstAdd = await app.inject({
+                method: 'POST',
+                url: '/api/oms/seasons/1/members',
+                headers: { 'x-test-user-id': 'admin-1' },
+                payload: { userId: 'outsider-user' },
+            });
+            assert.equal(firstAdd.statusCode, 201);
+
+            const duplicateAdd = await app.inject({
+                method: 'POST',
+                url: '/api/oms/seasons/1/members',
+                headers: { 'x-test-user-id': 'admin-1' },
+                payload: { userId: 'outsider-user' },
+            });
+            assert.equal(duplicateAdd.statusCode, 409);
+
+            const cleanupRemove = await app.inject({
+                method: 'DELETE',
+                url: '/api/oms/seasons/1/members/outsider-user',
+                headers: { 'x-test-user-id': 'admin-1' },
+            });
+            assert.equal(cleanupRemove.statusCode, 200);
+            assert.equal(removeDraft.statusCode, 200);
+
             const countBeforeLockedMutation = members.size;
 
             // Season 2 has lockedAt set and status 'drawn'
