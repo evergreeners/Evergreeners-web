@@ -302,7 +302,7 @@ export default function OmsAdmin() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
-            <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 space-y-8 pb-24">
+            <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8 space-y-8 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 <header className="flex flex-col gap-4 border-b border-white/15 pb-6 sm:flex-row sm:items-center sm:justify-between">
@@ -343,7 +343,7 @@ export default function OmsAdmin() {
                             </p>
                         </div>
                         <Link to={`/login?redirect=${encodeURIComponent(getOmsRoutePath('/oms/admin'))}`}>
-                            <Button className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold">
+                            <Button className="font-semibold">
                                 Sign In to Evergreeners
                             </Button>
                         </Link>
@@ -381,7 +381,7 @@ export default function OmsAdmin() {
                                     <Button
                                         disabled={busy}
                                         onClick={handleCreateSeason}
-                                        className="h-10 bg-emerald-500 text-black hover:bg-emerald-400 font-semibold"
+                                        className="h-10 font-semibold"
                                     >
                                         <Plus className="h-4 w-4 mr-1.5" />
                                         Create Season
@@ -714,7 +714,7 @@ export default function OmsAdmin() {
                                         <Button
                                             disabled={busy || isSeasonCompleted}
                                             onClick={handleRecordEpisode}
-                                            className="h-10 bg-emerald-500 text-black hover:bg-emerald-400 font-semibold"
+                                            className="h-10 font-semibold"
                                         >
                                             Save Episode
                                         </Button>

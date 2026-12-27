@@ -65,12 +65,13 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
                 <div className="flex items-center gap-4">
                     <Link
                         to={homeHref}
+                        style={{ fontFamily: "'Caveat', cursive" }}
                         className={cn(
-                            'font-serif text-xl sm:text-2xl font-semibold tracking-tight',
+                            'text-2xl sm:text-3xl font-bold tracking-wide transition-colors',
                             isLight ? 'text-stone-950' : 'text-white'
                         )}
                     >
-                        Open Minds Society
+                        Open Minds <span className="text-primary">Society</span>
                     </Link>
                 </div>
 
@@ -101,7 +102,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
                                         <span
                                             className={cn(
                                                 'absolute inset-x-0 -bottom-[21px] h-[2px]',
-                                                isLight ? 'bg-emerald-600' : 'bg-emerald-400'
+                                                'bg-primary'
                                             )}
                                         />
                                     )}
@@ -161,7 +162,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
 
             <nav
                 aria-label="OMS Mobile Navigation"
-                className="md:hidden fixed bottom-4 inset-x-4 z-50 flex justify-center pointer-events-none"
+                className="md:hidden fixed bottom-3.5 inset-x-3 z-50 flex justify-center pointer-events-none"
             >
                 <div
                     style={{
@@ -169,18 +170,18 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
                         WebkitBackdropFilter: 'blur(14px) saturate(190%) brightness(1.08)',
                         boxShadow: isLight
                             ? '0 18px 40px -12px rgba(0,0,0,0.22), inset 0 1px 0 0 rgba(255,255,255,0.85), inset 0 -1px 0 0 rgba(0,0,0,0.08)'
-                            : '0 20px 44px -10px rgba(0,0,0,0.85), inset 0 1.5px 0 0 rgba(255,255,255,0.38), inset 0 -1px 0 0 rgba(255,255,255,0.12)',
+                            : '0 20px 44px -10px rgba(0,0,0,0.85), inset 0 1px 0 0 rgba(255,255,255,0.28), inset 0 -1px 0 0 rgba(255,255,255,0.1)',
                     }}
                     className={cn(
-                        'pointer-events-auto relative flex items-center gap-1 rounded-full border p-1.5 overflow-hidden',
+                        'pointer-events-auto relative flex w-fit max-w-full items-center gap-1 rounded-full border p-1',
                         isLight
-                            ? 'border-white/70 bg-white/45'
-                            : 'border-white/25 bg-white/[0.08]'
+                            ? 'border-primary/40 bg-white/55'
+                            : 'border-primary/40 bg-black/45'
                     )}
                 >
                     <span
                         aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/70 to-transparent"
+                        className="pointer-events-none absolute inset-x-5 top-0 h-px bg-gradient-to-r from-transparent via-primary/60 to-transparent"
                     />
                     {sections.map((item) => {
                         const Icon = item.icon;
@@ -192,27 +193,18 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin }: OmsNa
                             <Link
                                 key={item.to}
                                 to={targetTo}
-                                style={
-                                    active
-                                        ? {
-                                              boxShadow: isLight
-                                                  ? 'inset 0 1px 0 rgba(255,255,255,0.9), 0 4px 12px rgba(0,0,0,0.1)'
-                                                  : 'inset 0 1px 0 rgba(255,255,255,0.42), 0 4px 14px rgba(0,0,0,0.45)',
-                                          }
-                                        : undefined
-                                }
                                 className={cn(
-                                    'relative flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-semibold transition-all duration-200',
+                                    'relative flex items-center gap-1.5 rounded-full px-2.5 sm:px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-all duration-200 border',
                                     active
                                         ? isLight
-                                            ? 'bg-white/80 text-stone-950'
-                                            : 'bg-white/20 text-white'
+                                            ? 'border-primary/60 bg-primary/15 text-stone-950'
+                                            : 'border-primary/60 bg-primary/15 text-white'
                                         : isLight
-                                        ? 'text-stone-700 hover:text-stone-950'
-                                        : 'text-zinc-200/80 hover:text-white'
+                                        ? 'border-transparent text-stone-700 hover:text-stone-950'
+                                        : 'border-transparent text-zinc-300 hover:text-white'
                                 )}
                             >
-                                <Icon className="h-4 w-4" />
+                                <Icon className={cn('h-3.5 w-3.5 shrink-0', active && 'text-primary')} />
                                 <span>{item.label}</span>
                             </Link>
                         );

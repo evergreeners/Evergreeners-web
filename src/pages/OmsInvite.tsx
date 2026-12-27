@@ -44,7 +44,7 @@ export default function OmsInvite() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
-            <div className="mx-auto max-w-3xl px-5 py-8 sm:px-8 space-y-12">
+            <div className="mx-auto max-w-3xl px-5 py-8 sm:px-8 space-y-12 pb-28 md:pb-16">
                 <OmsNav />
 
                 <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-5">
@@ -81,7 +81,7 @@ export default function OmsInvite() {
                             </div>
                             <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                                 <Link to={`/login?redirect=${encodeURIComponent(`/oms/invite?token=${token}`)}`}>
-                                    <Button className="bg-emerald-500 text-black hover:bg-emerald-400">
+                                    <Button>
                                         Sign In with Evergreeners
                                     </Button>
                                 </Link>
@@ -97,7 +97,7 @@ export default function OmsInvite() {
                                 </p>
                             </div>
                             <Link to="/oms/season">
-                                <Button className="bg-emerald-500 text-black hover:bg-emerald-400">
+                                <Button>
                                     Open Season Hub
                                 </Button>
                             </Link>
@@ -122,7 +122,6 @@ export default function OmsInvite() {
                                 <Button
                                     onClick={handleAccept}
                                     disabled={accepting}
-                                    className="bg-emerald-500 text-black hover:bg-emerald-400"
                                 >
                                     {accepting ? 'Linking Account...' : 'Accept Invite & Enter OMS'}
                                 </Button>

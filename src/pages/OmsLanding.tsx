@@ -188,7 +188,7 @@ export default function OmsLanding() {
                                 </div>
                                 <div className="flex flex-wrap items-center gap-3">
                                     <Link to={getOmsRoutePath('/oms/season')}>
-                                        <Button className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold text-sm h-10 px-5 rounded-lg">
+                                        <Button className="font-semibold text-sm h-10 px-5 rounded-lg">
                                             Open Season Hub
                                         </Button>
                                     </Link>
@@ -216,7 +216,7 @@ export default function OmsLanding() {
                                     <Button
                                         disabled={accepting}
                                         onClick={() => handleAcceptInvite(pendingInvites[0].id)}
-                                        className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold text-sm h-10 px-5 rounded-lg"
+                                        className="font-semibold text-sm h-10 px-5 rounded-lg"
                                     >
                                         {accepting ? 'Linking account...' : 'Accept invite and enter'}
                                     </Button>
@@ -232,7 +232,7 @@ export default function OmsLanding() {
                                 </div>
                                 <div className="flex flex-wrap items-center gap-3">
                                     <Link to={`/login?redirect=${encodeURIComponent(getOmsRoutePath('/oms'))}`}>
-                                        <Button className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold text-sm h-10 px-5 rounded-lg">
+                                        <Button className="font-semibold text-sm h-10 px-5 rounded-lg">
                                             Sign in with Evergreeners
                                         </Button>
                                     </Link>

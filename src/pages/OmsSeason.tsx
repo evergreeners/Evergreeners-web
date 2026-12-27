@@ -856,7 +856,7 @@ export default function OmsSeason() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
-            <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 space-y-6">
+            <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 space-y-6 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Season Header */}
@@ -1020,7 +1020,7 @@ export default function OmsSeason() {
                             </p>
                         </div>
                         <Link to="/login">
-                            <Button className="bg-emerald-500 text-black hover:bg-emerald-400">
+                            <Button>
                                 Sign In to Evergreeners
                             </Button>
                         </Link>
@@ -1046,7 +1046,6 @@ export default function OmsSeason() {
                                 <Button
                                     disabled={busy}
                                     onClick={() => handleAcceptPendingInvite(myPendingInvites[0].id)}
-                                    className="bg-emerald-500 text-black hover:bg-emerald-400"
                                 >
                                     Accept OMS Invite & Link Account
                                 </Button>
@@ -1055,20 +1054,36 @@ export default function OmsSeason() {
                     </div>
                 ) : (
                     <Tabs defaultValue="workspace" className="space-y-6">
-                        <TabsList className="bg-zinc-900/90 border border-zinc-800 p-1 h-auto flex-wrap">
-                            <TabsTrigger value="workspace" className="gap-1.5">
+                        <TabsList className="bg-[#0B0B0B] border border-white/15 p-1 h-auto flex-wrap">
+                            <TabsTrigger
+                                value="workspace"
+                                className="gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
                                 My Workspace
                                 {actionQueue.length > 0 && (
-                                    <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-black">
+                                    <span className="ml-1 rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
                                         {actionQueue.length}
                                     </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="fixtures">
+                            <TabsTrigger
+                                value="fixtures"
+                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
                                 All Fixtures ({data?.battles.length ?? 0})
                             </TabsTrigger>
-                            <TabsTrigger value="tree">Season Tree</TabsTrigger>
-                            <TabsTrigger value="standings">Standings & Finale</TabsTrigger>
+                            <TabsTrigger
+                                value="tree"
+                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
+                                Season Tree
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="standings"
+                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
+                                Standings & Finale
+                            </TabsTrigger>
                         </TabsList>
 
                         <TabsContent value="workspace" className="space-y-6">
