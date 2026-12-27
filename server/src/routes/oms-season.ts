@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { getAuthenticatedUser } from '../lib/session.js';
@@ -51,6 +51,32 @@ import {
 import { findDuplicateEpisode, parseEpisodeInput } from '../lib/oms-episodes.js';
 import { buildOmsLeaderboardRows } from '../lib/oms-leaderboard.js';
 import { planEpisodeXp, planForfeitBattleXp } from '../lib/oms-xp.js';
+import {
+    OMS_MOCK_EMAIL_SUFFIX,
+    OMS_MOCK_USER_ID_PREFIX,
+    purgeOmsMockData,
+    resetAllOmsSeasonData,
+} from '../lib/oms-purge.js';
+
+let mockPurgePromise: Promise<void> | null = null;
+
+function ensureOmsMockDataPurged(): Promise<void> {
+    if (!mockPurgePromise) {
+        mockPurgePromise = purgeOmsMockData(db)
+            .then((res) => {
+                if (res.purgedUsers > 0 || res.purgedSeasons > 0) {
+                    console.log(
+                        `[OMS] Purged ${res.purgedUsers} mock seed user(s) and ${res.purgedSeasons} mock season(s).`
+                    );
+                }
+            })
+            .catch((err) => {
+                console.error('[OMS] Failed to purge mock seed data:', err);
+                mockPurgePromise = null;
+            });
+    }
+    return mockPurgePromise;
+}
 
 const getAuthUser = getRequestAuthUser;
 
@@ -247,6 +273,7 @@ async function getUserPendingRedemptionXp(userId: string): Promise<number> {
 export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> {
     // ─── Season Overview ──────────────────────────────────────────────────────
     instance.get('/api/oms/season', { preHandler: requireOmsAccess }, async (req, reply) => {
+        await ensureOmsMockDataPurged();
         const query = (req.query || {}) as { seasonId?: string };
         const currentUser = getAuthUser(req);
 
@@ -943,8 +970,24 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
     // ─── Admin: Search Users & Manage Seasons / Roster ────────────────────────
     instance.get('/api/oms/users/search', { preHandler: requireAdmin }, async (req, reply) => {
+        await ensureOmsMockDataPurged();
         const rawQ = String(((req.query as { q?: string })?.q) ?? '').trim();
         const q = rawQ ? escapeLikePattern(rawQ) : '';
+        const excludeMockCondition = not(
+            or(
+                like(schema.users.id, `${OMS_MOCK_USER_ID_PREFIX}%`),
+                ilike(schema.users.email, `%${OMS_MOCK_EMAIL_SUFFIX}`)
+            )!
+        );
+        const searchCondition = q
+            ? or(
+                  ilike(schema.users.name, `%${q}%`),
+                  ilike(schema.users.email, `%${q}%`),
+                  ilike(schema.users.username, `%${q}%`),
+                  ilike(schema.users.anonymousName, `%${q}%`)
+              )
+            : undefined;
+
         const rows = await db
             .select({
                 id: schema.users.id,
@@ -955,19 +998,21 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 role: schema.users.role,
             })
             .from(schema.users)
-            .where(
-                q
-                    ? or(
-                          ilike(schema.users.name, `%${q}%`),
-                          ilike(schema.users.email, `%${q}%`),
-                          ilike(schema.users.username, `%${q}%`)
-                      )
-                    : undefined
-            )
-            .orderBy(asc(schema.users.name))
-            .limit(25);
+            .where(searchCondition ? and(excludeMockCondition, searchCondition) : excludeMockCondition)
+            .orderBy(
+                sql`LOWER(COALESCE(NULLIF(${schema.users.name}, ''), ${schema.users.username}, ${schema.users.email})) ASC`,
+                asc(schema.users.id)
+            );
 
-        return reply.send({ users: rows });
+        return reply.send({ users: rows, total: rows.length });
+    });
+
+    instance.post('/api/oms/admin/purge-mock-data', { preHandler: requireAdmin }, async (req, reply) => {
+        const body = (req.body || {}) as { resetAllSeasons?: boolean };
+        const result = body.resetAllSeasons
+            ? await resetAllOmsSeasonData(db)
+            : await purgeOmsMockData(db);
+        return reply.send({ ok: true, ...result });
     });
 
     instance.post('/api/oms/seasons', { preHandler: requireAdmin }, async (req, reply) => {
