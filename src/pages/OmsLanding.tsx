@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { Button } from '@/components/ui/button';
@@ -13,7 +12,7 @@ const OmsWinterCanvas = lazy(() =>
     import('@/components/oms/OmsWinterCanvas').then((m) => ({ default: m.OmsWinterCanvas }))
 );
 
-const TOPIC_DISCIPLINES = [
+const DISCIPLINES = [
     { name: 'Tech & Innovation', note: 'Engineering, AI, systems, and product craft' },
     { name: 'Business & Entrepreneurship', note: 'Markets, strategy, startups, and execution' },
     { name: 'Knowledge & Current Affairs', note: 'History, policy, economics, and world events' },
@@ -22,40 +21,40 @@ const TOPIC_DISCIPLINES = [
     { name: 'Culture & Creativity', note: 'Design, media, writing, and art' },
 ];
 
-const XP_LEDGER_RULES = [
+const XP_RATES = [
     { activity: 'Finish a battle', xp: '+40 XP' },
-    { activity: 'Win a battle (ties grant no bonus)', xp: '+100 XP' },
+    { activity: 'Win a battle (no bonus on ties)', xp: '+100 XP' },
     { activity: 'Judge an assigned battle', xp: '+30 XP' },
     { activity: 'Record an end-of-season Episode', xp: '+50 XP' },
 ];
 
-const SEASON_CADENCE = [
+const SEASON_FLOW = [
     {
-        step: 'I',
-        title: 'Locked Roster & Draw',
-        detail: 'Admins confirm the circle and lock the roster before generating random pairings, judges, and topic pickers.',
+        step: '1',
+        title: 'Confirm the roster and draw pairings',
+        detail: 'Stewards lock the season roster and run a randomized draw for opponents, two non-participating judges, and a Topic Picker.',
     },
     {
-        step: 'II',
-        title: 'Topic & Preparation',
-        detail: 'The designated Topic Picker proposes a topic across six disciplines; assigned judges approve before preparation begins.',
+        step: '2',
+        title: 'Propose a topic and prepare',
+        detail: 'The Topic Picker proposes a question within one of six disciplines. Both assigned judges approve it before preparation begins.',
     },
     {
-        step: 'III',
-        title: 'Judged Battles',
-        detail: 'Two non-participating judges score each challenger out of 100 independently and leave written feedback.',
+        step: '3',
+        title: 'Debate and score independently',
+        detail: 'Challengers meet live via voice, video, or code. Each judge scores both speakers out of 100 and leaves written feedback.',
     },
     {
-        step: 'IV',
-        title: 'Finale Episodes & Swag XP',
-        detail: 'Members pair up for end-of-season debates or podcasts and redeem carry-over XP for physical OMS rewards.',
+        step: '4',
+        title: 'Record finale episodes and claim swag',
+        detail: 'Members pair up for end-of-season debates or podcasts, and carry-over OMS XP can be redeemed for physical swag.',
     },
 ];
 
-const CIRCLE_PRINCIPLES = [
+const HOUSE_RULES = [
     'Challenge the idea, never the person.',
     'Never judge your own battle.',
-    'Cover at least 3 of the 6 disciplines each Season.',
+    'Cover at least three of the six disciplines each season.',
     'If you cannot make a scheduled date, say so early.',
     'The friendship always comes first.',
 ];
@@ -138,122 +137,127 @@ export default function OmsLanding() {
     const activeSeason = seasonData?.activeSeason ?? null;
 
     return (
-        <div className="font-oms relative min-h-screen bg-[#141413] text-[#F4F1EA]">
+        <div className="font-oms relative min-h-screen bg-black text-zinc-100">
             {holidayEnabled && (
                 <Suspense fallback={null}>
                     <OmsWinterCanvas />
                 </Suspense>
             )}
 
-            <div className="relative z-20 mx-auto max-w-5xl px-5 py-8 sm:px-8 space-y-14 pb-24">
+            <div className="relative z-20 mx-auto max-w-5xl px-6 py-9 sm:px-10 space-y-16 pb-28">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
-                {/* Editorial Masthead */}
-                <header className="space-y-7 pt-2">
-                    <div className="space-y-4 max-w-2xl">
-                        <p className="text-xs font-medium uppercase tracking-[0.18em] text-stone-400">
-                            Private Circle · Hosted under Evergreeners
-                            {activeSeason ? ` · ${activeSeason.name}` : ''}
-                        </p>
-                        <h1 className="font-serif text-4xl sm:text-5xl font-normal tracking-tight text-[#F4F1EA] leading-[1.08]">
-                            A quiet arena for sharp ideas and honest craft.
+                {/* Opening Statement & Member Status */}
+                <section className="grid gap-10 lg:grid-cols-12 lg:items-end">
+                    <div className="lg:col-span-7 space-y-5">
+                        <h1 className="font-serif text-4xl sm:text-[3.25rem] font-semibold tracking-tight text-white leading-[1.08]">
+                            A private circle for sharp arguments and honest craft.
                         </h1>
-                        <p className="text-[15px] sm:text-base text-stone-300/90 leading-relaxed">
-                            Open Minds Society is a closed circle of builders and thinkers. Each season, members face off in judged battles across six disciplines, record end-of-season episodes, and earn carry-over OMS XP.
+                        <p className="text-base font-medium text-zinc-300 leading-relaxed max-w-xl">
+                            Hosted under Evergreeners, Open Minds Society brings a small group of builders and thinkers together for judged battles, end-of-season episodes, and friendly accountability.
                         </p>
                     </div>
 
-                    {/* Member / Guest Status Strip */}
-                    {accessState === 'member' && currentUser ? (
-                        <div className="rounded-xl border border-white/[0.09] bg-[#1C1C1A]/90 backdrop-blur-md px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                            <div className="space-y-0.5">
-                                <p className="text-xs text-stone-400">
-                                    Signed in as <span className="text-[#F4F1EA] font-medium">{currentUser.name}</span>
-                                </p>
-                                <p className="text-sm font-medium text-[#F4F1EA]">
-                                    {activeSeason
-                                        ? `${activeSeason.name} — ${seasonData?.members.length ?? 0} members, ${seasonData?.battles.length ?? 0} battles (${activeSeason.status})`
-                                        : 'No active season created yet'}
-                                </p>
+                    <div className="lg:col-span-5">
+                        {accessState === 'member' && currentUser ? (
+                            <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-5">
+                                <div className="space-y-1.5">
+                                    <p className="text-sm font-medium text-zinc-400">
+                                        Welcome back, <span className="text-white font-semibold">{currentUser.name}</span>
+                                    </p>
+                                    <p className="font-serif text-2xl font-semibold text-white">
+                                        {activeSeason
+                                            ? `${activeSeason.name} is ${activeSeason.status}`
+                                            : 'Waiting for Season 1'}
+                                    </p>
+                                    {activeSeason && (
+                                        <p className="text-sm font-medium text-zinc-400">
+                                            {seasonData?.members.length ?? 0} members on roster, {seasonData?.battles.length ?? 0} scheduled battles
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <Link to={getOmsRoutePath('/oms/season')}>
+                                        <Button className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold text-sm h-10 px-5 rounded-lg">
+                                            Open Season Hub
+                                        </Button>
+                                    </Link>
+                                    <Link to={getOmsRoutePath('/oms/rewards')}>
+                                        <Button
+                                            variant="outline"
+                                            className="border-white/20 bg-transparent text-white hover:bg-white/10 font-semibold text-sm h-10 px-4 rounded-lg"
+                                        >
+                                            Swag ({currentUser.xpBalance.toLocaleString()} XP)
+                                        </Button>
+                                    </Link>
+                                </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-3">
-                                <Link to={getOmsRoutePath('/oms/season')}>
-                                    <Button className="bg-[#F4F1EA] text-[#141413] hover:bg-stone-200 font-medium text-[13px] h-9 px-4">
-                                        Enter Season Hub
-                                        <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
-                                    </Button>
-                                </Link>
-                                <Link to={getOmsRoutePath('/oms/rewards')}>
+                        ) : accessState === 'restricted' ? (
+                            <div className="rounded-2xl border border-amber-500/40 bg-[#0B0B0B] p-6 space-y-4">
+                                <div className="space-y-1.5">
+                                    <p className="font-serif text-2xl font-semibold text-white">Closed circle</p>
+                                    <p className="text-sm font-medium text-zinc-300 leading-relaxed">
+                                        {pendingInvites.length > 0
+                                            ? `You have an invitation${pendingInvites[0].seasonName ? ` for ${pendingInvites[0].seasonName}` : ''}. Link your Evergreeners account to join.`
+                                            : 'Your Evergreeners account is signed in, but an OMS admin must invite or add you to a season.'}
+                                    </p>
+                                </div>
+                                {pendingInvites.length > 0 && (
                                     <Button
-                                        variant="outline"
-                                        className="border-white/15 bg-transparent text-[#F4F1EA] hover:bg-white/[0.06] font-medium text-[13px] h-9 px-4"
+                                        disabled={accepting}
+                                        onClick={() => handleAcceptInvite(pendingInvites[0].id)}
+                                        className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold text-sm h-10 px-5 rounded-lg"
                                     >
-                                        Rewards · {currentUser.xpBalance.toLocaleString()} XP
+                                        {accepting ? 'Linking account...' : 'Accept invite and enter'}
                                     </Button>
-                                </Link>
+                                )}
                             </div>
-                        </div>
-                    ) : accessState === 'restricted' ? (
-                        <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                            <div className="space-y-1">
-                                <p className="text-xs font-medium uppercase tracking-wider text-amber-300">
-                                    Invite-Only Circle
-                                </p>
-                                <p className="text-sm text-stone-300">
-                                    {pendingInvites.length > 0
-                                        ? `You have a pending invitation${pendingInvites[0].seasonName ? ` for ${pendingInvites[0].seasonName}` : ''}.`
-                                        : 'Your Evergreeners account is signed in, but an OMS admin must invite or assign you to a Season.'}
-                                </p>
+                        ) : accessState === 'guest' ? (
+                            <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
+                                <div className="space-y-1.5">
+                                    <p className="font-serif text-2xl font-semibold text-white">Members sign in with Evergreeners</p>
+                                    <p className="text-sm font-medium text-zinc-300 leading-relaxed">
+                                        There is no separate OMS account. Use your Evergreeners login to view fixtures, judge battles, or accept an invite.
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <Link to={`/login?redirect=${encodeURIComponent(getOmsRoutePath('/oms'))}`}>
+                                        <Button className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold text-sm h-10 px-5 rounded-lg">
+                                            Sign in with Evergreeners
+                                        </Button>
+                                    </Link>
+                                    <Link to={getOmsRoutePath('/oms/season')}>
+                                        <Button
+                                            variant="ghost"
+                                            className="text-zinc-300 hover:text-white hover:bg-white/10 font-semibold text-sm h-10 px-4"
+                                        >
+                                            View Season Hub
+                                        </Button>
+                                    </Link>
+                                </div>
                             </div>
-                            {pendingInvites.length > 0 && (
-                                <Button
-                                    disabled={accepting}
-                                    onClick={() => handleAcceptInvite(pendingInvites[0].id)}
-                                    className="bg-[#F4F1EA] text-[#141413] hover:bg-stone-200 font-medium text-[13px] shrink-0"
-                                >
-                                    {accepting ? 'Linking...' : 'Accept Invite & Enter'}
-                                </Button>
-                            )}
-                        </div>
-                    ) : accessState === 'guest' ? (
-                        <div className="flex flex-wrap items-center gap-3">
-                            <Link to={`/login?redirect=${encodeURIComponent(getOmsRoutePath('/oms'))}`}>
-                                <Button className="bg-[#F4F1EA] text-[#141413] hover:bg-stone-200 font-medium text-[13px] h-9 px-5">
-                                    Sign In with Evergreeners
-                                    <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
-                                </Button>
-                            </Link>
-                            <Link to={getOmsRoutePath('/oms/season')}>
-                                <Button
-                                    variant="ghost"
-                                    className="text-stone-300 hover:text-[#F4F1EA] hover:bg-white/[0.05] text-[13px] h-9 px-4"
-                                >
-                                    Season Hub
-                                </Button>
-                            </Link>
-                        </div>
-                    ) : null}
-                </header>
+                        ) : null}
+                    </div>
+                </section>
 
-                {/* Two-Column Editorial Structure */}
-                <div className="grid gap-12 lg:grid-cols-12 border-t border-white/[0.08] pt-10">
-                    {/* Left Column: Cadence + Principles */}
-                    <div className="lg:col-span-7 space-y-10">
-                        <section className="space-y-4">
-                            <h2 className="font-serif text-2xl font-normal text-[#F4F1EA]">
-                                How a Season Unfolds
+                {/* Main Content */}
+                <div className="grid gap-14 lg:grid-cols-12 border-t border-white/15 pt-12">
+                    <div className="lg:col-span-7 space-y-12">
+                        <section className="space-y-5">
+                            <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-white">
+                                How a season runs
                             </h2>
-                            <ol className="divide-y divide-white/[0.07] border-y border-white/[0.07]">
-                                {SEASON_CADENCE.map((item) => (
-                                    <li key={item.step} className="py-4 flex gap-4 sm:gap-6">
-                                        <span className="font-serif text-lg text-stone-500 w-7 shrink-0">
+                            <ol className="divide-y divide-white/10">
+                                {SEASON_FLOW.map((item) => (
+                                    <li key={item.step} className="py-5 first:pt-2 flex gap-5">
+                                        <span className="font-serif text-xl font-bold text-emerald-400 w-5 shrink-0">
                                             {item.step}.
                                         </span>
-                                        <div className="space-y-1">
-                                            <h3 className="text-sm font-semibold text-[#F4F1EA]">
+                                        <div className="space-y-1.5">
+                                            <h3 className="text-base font-bold text-white">
                                                 {item.title}
                                             </h3>
-                                            <p className="text-[13.5px] text-stone-400 leading-relaxed">
+                                            <p className="text-[15px] text-zinc-300 leading-relaxed">
                                                 {item.detail}
                                             </p>
                                         </div>
@@ -262,14 +266,14 @@ export default function OmsLanding() {
                             </ol>
                         </section>
 
-                        <section className="space-y-3">
-                            <h2 className="font-serif text-2xl font-normal text-[#F4F1EA]">
-                                The Charter
+                        <section className="space-y-4">
+                            <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-white">
+                                House rules
                             </h2>
-                            <ul className="space-y-2.5 text-[14px] text-stone-300">
-                                {CIRCLE_PRINCIPLES.map((rule) => (
+                            <ul className="space-y-3 text-[15px] font-medium text-zinc-200">
+                                {HOUSE_RULES.map((rule) => (
                                     <li key={rule} className="flex items-start gap-3">
-                                        <span className="mt-2 h-1 w-1 rounded-full bg-emerald-400 shrink-0" />
+                                        <span className="mt-2 h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
                                         <span>{rule}</span>
                                     </li>
                                 ))}
@@ -277,22 +281,21 @@ export default function OmsLanding() {
                         </section>
                     </div>
 
-                    {/* Right Column: Disciplines + XP */}
-                    <div className="lg:col-span-5 space-y-10">
+                    <aside className="lg:col-span-5 space-y-10">
                         <section className="space-y-4">
                             <div className="flex items-baseline justify-between">
-                                <h2 className="font-serif text-2xl font-normal text-[#F4F1EA]">
-                                    Six Disciplines
+                                <h2 className="font-serif text-2xl font-semibold text-white">
+                                    Six disciplines
                                 </h2>
-                                <span className="text-xs text-stone-400">Min. 3 per Season</span>
+                                <span className="text-sm font-medium text-zinc-400">At least 3 per season</span>
                             </div>
-                            <div className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.08] bg-[#1C1C1A]/60">
-                                {TOPIC_DISCIPLINES.map((cat) => (
-                                    <div key={cat.name} className="px-4 py-3 space-y-0.5">
-                                        <div className="text-[13.5px] font-medium text-[#F4F1EA]">
+                            <div className="divide-y divide-white/10 rounded-2xl border border-white/15 bg-[#0B0B0B]">
+                                {DISCIPLINES.map((cat) => (
+                                    <div key={cat.name} className="px-5 py-4 space-y-1">
+                                        <div className="text-[15px] font-semibold text-white">
                                             {cat.name}
                                         </div>
-                                        <div className="text-xs text-stone-400">{cat.note}</div>
+                                        <div className="text-sm text-zinc-400">{cat.note}</div>
                                     </div>
                                 ))}
                             </div>
@@ -300,26 +303,26 @@ export default function OmsLanding() {
 
                         <section className="space-y-4">
                             <div className="flex items-baseline justify-between">
-                                <h2 className="font-serif text-2xl font-normal text-[#F4F1EA]">
+                                <h2 className="font-serif text-2xl font-semibold text-white">
                                     OMS XP
                                 </h2>
-                                <span className="text-xs text-stone-400">Non-monetary · Carries over</span>
+                                <span className="text-sm font-medium text-zinc-400">Carries across seasons</span>
                             </div>
-                            <div className="divide-y divide-white/[0.07] rounded-xl border border-white/[0.08] bg-[#1C1C1A]/60">
-                                {XP_LEDGER_RULES.map((rule) => (
+                            <div className="divide-y divide-white/10 rounded-2xl border border-white/15 bg-[#0B0B0B]">
+                                {XP_RATES.map((rule) => (
                                     <div
                                         key={rule.activity}
-                                        className="flex items-center justify-between gap-3 px-4 py-3 text-[13px]"
+                                        className="flex items-center justify-between gap-4 px-5 py-4 text-[15px]"
                                     >
-                                        <span className="text-stone-300">{rule.activity}</span>
-                                        <span className="font-mono font-medium text-emerald-400 shrink-0">
+                                        <span className="font-medium text-zinc-200">{rule.activity}</span>
+                                        <span className="font-bold tabular-nums text-emerald-400 shrink-0">
                                             {rule.xp}
                                         </span>
                                     </div>
                                 ))}
                             </div>
                         </section>
-                    </div>
+                    </aside>
                 </div>
             </div>
         </div>
