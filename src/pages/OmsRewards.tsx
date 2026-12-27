@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { Award, CheckCircle2, Loader2, Lock, Moon, Plus, RefreshCw, Sun } from "lucide-react";
 import {
@@ -12,7 +12,13 @@ import { OmsNav } from "@/components/oms/OmsNav";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
 import { RewardEditorDialog } from "@/components/oms/RewardEditorDialog";
-import { getOmsHolidayEnabled } from "@/lib/omsHoliday";
+import { getOmsHolidayEnabled, setOmsHolidayEnabled } from "@/lib/omsHoliday";
+
+const OmsHolidayBackdrop = lazy(() =>
+  import("@/components/oms/OmsHolidayBackdrop").then((m) => ({
+    default: m.OmsHolidayBackdrop,
+  }))
+);
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -76,7 +82,7 @@ export default function OmsRewards() {
   const [editingItem, setEditingItem] = useState<OmsRewardItemDto | null>(null);
   const [submittingRedemption, setSubmittingRedemption] = useState(false);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
-  const [holidayEnabled] = useState(() => getOmsHolidayEnabled());
+  const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
 
   const loadLiveRewards = useCallback(async () => {
     setLoading(true);
@@ -132,6 +138,13 @@ export default function OmsRewards() {
 
   useEffect(() => {
     loadLiveRewards();
+    omsApi
+      .getHolidayMode()
+      .then((res) => {
+        setHolidayEnabled(res.holidayEnabled);
+        setOmsHolidayEnabled(res.holidayEnabled);
+      })
+      .catch(() => {});
   }, [loadLiveRewards, authSession?.session?.token]);
 
   const isLight = theme === "light";
@@ -282,6 +295,11 @@ export default function OmsRewards() {
         "relative min-h-screen bg-background text-foreground pb-28 md:pb-16 transition-colors duration-200"
       )}
     >
+      {holidayEnabled && (
+        <Suspense fallback={null}>
+          <OmsHolidayBackdrop isLight={isLight} />
+        </Suspense>
+      )}
       <main className="relative z-20 container max-w-6xl mx-auto px-4 pt-8 md:pt-10 space-y-8">
         <OmsNav isLight={isLight} xpBalance={liveUser?.availableXp ?? null} isAdmin={isAdmin} />
         {accessError === "unauthenticated" ? (

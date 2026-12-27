@@ -16,6 +16,7 @@ import {
     Plus,
     Search,
     Shield,
+    Snowflake,
     Sparkles,
     Swords,
     Trash2,
@@ -44,7 +45,9 @@ import { OmsXpHistory } from '@/components/oms/OmsXpHistory';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     Dialog,
@@ -133,6 +136,7 @@ export default function OmsSeason() {
     const [omsAdmins, setOmsAdmins] = useState<OmsAdminUserInfo[]>([]);
     const [omsInvites, setOmsInvites] = useState<OmsInviteDto[]>([]);
     const [myPendingInvites, setMyPendingInvites] = useState<OmsMyInviteDto[]>([]);
+    const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
     const [episodeForm, setEpisodeForm] = useState({
         memberAId: '',
         memberBId: '',
@@ -232,6 +236,13 @@ export default function OmsSeason() {
 
     useEffect(() => {
         void loadOmsAdmins();
+        omsApi
+            .getHolidayMode()
+            .then((res) => {
+                setHolidayEnabled(res.holidayEnabled);
+                setOmsHolidayEnabled(res.holidayEnabled);
+            })
+            .catch(() => {});
     }, [loadOmsAdmins]);
 
     const categoryLabelMap = useMemo(() => {
@@ -452,6 +463,23 @@ export default function OmsSeason() {
             toast.error(err.message || 'Failed to accept invite');
         } finally {
             setBusy(false);
+        }
+    };
+
+    const handleToggleHoliday = async (checked: boolean) => {
+        setHolidayEnabled(checked);
+        setOmsHolidayEnabled(checked);
+        try {
+            await omsApi.setHolidayMode(checked);
+            toast.success(
+                checked
+                    ? 'Christmas / winter effects enabled across OMS.'
+                    : 'Christmas / winter effects turned off.'
+            );
+        } catch (err: any) {
+            setHolidayEnabled(!checked);
+            setOmsHolidayEnabled(!checked);
+            toast.error(err?.message || 'Failed to update holiday mode');
         }
     };
 
@@ -1835,6 +1863,22 @@ export default function OmsSeason() {
                                             ))}
                                         </div>
                                     )}
+                                </div>
+                                <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-5 flex items-center justify-between gap-4">
+                                    <div className="space-y-1">
+                                        <h2 className="text-sm font-semibold text-white flex items-center gap-2">
+                                            <Snowflake className="h-4 w-4 text-emerald-400" />
+                                            Christmas &amp; Winter Effects
+                                        </h2>
+                                        <p className="text-xs text-zinc-400">
+                                            Show falling snow and walking snowmen in the background on OMS pages during the holiday season.
+                                        </p>
+                                    </div>
+                                    <Switch
+                                        checked={holidayEnabled}
+                                        onCheckedChange={handleToggleHoliday}
+                                        aria-label="Toggle Christmas and winter effects"
+                                    />
                                 </div>
                             </TabsContent>
                         )}

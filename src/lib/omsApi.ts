@@ -463,6 +463,14 @@ export const omsApi = {
             }
         ),
 
+    getHolidayMode: () => omsFetch<{ holidayEnabled: boolean }>('/api/oms/holiday'),
+
+    setHolidayMode: (holidayEnabled: boolean) =>
+        omsFetch<{ holidayEnabled: boolean }>('/api/oms/holiday', {
+            method: 'PATCH',
+            body: JSON.stringify({ holidayEnabled }),
+        }),
+
     getRewards: () => omsFetch<OmsRewardsPayload>('/api/oms/rewards'),
 
     createReward: (payload: CreateOmsRewardPayload) =>

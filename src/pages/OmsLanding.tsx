@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Gift, Lock, Shield, Sparkles, Swords } from 'lucide-react';
 import { toast } from 'sonner';
@@ -7,6 +7,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { omsApi, type OmsMyInviteDto, type OmsSeasonPayload } from '@/lib/omsApi';
+import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
+
+const OmsHolidayBackdrop = lazy(() =>
+    import('@/components/oms/OmsHolidayBackdrop').then((m) => ({ default: m.OmsHolidayBackdrop }))
+);
 
 const TOPIC_CATEGORIES = [
     { name: 'Tech & Innovation', note: 'Engineering, AI, systems, and product craft' },
@@ -45,6 +50,17 @@ export default function OmsLanding() {
     const [accessState, setAccessState] = useState<'loading' | 'member' | 'restricted' | 'guest'>('loading');
     const [pendingInvites, setPendingInvites] = useState<OmsMyInviteDto[]>([]);
     const [accepting, setAccepting] = useState(false);
+    const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
+
+    useEffect(() => {
+        omsApi
+            .getHolidayMode()
+            .then((res) => {
+                setHolidayEnabled(res.holidayEnabled);
+                setOmsHolidayEnabled(res.holidayEnabled);
+            })
+            .catch(() => {});
+    }, []);
 
     useEffect(() => {
         if (isPending) return;
@@ -106,8 +122,13 @@ export default function OmsLanding() {
     const activeSeason = seasonData?.activeSeason ?? null;
 
     return (
-        <div className="min-h-screen bg-[#07090b] text-zinc-100">
-            <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-12">
+        <div className="relative min-h-screen bg-[#07090b] text-zinc-100">
+            {holidayEnabled && (
+                <Suspense fallback={null}>
+                    <OmsHolidayBackdrop />
+                </Suspense>
+            )}
+            <div className="relative z-20 mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-12">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Hero */}
