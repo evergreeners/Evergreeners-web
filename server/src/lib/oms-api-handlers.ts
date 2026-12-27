@@ -41,8 +41,9 @@ export function createAddSeasonMemberHandler(repo: SeasonRosterRepo) {
         const admin = getRequestAuthUser(req);
         const seasonId = Number(req.params.id);
         const body = (req.body || {}) as { userId?: string; displayName?: string };
-        if (!Number.isInteger(seasonId) || !body.userId) {
-            return reply.code(400).send({ error: 'seasonId and userId are required.' });
+        const userId = typeof body.userId === 'string' ? body.userId.trim() : '';
+        if (!Number.isInteger(seasonId) || seasonId <= 0 || !userId) {
+            return reply.code(400).send({ error: 'Valid seasonId and userId are required.' });
         }
 
         const season = await repo.findSeason(seasonId);
@@ -53,17 +54,26 @@ export function createAddSeasonMemberHandler(repo: SeasonRosterRepo) {
             return reply.code(400).send({ error: lockError });
         }
 
-        const user = await repo.findUser(body.userId);
+        const user = await repo.findUser(userId);
         if (!user) return reply.code(404).send({ error: 'User not found.' });
+
+        const displayName = (body.displayName ?? user.name).trim();
+        if (!displayName || displayName.length > 80) {
+            return reply.code(400).send({ error: 'displayName must be 1–80 characters.' });
+        }
 
         const member = await repo.insertMember({
             seasonId,
-            userId: body.userId,
-            displayName: (body.displayName ?? user.name).trim(),
+            userId,
+            displayName,
             addedBy: admin.id,
         });
 
-        return reply.code(201).send({ member: member ?? { seasonId, userId: body.userId } });
+        if (!member) {
+            return reply.code(409).send({ error: 'Member is already on this season roster.' });
+        }
+
+        return reply.code(201).send({ member });
     };
 }
 
@@ -73,7 +83,10 @@ export function createRemoveSeasonMemberHandler(repo: SeasonRosterRepo) {
         reply: FastifyReply
     ) {
         const seasonId = Number(req.params.id);
-        const { userId } = req.params;
+        const userId = typeof req.params.userId === 'string' ? req.params.userId.trim() : '';
+        if (!Number.isInteger(seasonId) || seasonId <= 0 || !userId) {
+            return reply.code(400).send({ error: 'Valid seasonId and userId are required.' });
+        }
 
         const season = await repo.findSeason(seasonId);
         if (!season) return reply.code(404).send({ error: 'Season not found.' });

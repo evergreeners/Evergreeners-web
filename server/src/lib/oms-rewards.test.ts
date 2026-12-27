@@ -5,6 +5,7 @@ import {
     computeAvailableXp,
     getRedemptionApprovalError,
     getRedemptionRequestError,
+    isValidRewardImage,
     parseCreateRewardInput,
     parseUpdateRewardInput,
 } from './oms-rewards.js';
@@ -109,5 +110,15 @@ describe('OMS rewards XP availability & redemption guards', () => {
             /no longer has enough XP/i
         );
         assert.equal(getRedemptionApprovalError('pending', 500, 500), null);
+    });
+
+    it('rejects unsafe or malformed reward image URLs and accepts safe ones', () => {
+        assert.equal(isValidRewardImage('javascript:alert(1)'), false);
+        assert.equal(isValidRewardImage('data:text/html,<script>alert(1)</script>'), false);
+        assert.equal(isValidRewardImage('data:image/svg+xml;base64,PHN2Zz4='), false);
+        assert.equal(isValidRewardImage('//evil.example/x.png'), false);
+        assert.equal(isValidRewardImage('/images/oms-rewards/hoodie.png'), true);
+        assert.equal(isValidRewardImage('https://cdn.evergreeners.dev/hoodie.webp'), true);
+        assert.equal(isValidRewardImage('data:image/png;base64,iVBORw0KGgo='), true);
     });
 });
