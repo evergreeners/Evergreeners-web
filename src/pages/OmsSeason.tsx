@@ -846,15 +846,15 @@ export default function OmsSeason() {
         : '';
 
     return (
-        <div className="min-h-screen bg-[#07090b] text-zinc-100">
-            <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+        <div className="font-oms min-h-screen bg-[#141413] text-[#F4F1EA]">
+            <div className="mx-auto max-w-5xl px-5 py-8 sm:px-8 space-y-6">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Season Header */}
-                <header className="flex flex-col gap-4 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-center sm:justify-between">
+                <header className="flex flex-col gap-4 border-b border-white/[0.08] pb-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-3">
-                            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                            <h1 className="font-serif text-3xl font-normal tracking-tight text-[#F4F1EA] sm:text-4xl">
                                 {activeSeason ? activeSeason.name : 'Season Hub'}
                             </h1>
                             {activeSeason && (

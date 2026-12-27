@@ -292,7 +292,7 @@ export default function OmsRewards() {
     <div
       style={isLight ? LIGHT_THEME_VARS : undefined}
       className={cn(
-        "relative min-h-screen bg-background text-foreground pb-28 md:pb-16 transition-colors duration-200"
+        "font-oms relative min-h-screen bg-background text-foreground pb-28 md:pb-16 transition-colors duration-200"
       )}
     >
       {holidayEnabled && (

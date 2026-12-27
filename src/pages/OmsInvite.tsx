@@ -43,11 +43,11 @@ export default function OmsInvite() {
     }, [token]);
 
     return (
-        <div className="min-h-screen bg-[#07090b] text-zinc-100">
-            <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 space-y-12">
+        <div className="font-oms min-h-screen bg-[#141413] text-[#F4F1EA]">
+            <div className="mx-auto max-w-3xl px-5 py-8 sm:px-8 space-y-12">
                 <OmsNav />
 
-                <div className="rounded-2xl border border-zinc-800/90 bg-zinc-950/80 p-8 sm:p-10 text-center space-y-5">
+                <div className="rounded-2xl border border-white/[0.09] bg-[#1C1C1A]/80 p-8 sm:p-10 text-center space-y-5">
                     {!token ? (
                         <>
                             <ShieldAlert className="h-9 w-9 text-amber-400 mx-auto" />
