@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
+import * as schema from '../db/schema.js';
+import { getAuthenticatedUser } from '../lib/session.js';
 import { omsSeasonRoutes } from './oms-season.js';
 
 export interface OmsSnowmanRow {
@@ -27,6 +29,24 @@ const HATS = ['beanie', 'tophat', 'none'] as const;
 const sseClients = new Set<FastifyReply>();
 const cheerRateBuckets = new Map<string, { count: number; resetAt: number }>();
 let tableReady = false;
+let settingsReady = false;
+
+async function ensureOmsSettingsTable(): Promise<void> {
+    if (settingsReady) return;
+    await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS evergreeners.oms_settings (
+            key TEXT PRIMARY KEY,
+            bool_value BOOLEAN NOT NULL DEFAULT FALSE,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `);
+    await db.execute(sql`
+        INSERT INTO evergreeners.oms_settings (key, bool_value)
+        VALUES ('holiday_enabled', FALSE)
+        ON CONFLICT (key) DO NOTHING
+    `);
+    settingsReady = true;
+}
 
 async function ensureOmsSnowmenTable(): Promise<void> {
     if (tableReady) return;
@@ -94,6 +114,48 @@ function broadcastEvent(event: string, payload: unknown): void {
 
 export async function omsRoutes(instance: FastifyInstance): Promise<void> {
     await omsSeasonRoutes(instance);
+
+    instance.get('/api/oms/holiday', async (_req, reply) => {
+        await ensureOmsSettingsTable();
+        const rows = await db.execute(sql`
+            SELECT bool_value
+            FROM evergreeners.oms_settings
+            WHERE key = 'holiday_enabled'
+            LIMIT 1
+        `);
+        const holidayEnabled = Boolean((rows as any[])?.[0]?.bool_value ?? false);
+        return reply.send({ holidayEnabled });
+    });
+
+    instance.patch('/api/oms/holiday', async (req, reply) => {
+        const user = await getAuthenticatedUser(req);
+        if (!user) {
+            return reply.code(401).send({ error: 'Authentication required' });
+        }
+        let isAdmin = user.role === 'admin';
+        if (!isAdmin) {
+            const [omsAdmin] = await db
+                .select({ userId: schema.omsAdmins.userId })
+                .from(schema.omsAdmins)
+                .where(eq(schema.omsAdmins.userId, user.id))
+                .limit(1);
+            isAdmin = Boolean(omsAdmin);
+        }
+        if (!isAdmin) {
+            return reply.code(403).send({ error: 'Admin access required' });
+        }
+
+        await ensureOmsSettingsTable();
+        const body = (req.body || {}) as { holidayEnabled?: unknown };
+        const holidayEnabled = Boolean(body.holidayEnabled);
+        await db.execute(sql`
+            INSERT INTO evergreeners.oms_settings (key, bool_value, updated_at)
+            VALUES ('holiday_enabled', ${holidayEnabled}, NOW())
+            ON CONFLICT (key) DO UPDATE
+            SET bool_value = ${holidayEnabled}, updated_at = NOW()
+        `);
+        return reply.send({ holidayEnabled });
+    });
     instance.get('/api/oms/snowmen', async (_req, reply) => {
         await ensureOmsSnowmenTable();
         const rows = await db.execute(sql`

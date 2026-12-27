@@ -72,16 +72,30 @@ export function AdminRewardsTab() {
 
   useEffect(() => {
     loadFromServer();
+    omsApi
+      .getHolidayMode()
+      .then((res) => {
+        setHolidayEnabled(res.holidayEnabled);
+        setOmsHolidayEnabled(res.holidayEnabled);
+      })
+      .catch(() => {});
   }, [loadFromServer]);
 
-  const handleToggleHoliday = (checked: boolean) => {
+  const handleToggleHoliday = async (checked: boolean) => {
     setHolidayEnabled(checked);
     setOmsHolidayEnabled(checked);
-    toast.success(
-      checked
-        ? "Christmas / winter effects enabled on OMS pages."
-        : "Christmas / winter effects turned off."
-    );
+    try {
+      await omsApi.setHolidayMode(checked);
+      toast.success(
+        checked
+          ? "Christmas / winter effects enabled on OMS pages."
+          : "Christmas / winter effects turned off."
+      );
+    } catch (err: unknown) {
+      setHolidayEnabled(!checked);
+      setOmsHolidayEnabled(!checked);
+      toast.error(err instanceof Error ? err.message : "Failed to update holiday mode.");
+    }
   };
 
   const openCreateDialog = () => {
