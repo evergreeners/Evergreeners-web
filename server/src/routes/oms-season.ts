@@ -155,58 +155,63 @@ async function loadSeasonLeaderboard(seasonId: number) {
         .limit(1);
     if (!season) return null;
 
-    const memberRows = await db
-        .select({
-            id: schema.omsMembers.id,
-            userId: schema.omsMembers.userId,
-            displayName: schema.omsMembers.displayName,
-            name: schema.users.name,
-            username: schema.users.username,
-            image: schema.users.image,
-        })
-        .from(schema.omsMembers)
-        .innerJoin(schema.users, eq(schema.omsMembers.userId, schema.users.id))
-        .where(eq(schema.omsMembers.seasonId, seasonId))
-        .orderBy(asc(schema.omsMembers.id));
-
-    const battleRows = await db
-        .select({
-            id: schema.omsBattles.id,
-            memberAId: schema.omsPairings.memberAId,
-            memberBId: schema.omsPairings.memberBId,
-            category: schema.omsBattles.category,
-            topicStatus: schema.omsBattles.topicStatus,
-            status: schema.omsBattles.status,
-            winnerMemberId: schema.omsBattles.winnerMemberId,
-        })
-        .from(schema.omsBattles)
-        .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
-        .where(eq(schema.omsBattles.seasonId, seasonId));
+    const [memberRows, battleRows] = await Promise.all([
+        db
+            .select({
+                id: schema.omsMembers.id,
+                userId: schema.omsMembers.userId,
+                displayName: schema.omsMembers.displayName,
+                name: schema.users.name,
+                username: schema.users.username,
+                image: schema.users.image,
+            })
+            .from(schema.omsMembers)
+            .innerJoin(schema.users, eq(schema.omsMembers.userId, schema.users.id))
+            .where(eq(schema.omsMembers.seasonId, seasonId))
+            .orderBy(asc(schema.omsMembers.id)),
+        db
+            .select({
+                id: schema.omsBattles.id,
+                memberAId: schema.omsPairings.memberAId,
+                memberBId: schema.omsPairings.memberBId,
+                category: schema.omsBattles.category,
+                topicStatus: schema.omsBattles.topicStatus,
+                status: schema.omsBattles.status,
+                winnerMemberId: schema.omsBattles.winnerMemberId,
+            })
+            .from(schema.omsBattles)
+            .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+            .where(eq(schema.omsBattles.seasonId, seasonId)),
+    ]);
 
     const ids = battleRows.map((row) => row.id);
-    const scoreRows =
+    const memberUserIds = memberRows.map((m) => m.userId);
+    const [scoreRows, xpRows, seasonXpRows] = await Promise.all([
         ids.length > 0
-            ? await db
+            ? db
                   .select({ judgeMemberId: schema.omsScores.judgeMemberId })
                   .from(schema.omsScores)
                   .where(inArray(schema.omsScores.battleId, ids))
-            : [];
-
-    const xpRows = await db
-        .select({
-            userId: schema.omsXpEntries.userId,
-            totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
-        })
-        .from(schema.omsXpEntries)
-        .groupBy(schema.omsXpEntries.userId);
-    const seasonXpRows = await db
-        .select({
-            userId: schema.omsXpEntries.userId,
-            totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
-        })
-        .from(schema.omsXpEntries)
-        .where(eq(schema.omsXpEntries.seasonId, seasonId))
-        .groupBy(schema.omsXpEntries.userId);
+            : Promise.resolve([]),
+        memberUserIds.length > 0
+            ? db
+                  .select({
+                      userId: schema.omsXpEntries.userId,
+                      totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+                  })
+                  .from(schema.omsXpEntries)
+                  .where(inArray(schema.omsXpEntries.userId, memberUserIds))
+                  .groupBy(schema.omsXpEntries.userId)
+            : Promise.resolve([]),
+        db
+            .select({
+                userId: schema.omsXpEntries.userId,
+                totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+            })
+            .from(schema.omsXpEntries)
+            .where(eq(schema.omsXpEntries.seasonId, seasonId))
+            .groupBy(schema.omsXpEntries.userId),
+    ]);
 
     return {
         season,
@@ -275,52 +280,59 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             });
         }
 
-        const memberRows = await db
-            .select({
-                id: schema.omsMembers.id,
-                seasonId: schema.omsMembers.seasonId,
-                userId: schema.omsMembers.userId,
-                displayName: schema.omsMembers.displayName,
-                createdAt: schema.omsMembers.createdAt,
-                name: schema.users.name,
-                username: schema.users.username,
-                image: schema.users.image,
-            })
-            .from(schema.omsMembers)
-            .innerJoin(schema.users, eq(schema.omsMembers.userId, schema.users.id))
-            .where(eq(schema.omsMembers.seasonId, activeSeason.id))
-            .orderBy(asc(schema.omsMembers.id));
-
-        const battleRows = await db
-            .select({
-                id: schema.omsBattles.id,
-                seasonId: schema.omsBattles.seasonId,
-                pairingId: schema.omsBattles.pairingId,
-                topic: schema.omsBattles.topic,
-                category: schema.omsBattles.category,
-                topicStatus: schema.omsBattles.topicStatus,
-                topicApprovedBy: schema.omsBattles.topicApprovedBy,
-                scheduledAt: schema.omsBattles.scheduledAt,
-                rescheduleCount: schema.omsBattles.rescheduleCount,
-                status: schema.omsBattles.status,
-                forfeitedByMemberId: schema.omsBattles.forfeitedByMemberId,
-                winnerMemberId: schema.omsBattles.winnerMemberId,
-                memberAAvgScore: schema.omsBattles.memberAAvgScore,
-                memberBAvgScore: schema.omsBattles.memberBAvgScore,
-                completedAt: schema.omsBattles.completedAt,
-                memberAId: schema.omsPairings.memberAId,
-                memberBId: schema.omsPairings.memberBId,
-                topicPickerId: schema.omsPairings.topicPickerId,
-            })
-            .from(schema.omsBattles)
-            .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
-            .where(eq(schema.omsBattles.seasonId, activeSeason.id))
-            .orderBy(asc(schema.omsBattles.id));
+        const [memberRows, battleRows, episodes] = await Promise.all([
+            db
+                .select({
+                    id: schema.omsMembers.id,
+                    seasonId: schema.omsMembers.seasonId,
+                    userId: schema.omsMembers.userId,
+                    displayName: schema.omsMembers.displayName,
+                    createdAt: schema.omsMembers.createdAt,
+                    name: schema.users.name,
+                    username: schema.users.username,
+                    image: schema.users.image,
+                })
+                .from(schema.omsMembers)
+                .innerJoin(schema.users, eq(schema.omsMembers.userId, schema.users.id))
+                .where(eq(schema.omsMembers.seasonId, activeSeason.id))
+                .orderBy(asc(schema.omsMembers.id)),
+            db
+                .select({
+                    id: schema.omsBattles.id,
+                    seasonId: schema.omsBattles.seasonId,
+                    pairingId: schema.omsBattles.pairingId,
+                    topic: schema.omsBattles.topic,
+                    category: schema.omsBattles.category,
+                    topicStatus: schema.omsBattles.topicStatus,
+                    topicApprovedBy: schema.omsBattles.topicApprovedBy,
+                    scheduledAt: schema.omsBattles.scheduledAt,
+                    rescheduleCount: schema.omsBattles.rescheduleCount,
+                    status: schema.omsBattles.status,
+                    forfeitedByMemberId: schema.omsBattles.forfeitedByMemberId,
+                    winnerMemberId: schema.omsBattles.winnerMemberId,
+                    memberAAvgScore: schema.omsBattles.memberAAvgScore,
+                    memberBAvgScore: schema.omsBattles.memberBAvgScore,
+                    completedAt: schema.omsBattles.completedAt,
+                    memberAId: schema.omsPairings.memberAId,
+                    memberBId: schema.omsPairings.memberBId,
+                    topicPickerId: schema.omsPairings.topicPickerId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .where(eq(schema.omsBattles.seasonId, activeSeason.id))
+                .orderBy(asc(schema.omsBattles.id)),
+            db
+                .select()
+                .from(schema.omsEpisodes)
+                .where(eq(schema.omsEpisodes.seasonId, activeSeason.id))
+                .orderBy(desc(schema.omsEpisodes.recordedAt)),
+        ]);
 
         const battleIds = battleRows.map((b) => b.id);
-        const judgeRows =
+        const memberUserIds = memberRows.map((m) => m.userId);
+        const [judgeRows, scoreRows, xpRows, seasonXpRows] = await Promise.all([
             battleIds.length > 0
-                ? await db
+                ? db
                       .select({
                           battleId: schema.omsJudgeAssignments.battleId,
                           judgeMemberId: schema.omsJudgeAssignments.judgeMemberId,
@@ -336,11 +348,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       )
                       .innerJoin(schema.users, eq(schema.omsMembers.userId, schema.users.id))
                       .where(inArray(schema.omsJudgeAssignments.battleId, battleIds))
-                : [];
-
-        const scoreRows =
+                : Promise.resolve([]),
             battleIds.length > 0
-                ? await db
+                ? db
                       .select({
                           id: schema.omsScores.id,
                           battleId: schema.omsScores.battleId,
@@ -358,35 +368,32 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                           eq(schema.omsScores.judgeMemberId, schema.omsMembers.id)
                       )
                       .where(inArray(schema.omsScores.battleId, battleIds))
-                : [];
-
-        const episodes = await db
-            .select()
-            .from(schema.omsEpisodes)
-            .where(eq(schema.omsEpisodes.seasonId, activeSeason.id))
-            .orderBy(desc(schema.omsEpisodes.recordedAt));
-
-        const xpRows = await db
-            .select({
-                userId: schema.omsXpEntries.userId,
-                totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
-            })
-            .from(schema.omsXpEntries)
-            .groupBy(schema.omsXpEntries.userId);
+                : Promise.resolve([]),
+            memberUserIds.length > 0
+                ? db
+                      .select({
+                          userId: schema.omsXpEntries.userId,
+                          totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+                      })
+                      .from(schema.omsXpEntries)
+                      .where(inArray(schema.omsXpEntries.userId, memberUserIds))
+                      .groupBy(schema.omsXpEntries.userId)
+                : Promise.resolve([]),
+            db
+                .select({
+                    userId: schema.omsXpEntries.userId,
+                    totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
+                })
+                .from(schema.omsXpEntries)
+                .where(eq(schema.omsXpEntries.seasonId, activeSeason.id))
+                .groupBy(schema.omsXpEntries.userId),
+        ]);
 
         const xpMap = new Map<string, number>();
         for (const r of xpRows) {
             xpMap.set(r.userId, Number(r.totalXp));
         }
 
-        const seasonXpRows = await db
-            .select({
-                userId: schema.omsXpEntries.userId,
-                totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
-            })
-            .from(schema.omsXpEntries)
-            .where(eq(schema.omsXpEntries.seasonId, activeSeason.id))
-            .groupBy(schema.omsXpEntries.userId);
         const seasonXpMap = new Map<string, number>();
         for (const r of seasonXpRows) {
             seasonXpMap.set(r.userId, Number(r.totalXp));
@@ -395,14 +402,25 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const memberById = new Map(memberRows.map((m) => [m.id, m]));
         const memberByUserId = new Map(memberRows.map((m) => [m.userId, m]));
 
+        const judgesByBattleId = new Map<number, typeof judgeRows>();
+        for (const j of judgeRows) {
+            const list = judgesByBattleId.get(j.battleId) ?? [];
+            list.push(j);
+            judgesByBattleId.set(j.battleId, list);
+        }
+
+        const scoresByBattleId = new Map<number, typeof scoreRows>();
+        for (const s of scoreRows) {
+            const list = scoresByBattleId.get(s.battleId) ?? [];
+            list.push(s);
+            scoresByBattleId.set(s.battleId, list);
+        }
+
         const enrichedBattles = battleRows.map((b) => {
-            const judges = judgeRows.filter((j) => j.battleId === b.id);
-            const scores = scoreRows
-                .filter(
-                    (s) =>
-                        s.battleId === b.id &&
-                        (b.status !== 'scheduled' || s.judgeUserId === currentUser?.id)
-                )
+            const judges = judgesByBattleId.get(b.id) ?? [];
+            const rawScores = scoresByBattleId.get(b.id) ?? [];
+            const scores = rawScores
+                .filter((s) => b.status !== 'scheduled' || s.judgeUserId === currentUser?.id)
                 .map(({ judgeUserId: _judgeUserId, ...rest }) => rest);
             return {
                 ...b,
@@ -437,7 +455,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             currentUser: currentUser
                 ? {
                       ...sanitizeCurrentUser(currentUser),
-                      xpBalance: await getUserXpBalance(currentUser.id),
+                      xpBalance:
+                          xpMap.get(currentUser.id) ??
+                          (await getUserXpBalance(currentUser.id)),
                       memberId: currentMember?.id ?? null,
                   }
                 : null,
@@ -477,7 +497,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 leaderboard: result.leaderboard,
                 currentUser: {
                     ...sanitizeCurrentUser(currentUser),
-                    xpBalance: await getUserXpBalance(currentUser.id),
+                    xpBalance:
+                        currentRow?.totalXp ?? (await getUserXpBalance(currentUser.id)),
                     seasonXp: currentRow?.seasonXp ?? 0,
                     memberId: membership?.id ?? null,
                 },
@@ -1257,31 +1278,39 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         )
                     );
 
-                for (const item of drawn) {
-                    const [pairing] = await tx
+                if (drawn.length > 0) {
+                    const insertedPairings = await tx
                         .insert(schema.omsPairings)
-                        .values({
-                            seasonId,
-                            memberAId: item.memberAId,
-                            memberBId: item.memberBId,
-                            topicPickerId: item.topicPickerId,
-                        })
+                        .values(
+                            drawn.map((item) => ({
+                                seasonId,
+                                memberAId: item.memberAId,
+                                memberBId: item.memberBId,
+                                topicPickerId: item.topicPickerId,
+                            }))
+                        )
                         .returning();
 
-                    const [battle] = await tx
+                    const insertedBattles = await tx
                         .insert(schema.omsBattles)
-                        .values({
-                            seasonId,
-                            pairingId: pairing.id,
-                            topicStatus: 'pending',
-                            status: 'scheduled',
-                        })
+                        .values(
+                            insertedPairings.map((pairing) => ({
+                                seasonId,
+                                pairingId: pairing.id,
+                                topicStatus: 'pending' as const,
+                                status: 'scheduled' as const,
+                            }))
+                        )
                         .returning();
 
-                    await tx.insert(schema.omsJudgeAssignments).values([
-                        { battleId: battle.id, judgeMemberId: item.judgeMemberIds[0] },
-                        { battleId: battle.id, judgeMemberId: item.judgeMemberIds[1] },
+                    const judgeAssignments = insertedBattles.flatMap((battle, idx) => [
+                        { battleId: battle.id, judgeMemberId: drawn[idx].judgeMemberIds[0] },
+                        { battleId: battle.id, judgeMemberId: drawn[idx].judgeMemberIds[1] },
                     ]);
+
+                    if (judgeAssignments.length > 0) {
+                        await tx.insert(schema.omsJudgeAssignments).values(judgeAssignments);
+                    }
                 }
 
                 return true;
@@ -2166,6 +2195,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                           eq(schema.omsRedemptionRequests.rewardId, schema.omsRewardItems.id)
                       )
                       .orderBy(desc(schema.omsRedemptionRequests.createdAt))
+                      .limit(100)
                 : [];
 
         return reply.send({
