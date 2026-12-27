@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Link } from "react-router-dom";
 import { Award, CheckCircle2, Loader2, Lock, Moon, Plus, RefreshCw, Sun } from "lucide-react";
 import {
   omsApi,
@@ -11,7 +12,6 @@ import { OmsNav } from "@/components/oms/OmsNav";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
 import { RewardEditorDialog } from "@/components/oms/RewardEditorDialog";
-import { HolidaySnowOverlay } from "@/components/oms/HolidaySnowOverlay";
 import { getOmsHolidayEnabled } from "@/lib/omsHoliday";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -282,10 +282,8 @@ export default function OmsRewards() {
         "relative min-h-screen bg-background text-foreground pb-28 md:pb-16 transition-colors duration-200"
       )}
     >
-      {holidayEnabled && <HolidaySnowOverlay isLight={isLight} />}
-
       <main className="relative z-20 container max-w-6xl mx-auto px-4 pt-8 md:pt-10 space-y-8">
-        <OmsNav isLight={isLight} />
+        <OmsNav isLight={isLight} xpBalance={liveUser?.availableXp ?? null} isAdmin={isAdmin} />
         {accessError === "unauthenticated" ? (
           <div className="rounded-2xl border border-zinc-800 bg-card/70 p-10 text-center space-y-4">
             <Lock className="w-8 h-8 text-primary mx-auto" />
@@ -295,9 +293,9 @@ export default function OmsRewards() {
                 OMS Rewards are private to assigned circle members. Sign in with your Evergreeners account to continue.
               </p>
             </div>
-            <a href="/login">
+            <Link to="/login?redirect=%2Foms%2Frewards">
               <Button>Sign In to Evergreeners</Button>
-            </a>
+            </Link>
           </div>
         ) : accessError === "forbidden" ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-3">

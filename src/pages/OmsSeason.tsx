@@ -156,20 +156,36 @@ export default function OmsSeason() {
     }, []);
 
     const loadSeason = useCallback(async (seasonId?: number) => {
+        setLoading(true);
+        setXpLoading(true);
+        setXpError(false);
         try {
-            const payload = await omsApi.getSeason(seasonId);
+            const [seasonRes, xpRes] = await Promise.allSettled([
+                omsApi.getSeason(seasonId),
+                omsApi.getMyXp(),
+            ]);
+
+            if (seasonRes.status === 'rejected') {
+                throw seasonRes.reason;
+            }
+
+            const payload = seasonRes.value;
             setData(payload);
             setAccessError(null);
+
             if (payload.currentUser) {
-                void loadXp();
+                if (xpRes.status === 'fulfilled') {
+                    setXpData(xpRes.value);
+                } else {
+                    setXpData(null);
+                    setXpError(true);
+                }
             } else {
                 setXpData(null);
-                setXpLoading(false);
             }
         } catch (err: any) {
             setData(null);
             setXpData(null);
-            setXpLoading(false);
             if (err.status === 401) {
                 setAccessError('unauthenticated');
             } else if (err.status === 403) {
@@ -183,8 +199,9 @@ export default function OmsSeason() {
             }
         } finally {
             setLoading(false);
+            setXpLoading(false);
         }
-    }, [loadXp]);
+    }, []);
 
     useEffect(() => {
         loadSeason(selectedSeasonId);
@@ -803,7 +820,7 @@ export default function OmsSeason() {
     return (
         <div className="min-h-screen bg-[#07090b] text-zinc-100">
             <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
-                <OmsNav />
+                <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Season Header */}
                 <header className="flex flex-col gap-4 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-center sm:justify-between">
