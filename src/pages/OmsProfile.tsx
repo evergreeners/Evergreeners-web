@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Gift, ShieldAlert, Swords } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Check, Download, Loader2, ShieldAlert } from 'lucide-react';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
@@ -13,11 +14,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { omsApi } from '@/lib/omsApi';
+import { getCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 export default function OmsProfile() {
     const { data: session, isPending } = useSession();
     const [downloading, setDownloading] = useState(false);
+    const [downloaded, setDownloaded] = useState(false);
     const badgeFrontRef = useRef<HTMLDivElement | null>(null);
 
     const user = session?.user as OmsBadgeUser | undefined;
@@ -30,11 +33,19 @@ export default function OmsProfile() {
 
     const handleDownloadBadge = async () => {
         setDownloading(true);
-        await exportOmsBadgePng(badgeFrontRef.current, user);
+        const ok = await exportOmsBadgePng(badgeFrontRef.current, user);
         setDownloading(false);
+        if (ok) {
+            setDownloaded(true);
+            setTimeout(() => setDownloaded(false), 2200);
+        }
     };
 
     const viewer = overviewQuery.data?.viewer;
+    const effectiveXp =
+        typeof viewer?.xpBalance === 'number'
+            ? viewer.xpBalance
+            : getCachedOmsIdentity().xpBalance;
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
@@ -104,8 +115,8 @@ export default function OmsProfile() {
                                             OMS XP Balance
                                         </div>
                                         <div className="text-lg font-bold text-primary tabular-nums">
-                                            {typeof viewer?.xpBalance === 'number'
-                                                ? `${viewer.xpBalance.toLocaleString()} XP`
+                                            {typeof effectiveXp === 'number'
+                                                ? `${effectiveXp.toLocaleString()} XP`
                                                 : '—'}
                                         </div>
                                     </div>
@@ -120,34 +131,44 @@ export default function OmsProfile() {
                                 </div>
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-3">
-                                <Button
-                                    onClick={handleDownloadBadge}
-                                    disabled={downloading}
-                                    className="font-semibold h-11 px-5"
-                                >
-                                    <Download className="h-4 w-4 mr-1.5" />
-                                    {downloading ? 'Saving...' : 'Download ID'}
-                                </Button>
-                                <Link to={getOmsRoutePath('/oms/season')}>
-                                    <Button
-                                        variant="outline"
-                                        className="border-white/15 font-semibold h-11 px-5"
-                                    >
-                                        <Swords className="h-4 w-4 mr-1.5" />
-                                        Season Hub
-                                    </Button>
-                                </Link>
-                                <Link to={getOmsRoutePath('/oms/rewards')}>
-                                    <Button
-                                        variant="outline"
-                                        className="border-white/15 font-semibold h-11 px-5"
-                                    >
-                                        <Gift className="h-4 w-4 mr-1.5" />
-                                        Swag
-                                    </Button>
-                                </Link>
-                            </div>
+                            <motion.button
+                                type="button"
+                                onClick={handleDownloadBadge}
+                                disabled={downloading}
+                                whileHover={{ y: -1 }}
+                                whileTap={{ scale: 0.985 }}
+                                className="group relative w-full overflow-hidden rounded-2xl border border-primary/40 bg-gradient-to-b from-primary/20 via-primary/10 to-[#090b0a] p-4 text-left transition-all hover:border-primary/80 hover:shadow-[0_0_28px_-6px_rgba(34,197,94,0.45)] disabled:opacity-60"
+                            >
+                                <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-primary/70 to-transparent" />
+                                <div className="flex items-center justify-between gap-4">
+                                    <div className="flex items-center gap-3.5">
+                                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary text-black shadow-sm transition-transform group-hover:scale-105">
+                                            {downloading ? (
+                                                <Loader2 className="h-5 w-5 animate-spin" />
+                                            ) : downloaded ? (
+                                                <Check className="h-5 w-5" />
+                                            ) : (
+                                                <Download className="h-5 w-5" />
+                                            )}
+                                        </span>
+                                        <div>
+                                            <div className="text-sm font-bold text-white tracking-tight">
+                                                {downloading
+                                                    ? 'Rendering ID Pass...'
+                                                    : downloaded
+                                                    ? 'ID Pass Saved'
+                                                    : 'Download OMS ID Pass'}
+                                            </div>
+                                            <div className="text-xs text-zinc-400">
+                                                High-resolution PNG · Front badge
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span className="rounded-full border border-white/10 bg-black/50 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-primary">
+                                        PNG · 3x
+                                    </span>
+                                </div>
+                            </motion.button>
                         </div>
 
                         <div className="order-1 lg:order-2 lg:col-span-7 w-full">
