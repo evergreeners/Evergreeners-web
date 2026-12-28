@@ -58,8 +58,9 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
         ? [...PRIMARY_SECTIONS, { to: '/oms/admin', label: 'Admin', icon: Shield } as const]
         : PRIMARY_SECTIONS;
 
-    const isHelpActive = pathname === helpHref || pathname === '/oms/help';
-    const isAdminActive = pathname === adminHref || pathname === '/oms/admin';
+    const isHelpActive = pathname === helpHref || pathname === '/oms/help' || pathname === '/help';
+    const isAdminActive = pathname === adminHref || pathname === '/oms/admin' || pathname === '/admin';
+    const showMobileBottomNav = !minimal && !isAdminActive;
 
     const isSectionActive = (to: string) => {
         const targetTo = getOmsRoutePath(to);
@@ -74,7 +75,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
             <header
                 aria-label="OMS Navigation"
                 className={cn(
-                    'font-oms flex items-center justify-between gap-3 border-b pb-4',
+                    'font-oms flex items-center justify-between gap-2 sm:gap-3 border-b pb-3 sm:pb-4 min-w-0',
                     isLight ? 'border-stone-200' : 'border-white/15',
                     className
                 )}
@@ -83,7 +84,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                     to={homeHref}
                     style={{ fontFamily: "'Caveat', cursive" }}
                     className={cn(
-                        'text-2xl sm:text-3xl font-bold tracking-wide transition-colors shrink-0',
+                        'text-xl sm:text-3xl font-bold tracking-wide transition-colors shrink-0',
                         isLight ? 'text-stone-950' : 'text-white'
                     )}
                 >
@@ -91,7 +92,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                 </Link>
 
                 {!minimal && (
-                    <div className="flex items-center gap-3 sm:gap-5">
+                    <div className="flex items-center gap-2 sm:gap-5 min-w-0 shrink-0">
                     <nav className="hidden md:flex items-center gap-6">
                         {desktopSections.map((item) => {
                             const targetTo = getOmsRoutePath(item.to);
@@ -128,7 +129,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                             to={adminHref}
                             aria-label="OMS Admin"
                             className={cn(
-                                'md:hidden inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors',
+                                'md:hidden inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors',
                                 isAdminActive
                                     ? 'border-primary/70 bg-primary/15 text-white'
                                     : isLight
@@ -136,7 +137,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                                     : 'border-white/20 text-zinc-300 hover:text-white'
                             )}
                         >
-                            <Shield className={cn('h-3.5 w-3.5', isAdminActive && 'text-primary')} />
+                            <Shield className={cn('h-3 w-3', isAdminActive && 'text-primary')} />
                             <span>Admin</span>
                         </Link>
                     )}
@@ -161,14 +162,14 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                     {typeof effectiveXp === 'number' && (
                         <div
                             className={cn(
-                                'flex items-center pl-3 border-l',
+                                'flex items-center pl-2 sm:pl-3 border-l',
                                 isLight ? 'border-stone-200' : 'border-white/15'
                             )}
                         >
                             <Link
                                 to={getOmsRoutePath('/oms/rewards')}
                                 className={cn(
-                                    'text-sm font-bold tabular-nums transition-colors whitespace-nowrap',
+                                    'text-xs sm:text-sm font-bold tabular-nums transition-colors whitespace-nowrap',
                                     isLight
                                         ? 'text-emerald-700 hover:text-emerald-900'
                                         : 'text-primary hover:text-emerald-300'
@@ -182,7 +183,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                 )}
             </header>
 
-            {!minimal && (
+            {showMobileBottomNav && (
                 <>
                     {/* SVG Refraction Filter for Apple Liquid Glass */}
             <svg

@@ -61,6 +61,11 @@ export function OmsMemberPassBadge({
     const [isMobile, setIsMobile] = useState(() =>
         typeof window !== 'undefined' ? window.innerWidth < 640 : false,
     );
+    const [imgError, setImgError] = useState(false);
+
+    useEffect(() => {
+        setImgError(false);
+    }, [user.image]);
 
     useEffect(() => {
         const updateViewport = () => setIsMobile(window.innerWidth < 640);
@@ -96,11 +101,11 @@ export function OmsMemberPassBadge({
                     </div>
 
                     <div className="flex flex-col items-center text-center gap-3 my-auto">
-                        {user.image ? (
+                        {user.image && !imgError ? (
                             <img
                                 src={user.image}
                                 alt={user.name || 'Member'}
-                                crossOrigin="anonymous"
+                                onError={() => setImgError(true)}
                                 className="h-20 w-20 rounded-full border-2 border-primary object-cover shadow-lg"
                             />
                         ) : (

@@ -107,10 +107,19 @@ export default function OmsAdmin() {
             });
             setAccessError(null);
             const [adminsRes, invitesRes, holidayRes, usersRes] = await Promise.all([
-                omsApi.getAdmins(),
-                omsApi.getInvites(),
+                omsApi.getAdmins().catch((err) => {
+                    toast.error(getErrorMessage(err, 'Failed to load OMS admins'));
+                    return { admins: [] as OmsAdminUserInfo[] };
+                }),
+                omsApi.getInvites().catch((err) => {
+                    toast.error(getErrorMessage(err, 'Failed to load OMS invites'));
+                    return { invites: [] as OmsInviteDto[] };
+                }),
                 omsApi.getHolidayMode().catch(() => ({ holidayEnabled: getOmsHolidayEnabled() })),
-                omsApi.searchUsers('').catch(() => ({ users: [] })),
+                omsApi.searchUsers('').catch((err) => {
+                    toast.error(getErrorMessage(err, 'Failed to load Evergreeners members'));
+                    return { users: [] };
+                }),
             ]);
             setOmsAdmins(adminsRes.admins);
             setOmsInvites(invitesRes.invites);
@@ -161,6 +170,22 @@ export default function OmsAdmin() {
             void refreshUsersDirectory();
         }
     }, [rosterModalOpen, accessError, loading, refreshUsersDirectory]);
+
+    useEffect(() => {
+        const q = userQuery.trim();
+        if (q.length < 2 || allUsers.length > 0 || accessError !== null) return;
+        const timer = window.setTimeout(() => {
+            setSearchingUsers(true);
+            omsApi
+                .searchUsers(q)
+                .then((res) => {
+                    if (res.users.length > 0) setAllUsers(res.users);
+                })
+                .catch(() => {})
+                .finally(() => setSearchingUsers(false));
+        }, 250);
+        return () => window.clearTimeout(timer);
+    }, [userQuery, allUsers.length, accessError]);
 
     const currentUser = data?.currentUser ?? null;
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
