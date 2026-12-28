@@ -18,6 +18,11 @@ import { db } from './db/index.js';
 import * as schema from './db/schema.js';
 import { eq, and, desc, gt, sql, ne, isNotNull, isNull, inArray } from 'drizzle-orm';
 import { getGithubContributions, checkQuestProgress } from './lib/github.js';
+import {
+    registerRawJsonBodyParser,
+    verifyGitHubWebhookSignature,
+    type RawBodyRequest,
+} from './lib/github-webhook.js';
 import { validateGitHubProxyRequest } from './lib/github-proxy.js';
 import { setupCronJobs } from './cron.js';
 import { updateUserGoals, notifyGoalCompletion } from './lib/goals.js';
@@ -242,14 +247,30 @@ server.register(async (instance) => {
 // API Routes Scope (Standard JSON Parsing)
 server.register(async (instance) => {
     // GitHub Webhook Endpoint for real-time updates (commits, org membership, academy events)
-    instance.post('/api/webhooks/github', async (req, reply) => {
-        const event = (req.headers['x-github-event'] as string) || 'push';
-        const payload = req.body as any;
+    // Registered in a scoped plugin so raw body bytes are captured for HMAC-SHA256 verification.
+    instance.register(async (webhookInstance) => {
+        registerRawJsonBodyParser(webhookInstance);
 
-        // 1. Handle GitHub ping event
-        if (event === 'ping') {
-            return reply.status(200).send({ message: "pong", zen: payload?.zen });
-        }
+        webhookInstance.post('/api/webhooks/github', async (req, reply) => {
+            const webhookSecret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
+            if (!webhookSecret) {
+                console.error('[GitHub Webhook] GITHUB_WEBHOOK_SECRET is not configured; rejecting request.');
+                return reply.status(503).send({ message: 'Webhook verification not configured' });
+            }
+
+            const rawBody = (req as RawBodyRequest).rawBody;
+            const signature = req.headers['x-hub-signature-256'];
+            if (!verifyGitHubWebhookSignature(rawBody, signature, webhookSecret)) {
+                return reply.status(401).send({ message: 'Invalid webhook signature' });
+            }
+
+            const event = (req.headers['x-github-event'] as string) || 'push';
+            const payload = req.body as any;
+
+            // 1. Handle GitHub ping event
+            if (event === 'ping') {
+                return reply.status(200).send({ message: "pong", zen: payload?.zen });
+            }
 
         // 2. Handle organization and membership events (e.g. user accepts invitation)
         if (event === 'organization' || event === 'membership') {
@@ -441,6 +462,7 @@ server.register(async (instance) => {
             console.error("Webhook processing error:", error);
             return reply.status(500).send({ message: "Internal server error" });
         }
+        });
     });
 
     // Custom route to force-sync GitHub data
