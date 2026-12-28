@@ -1072,7 +1072,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const authUser = getAuthUser(req);
         const query = (req.query || {}) as { q?: string; limit?: string; offset?: string };
         const rawQ = String(query.q ?? '').trim();
-        const limit = Math.min(50, Math.max(1, Number(query.limit) || 25));
+        const parsedLimit = query.limit !== undefined ? Number(query.limit) : NaN;
+        const limit = Number.isFinite(parsedLimit) ? Math.min(1000, Math.max(1, Math.floor(parsedLimit))) : null;
         const offset = Math.max(0, Number(query.offset) || 0);
         const q = rawQ ? escapeLikePattern(rawQ) : '';
         const searchCondition = q
@@ -1085,7 +1086,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             : undefined;
 
         const isGlobalAdmin = authUser.role === 'admin';
-        const rows = await db
+        const baseQuery = db
             .select({
                 id: schema.users.id,
                 name: schema.users.name,
@@ -1098,16 +1099,18 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             .orderBy(
                 sql`LOWER(COALESCE(NULLIF(${schema.users.name}, ''), ${schema.users.username}, ${schema.users.email})) ASC`,
                 asc(schema.users.id)
-            )
-            .limit(limit)
-            .offset(offset);
+            );
+
+        const rows = limit !== null
+            ? await baseQuery.limit(limit).offset(offset)
+            : await (offset > 0 ? baseQuery.offset(offset) : baseQuery);
 
         const [countRow] = await db
             .select({ count: sql<number>`COUNT(*)::int` })
             .from(schema.users)
             .where(searchCondition);
 
-        return reply.send({ users: rows, total: Number(countRow?.count ?? rows.length), limit, offset });
+        return reply.send({ users: rows, total: Number(countRow?.count ?? rows.length), limit: limit ?? rows.length, offset });
     });
 
     instance.post('/api/oms/admin/purge-mock-data', { preHandler: requireAdmin }, async (req, reply) => {
