@@ -37,6 +37,10 @@ import {
 } from './lib/url-validation.js';
 import { buildAllowedOrigins, isOriginAllowed as checkOriginAllowed } from './lib/cors-origins.js';
 import {
+    MAX_COMMUNITY_UPLOAD_BYTES,
+    validateCommunityImageUpload,
+} from './lib/upload-validation.js';
+import {
     getOrgMembershipStatus,
     inviteUserToOrg,
     ensureOrgMembership,
@@ -143,10 +147,18 @@ server.addHook('onRequest', async (req, reply) => {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-server.register(multipart);
+server.register(multipart, {
+    limits: {
+        fileSize: MAX_COMMUNITY_UPLOAD_BYTES,
+        files: 1,
+    },
+});
 server.register(fastifyStatic, {
     root: path.join(__dirname, '../public'),
     prefix: '/public/', // optional: default '/'
+    setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
 });
 
 // Serve the LearnGitBranching study app so Academy lessons can embed it.
@@ -3952,12 +3964,22 @@ Return valid JSON matching this exact schema:
 
     // POST /api/community/upload
     instance.post('/api/community/upload', async (req, reply) => {
+        const session = await getSessionFromRequest(req);
+        if (!session) {
+            return reply.status(401).send({ message: "Unauthorized" });
+        }
+
         try {
             const data = await req.file();
             if (!data) return reply.status(400).send({ message: "No file uploaded" });
 
-            const ext = path.extname(data.filename);
-            const filename = `${Date.now()}-${Math.round(Math.random() * 1E9)}${ext}`;
+            const buffer = await data.toBuffer();
+            const validated = validateCommunityImageUpload(buffer);
+            if (!validated.ok) {
+                return reply.status(validated.status).send({ message: validated.error });
+            }
+
+            const { filename, image } = validated;
 
             const supabaseUrl = process.env.SUPABASE_URL;
             const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -3966,7 +3988,7 @@ Return valid JSON matching this exact schema:
                 console.warn("Supabase Storage configuration missing (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY). Falling back to local disk upload.");
                 const uploadPath = path.join(__dirname, '../public/uploads', filename);
                 await fs.mkdir(path.dirname(uploadPath), { recursive: true });
-                await fs.writeFile(uploadPath, await data.toBuffer());
+                await fs.writeFile(uploadPath, buffer);
 
                 const isLocal = req.hostname.includes('localhost') || req.hostname.includes('127.0.0.1');
                 const baseUrl = isLocal ? `http://${req.hostname}:3000` : '';
@@ -3977,13 +3999,12 @@ Return valid JSON matching this exact schema:
             }
 
             const supabase = createClient(supabaseUrl, supabaseServiceKey);
-            const buffer = await data.toBuffer();
 
-            const { data: uploadData, error: uploadError } = await supabase.storage
+            const { error: uploadError } = await supabase.storage
                 .from('community-images')
                 .upload(filename, buffer, {
-                    contentType: data.mimetype,
-                    upsert: true
+                    contentType: image.mimeType,
+                    upsert: false
                 });
 
             if (uploadError) {
@@ -4000,7 +4021,10 @@ Return valid JSON matching this exact schema:
             return {
                 url: publicUrl
             };
-        } catch (error) {
+        } catch (error: any) {
+            if (error?.code === 'FST_REQ_FILE_TOO_LARGE') {
+                return reply.status(413).send({ message: "Uploaded image exceeds the 5 MB size limit." });
+            }
             console.error("Upload error:", error);
             return reply.status(500).send({ message: "Upload failed" });
         }

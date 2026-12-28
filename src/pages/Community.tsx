@@ -202,12 +202,18 @@ function SubmitModal({ onClose, onRefresh }: { onClose: () => void; onRefresh: (
         formData.append('file', file);
 
         try {
+            const token = (session as any)?.session?.token;
             const res = await fetch(getApiUrl('/api/community/upload'), {
                 method: 'POST',
+                credentials: 'include',
+                headers: token ? { Authorization: `Bearer ${token}` } : undefined,
                 body: formData,
             });
 
-            if (!res.ok) throw new Error('Upload failed');
+            if (!res.ok) {
+                const errBody = await res.json().catch(() => ({}));
+                throw new Error(errBody.message || 'Upload failed');
+            }
             const data = await res.json();
             setForm(f => ({ ...f, image: data.url }));
         } catch (err: any) {
