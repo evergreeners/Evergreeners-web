@@ -282,6 +282,22 @@ export interface OmsInviteDto {
     seasonName: string | null;
 }
 
+export interface OmsBulkInviteResponse {
+    ok: boolean;
+    sent: Array<{
+        userId: string;
+        userName: string;
+        email: string;
+        inviteId: number;
+        emailSent: boolean;
+    }>;
+    skipped: Array<{
+        userId: string;
+        userName?: string;
+        reason: 'not_found' | 'no_email' | 'mock_user' | 'already_invited' | 'already_accepted';
+    }>;
+}
+
 export interface OmsMyInviteDto {
     id: number;
     seasonId: number | null;
@@ -330,10 +346,10 @@ export const omsApi = {
             users: Array<{
                 id: string;
                 name: string;
-                email: string;
+                email?: string;
                 username: string | null;
                 image?: string | null;
-                role: string | null;
+                role?: string | null;
             }>;
             total?: number;
         }>(`/api/oms/users/search?q=${encodeURIComponent(q)}`),
@@ -460,6 +476,12 @@ export const omsApi = {
 
     createInvite: (payload: { userId: string; seasonId?: number | null }) =>
         omsFetch<{ invite: OmsInviteDto; emailSent: boolean; inviteUrl: string }>('/api/oms/invites', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    createBulkInvites: (payload: { userIds: string[]; seasonId?: number | null }) =>
+        omsFetch<OmsBulkInviteResponse>('/api/oms/invites/bulk', {
             method: 'POST',
             body: JSON.stringify(payload),
         }),
