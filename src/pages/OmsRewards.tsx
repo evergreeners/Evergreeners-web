@@ -56,7 +56,7 @@ const REDEMPTION_STATUS_STYLES: Record<string, string> = {
 };
 
 export default function OmsRewards() {
-  const { data: authSession } = useSession();
+  const { data: authSession, isPending: sessionPending } = useSession();
   const [catalogue, setCatalogue] = useState<OmsRewardItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -170,6 +170,7 @@ export default function OmsRewards() {
       setAdminRedemptions(cachedRewards.adminRedemptions ?? []);
       setLoading(false);
     }
+    if (sessionPending) return;
     loadLiveRewards(Boolean(cachedRewards));
     omsApi
       .getHolidayMode()
@@ -178,7 +179,7 @@ export default function OmsRewards() {
         setOmsHolidayEnabled(res.holidayEnabled);
       })
       .catch(() => {});
-  }, [loadLiveRewards, authSession?.session?.token]);
+  }, [loadLiveRewards, sessionPending, authSession?.session?.token]);
 
   const syncRewards = useCallback(() => {
     void loadLiveRewards(true);

@@ -1,45 +1,50 @@
+import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { useSession } from "@/lib/auth-client";
-import Index from "./pages/Index";
-import Landing from "./pages/Landing";
-import Login from "./pages/auth/Login";
-import Signup from "./pages/auth/Signup";
-import Analytics from "./pages/Analytics";
-import Quests from "./pages/Quests";
-import Goals from "./pages/Goals";
-import Profile from "./pages/Profile";
-import Settings from "./pages/Settings";
-import Leaderboard from "./pages/Leaderboard";
-import Generator from "./pages/Generator";
-import RepoDetail from "./pages/RepoDetail";
-import NotFound from "./pages/NotFound";
-import Community from "./pages/Community";
-import AdminDashboard from "./pages/AdminDashboard";
-import Academy from "./pages/Academy";
-import AcademyDashboard from "./pages/AcademyDashboard";
-import AcademyVerify from "./pages/AcademyVerify";
-import AcademyLeaderboard from "./pages/AcademyLeaderboard";
-import Wrapped from "./pages/Wrapped";
-import WrappedStory from "./pages/WrappedStory";
-import WrappedShare from "./pages/WrappedShare";
-import OmsLanding from "./pages/OmsLanding";
-import OmsRewards from "./pages/OmsRewards";
-import OmsInvite from "./pages/OmsInvite";
-import OmsAdmin from "./pages/OmsAdmin";
-import OmsProfile from "./pages/OmsProfile";
 import { isMainEvergreenersHost, isOmsSubdomainHost } from "./lib/omsSubdomain";
-import OmsSeason from "./pages/OmsSeason";
+import { setOmsAuthToken } from "@/lib/omsApi";
 import ScrollToTop from "./components/ScrollToTop";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { PWAInstallPrompt } from "./components/PWAInstallPrompt";
-
-import { useEffect } from "react";
 import { getApiUrl } from "@/lib/api-config";
 import { usePrefetchAppData } from "@/hooks/usePrefetchAppData";
+
+const Index = lazy(() => import("./pages/Index"));
+const Landing = lazy(() => import("./pages/Landing"));
+const Login = lazy(() => import("./pages/auth/Login"));
+const Signup = lazy(() => import("./pages/auth/Signup"));
+const Analytics = lazy(() => import("./pages/Analytics"));
+const Quests = lazy(() => import("./pages/Quests"));
+const Goals = lazy(() => import("./pages/Goals"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Leaderboard = lazy(() => import("./pages/Leaderboard"));
+const Generator = lazy(() => import("./pages/Generator"));
+const RepoDetail = lazy(() => import("./pages/RepoDetail"));
+const NotFound = lazy(() => import("./pages/NotFound"));
+const Community = lazy(() => import("./pages/Community"));
+const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
+const Academy = lazy(() => import("./pages/Academy"));
+const AcademyDashboard = lazy(() => import("./pages/AcademyDashboard"));
+const AcademyVerify = lazy(() => import("./pages/AcademyVerify"));
+const AcademyLeaderboard = lazy(() => import("./pages/AcademyLeaderboard"));
+const Wrapped = lazy(() => import("./pages/Wrapped"));
+const WrappedStory = lazy(() => import("./pages/WrappedStory"));
+const WrappedShare = lazy(() => import("./pages/WrappedShare"));
+const OmsLanding = lazy(() => import("./pages/OmsLanding"));
+const OmsRewards = lazy(() => import("./pages/OmsRewards"));
+const OmsInvite = lazy(() => import("./pages/OmsInvite"));
+const OmsAdmin = lazy(() => import("./pages/OmsAdmin"));
+const OmsProfile = lazy(() => import("./pages/OmsProfile"));
+const OmsSeason = lazy(() => import("./pages/OmsSeason"));
+
+const RouteFallback = () => (
+  <div className="min-h-screen bg-black" aria-busy="true" />
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -57,18 +62,30 @@ const queryClient = new QueryClient({
 });
 
 const AppContents = () => {
-  const { data: session } = useSession();
+  const { data: session, isPending: isSessionPending } = useSession();
+  const isOmsHost = isOmsSubdomainHost();
+  const isOmsContext =
+    isOmsHost ||
+    (typeof window !== "undefined" && window.location.pathname.startsWith("/oms"));
+
+  // Sync resolved session token into omsApi before child effects fire
+  useLayoutEffect(() => {
+    if (!isSessionPending) {
+      setOmsAuthToken(session?.session?.token ?? null);
+    }
+  }, [isSessionPending, session?.session?.token]);
 
   useEffect(() => {
     console.log(`[FRONTEND ROUTING] Pathname: ${window.location.pathname}`);
   }, []);
 
-  // Prefetch all app data immediately when user logs in
-  usePrefetchAppData(session?.session?.token);
+  // Prefetch main Evergreeners app data only outside OMS so OMS traffic isn't starved
+  usePrefetchAppData(isOmsContext ? undefined : session?.session?.token);
 
 
-  // Background sync effect - runs silently after login without blocking UI
+  // Background sync effect - runs silently after login without blocking UI (main app only)
   useEffect(() => {
+    if (isOmsContext) return;
     if (session?.session?.token) {
       // Run sync in background - does NOT block UI rendering
       const syncGithub = async () => {
@@ -97,7 +114,7 @@ const AppContents = () => {
       // Fire and forget - don't await, let UI render immediately
       syncGithub();
     }
-  }, [session?.session?.token]);
+  }, [isOmsContext, session?.session?.token]);
 
 function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
   if (isMainEvergreenersHost() && typeof window !== "undefined") {
@@ -106,29 +123,31 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
   return null;
 }
 
-  if (isOmsSubdomainHost()) {
+  if (isOmsHost) {
     return (
       <BrowserRouter>
         <ScrollToTop />
-        <Routes>
-          <Route path="/" element={<OmsSeason />} />
-          <Route path="/season" element={<OmsSeason />} />
-          <Route path="/rewards" element={<OmsRewards />} />
-          <Route path="/help" element={<OmsLanding />} />
-          <Route path="/invite" element={<OmsInvite />} />
-          <Route path="/profile" element={<OmsProfile />} />
-          <Route path="/admin" element={<OmsAdmin />} />
-          <Route path="/oms" element={<Navigate to="/" replace />} />
-          <Route path="/oms/season" element={<Navigate to="/season" replace />} />
-          <Route path="/oms/rewards" element={<Navigate to="/rewards" replace />} />
-          <Route path="/oms/help" element={<Navigate to="/help" replace />} />
-          <Route path="/oms/invite" element={<Navigate to="/invite" replace />} />
-          <Route path="/oms/profile" element={<Navigate to="/profile" replace />} />
-          <Route path="/oms/admin" element={<Navigate to="/admin" replace />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+        <Suspense fallback={<RouteFallback />}>
+          <Routes>
+            <Route path="/" element={<OmsSeason />} />
+            <Route path="/season" element={<OmsSeason />} />
+            <Route path="/rewards" element={<OmsRewards />} />
+            <Route path="/help" element={<OmsLanding />} />
+            <Route path="/invite" element={<OmsInvite />} />
+            <Route path="/profile" element={<OmsProfile />} />
+            <Route path="/admin" element={<OmsAdmin />} />
+            <Route path="/oms" element={<Navigate to="/" replace />} />
+            <Route path="/oms/season" element={<Navigate to="/season" replace />} />
+            <Route path="/oms/rewards" element={<Navigate to="/rewards" replace />} />
+            <Route path="/oms/help" element={<Navigate to="/help" replace />} />
+            <Route path="/oms/invite" element={<Navigate to="/invite" replace />} />
+            <Route path="/oms/profile" element={<Navigate to="/profile" replace />} />
+            <Route path="/oms/admin" element={<Navigate to="/admin" replace />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
       </BrowserRouter>
     );
   }
@@ -136,6 +155,7 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
   return (
     <BrowserRouter>
       <ScrollToTop />
+      <Suspense fallback={<RouteFallback />}>
       <Routes>
         <Route path="/" element={session ? <Navigate to="/dashboard" replace /> : <Landing />} />
         <Route path="/login" element={<Login />} />
@@ -198,6 +218,7 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
         <Route path="/:username" element={<Profile />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 };
