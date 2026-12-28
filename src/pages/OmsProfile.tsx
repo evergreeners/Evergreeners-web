@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Check, Download, Loader2, Lock, ShieldAlert } from 'lucide-react';
+import { Check, Download, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
@@ -14,8 +14,7 @@ import {
 } from '@/components/oms/OmsMemberPassBadge';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
-import { omsApi, type OmsApiError } from '@/lib/omsApi';
-import { getCachedOmsIdentity } from '@/lib/omsSessionCache';
+import { omsApi } from '@/lib/omsApi';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 export default function OmsProfile() {
@@ -28,21 +27,11 @@ export default function OmsProfile() {
 
     const user = session?.user as OmsBadgeUser | undefined;
 
-    const overviewQuery = useQuery({
-        queryKey: ['oms-season-overview-profile'],
-        queryFn: () => omsApi.getSeasonOverview(),
+    const meQuery = useQuery({
+        queryKey: ['oms-me'],
+        queryFn: () => omsApi.getMe(),
         enabled: Boolean(user),
-        retry: false,
-    });
-
-    const apiErr = overviewQuery.error as OmsApiError | null;
-    const isForbidden = Boolean(user && apiErr?.status === 403);
-
-    const myInvitesQuery = useQuery({
-        queryKey: ['oms-my-invites-profile'],
-        queryFn: () => omsApi.getMyInvites(),
-        enabled: isForbidden,
-        retry: false,
+        staleTime: 60_000,
     });
 
     const handleAcceptPendingInvite = async (inviteId: number) => {
@@ -50,7 +39,10 @@ export default function OmsProfile() {
         try {
             await omsApi.acceptInvite({ inviteId });
             toast.success('OMS invite accepted!');
-            await queryClient.invalidateQueries({ queryKey: ['oms-season-overview-profile'] });
+            await Promise.all([
+                queryClient.invalidateQueries({ queryKey: ['oms-me'] }),
+                queryClient.invalidateQueries({ queryKey: ['oms-season'] }),
+            ]);
         } catch (err: any) {
             toast.error(err?.message || 'Unable to accept invite.');
         } finally {
@@ -68,22 +60,18 @@ export default function OmsProfile() {
         }
     };
 
-    const viewer = overviewQuery.data?.viewer;
-    const effectiveXp =
-        typeof viewer?.xpBalance === 'number'
-            ? viewer.xpBalance
-            : getCachedOmsIdentity().xpBalance;
-    const pendingInvites = myInvitesQuery.data?.invites ?? [];
+    const me = meQuery.data;
+    const pendingInvites = me?.pendingInvites ?? [];
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
             <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-28 md:pb-16">
-                <OmsNav xpBalance={viewer?.xpBalance} isAdmin={viewer?.isAdmin} />
+                <OmsNav xpBalance={me?.xpBalance} isAdmin={me?.isAdmin} />
 
-                {isPending || (user && overviewQuery.isLoading) ? (
+                {isPending || (user && meQuery.isLoading) ? (
                     <EvergreenersLoader className="py-24" />
                 ) : !user ? (
-                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-5">
+                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-primary/25 bg-black p-8 sm:p-10 text-center space-y-5">
                         <ShieldAlert className="h-9 w-9 text-primary mx-auto" />
                         <div className="space-y-2">
                             <h1 className="text-2xl font-bold text-white">Sign in required</h1>
@@ -98,8 +86,22 @@ export default function OmsProfile() {
                             <Button className="font-semibold">Sign In to Evergreeners</Button>
                         </Link>
                     </div>
-                ) : isForbidden || !overviewQuery.data ? (
-                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-5">
+                ) : meQuery.isError ? (
+                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-primary/25 bg-black p-8 sm:p-10 text-center space-y-5">
+                        <ShieldAlert className="h-9 w-9 text-primary mx-auto" />
+                        <div className="space-y-2">
+                            <h1 className="text-2xl font-bold text-white">Unable to verify OMS pass</h1>
+                            <p className="text-sm text-zinc-400">
+                                {(meQuery.error as Error)?.message || 'Could not reach the OMS server. Please try again.'}
+                            </p>
+                        </div>
+                        <Button onClick={() => meQuery.refetch()} className="font-semibold">
+                            <RefreshCw className="h-4 w-4 mr-1.5" />
+                            Retry
+                        </Button>
+                    </div>
+                ) : !me?.hasAccess ? (
+                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-primary/25 bg-black p-8 sm:p-10 text-center space-y-5">
                         <Lock className="h-9 w-9 text-primary mx-auto" />
                         <div className="space-y-2">
                             <h1 className="text-2xl font-bold text-white">Invite-Only Circle</h1>
@@ -141,7 +143,7 @@ export default function OmsProfile() {
                                 </p>
                             </div>
 
-                            <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-5 space-y-4">
+                            <div className="rounded-2xl border border-primary/25 bg-black p-5 space-y-4">
                                 <div className="flex items-center gap-4">
                                     {user.image ? (
                                         <img
@@ -171,9 +173,7 @@ export default function OmsProfile() {
                                             OMS XP Balance
                                         </div>
                                         <div className="text-lg font-bold text-primary tabular-nums">
-                                            {typeof effectiveXp === 'number'
-                                                ? `${effectiveXp.toLocaleString()} XP`
-                                                : '—'}
+                                            {me.xpBalance.toLocaleString()} XP
                                         </div>
                                     </div>
                                     <div>
@@ -181,7 +181,7 @@ export default function OmsProfile() {
                                             Status
                                         </div>
                                         <div className="text-sm font-semibold text-white">
-                                            {viewer?.isAdmin ? 'Admin · Circle Member' : 'Verified Member'}
+                                            {me.isAdmin ? 'Admin · Circle Member' : 'Verified Member'}
                                         </div>
                                     </div>
                                 </div>
@@ -193,7 +193,7 @@ export default function OmsProfile() {
                                 disabled={downloading}
                                 whileHover={{ y: -1 }}
                                 whileTap={{ scale: 0.985 }}
-                                className="group relative w-full overflow-hidden rounded-2xl border border-primary/40 bg-gradient-to-b from-primary/20 via-primary/10 to-[#090b0a] p-4 text-left transition-all hover:border-primary/80 hover:shadow-[0_0_28px_-6px_rgba(34,197,94,0.45)] disabled:opacity-60"
+                                className="group relative w-full overflow-hidden rounded-2xl border border-primary/40 bg-gradient-to-b from-primary/20 via-primary/10 to-black p-4 text-left transition-all hover:border-primary/80 hover:shadow-[0_0_28px_-6px_rgba(34,197,94,0.45)] disabled:opacity-60"
                             >
                                 <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-primary/70 to-transparent" />
                                 <div className="flex items-center justify-between gap-4">
