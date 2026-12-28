@@ -21,13 +21,10 @@ export interface OmsSnowmanRow {
 
 const MAX_SNOWMEN_PER_DEVICE = 2;
 const MAX_SSE_CLIENTS = 100;
-const CHEER_WINDOW_MS = 60_000;
-const MAX_CHEERS_PER_WINDOW = 20;
 const SCARF_COLORS = ['#22c55e', '#f59e0b', '#ef4444', '#38bdf8'] as const;
 const HATS = ['beanie', 'tophat', 'none'] as const;
 
 const sseClients = new Set<FastifyReply>();
-const cheerRateBuckets = new Map<string, { count: number; resetAt: number }>();
 let tableReady = false;
 let settingsReady = false;
 
@@ -253,37 +250,30 @@ export async function omsRoutes(instance: FastifyInstance): Promise<void> {
         return reply.code(201).send({ snowman });
     });
 
-    instance.post('/api/oms/snowmen/:id/cheer', async (req, reply) => {
-        await ensureOmsSnowmenTable();
-        const id = Number((req.params as { id?: string })?.id);
-        if (!Number.isInteger(id) || id <= 0) {
-            return reply.code(400).send({ error: 'Invalid snowman id.' });
-        }
+    instance.post(
+        '/api/oms/snowmen/:id/cheer',
+        { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+        async (req, reply) => {
+            await ensureOmsSnowmenTable();
+            const id = Number((req.params as { id?: string })?.id);
+            if (!Number.isInteger(id) || id <= 0) {
+                return reply.code(400).send({ error: 'Invalid snowman id.' });
+            }
 
-        const bucketKey = req.ip || 'unknown';
-        const now = Date.now();
-        const bucket = cheerRateBuckets.get(bucketKey);
-        if (!bucket || now >= bucket.resetAt) {
-            cheerRateBuckets.set(bucketKey, { count: 1, resetAt: now + CHEER_WINDOW_MS });
-        } else if (bucket.count >= MAX_CHEERS_PER_WINDOW) {
-            return reply.code(429).send({ error: 'Too many cheers. Please slow down.' });
-        } else {
-            bucket.count += 1;
-        }
+            const updated = await db.execute(sql`
+                UPDATE evergreeners.oms_snowmen
+                SET cheers = cheers + 1
+                WHERE id = ${id}
+                RETURNING id, cheers
+            `);
+            const row = (updated as any[])[0];
+            if (!row) {
+                return reply.code(404).send({ error: 'Snowman not found.' });
+            }
 
-        const updated = await db.execute(sql`
-            UPDATE evergreeners.oms_snowmen
-            SET cheers = cheers + 1
-            WHERE id = ${id}
-            RETURNING id, cheers
-        `);
-        const row = (updated as any[])[0];
-        if (!row) {
-            return reply.code(404).send({ error: 'Snowman not found.' });
+            const payload = { id: Number(row.id), cheers: Number(row.cheers) };
+            broadcastEvent('snowman:cheered', payload);
+            return reply.send(payload);
         }
-
-        const payload = { id: Number(row.id), cheers: Number(row.cheers) };
-        broadcastEvent('snowman:cheered', payload);
-        return reply.send(payload);
-    });
+    );
 }
