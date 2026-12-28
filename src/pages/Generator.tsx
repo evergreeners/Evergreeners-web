@@ -57,9 +57,13 @@ export default function Generator() {
             toast({ title: "Select a repository first", variant: "destructive" });
             return;
         }
+        const token = session?.session?.token;
+        if (!token) {
+            toast({ title: "Sign in required", description: "Please sign in with GitHub first.", variant: "destructive" });
+            return;
+        }
         setIsGenerating(true);
         try {
-            const token = session?.session?.token || "DUMMY_TOKEN";
             let manifest = "";
             try { const p = await githubService.getFileContent(token, owner, repo, "package.json"); manifest = p.content; } catch { }
             const ctx = { name: repo, description: "", language: "TypeScript" };
@@ -74,9 +78,13 @@ export default function Generator() {
 
     const deployToGithub = async () => {
         if (!generatedDoc || !owner || !repo) return;
+        const token = session?.session?.token;
+        if (!token) {
+            toast({ title: "Sign in required", description: "Please sign in with GitHub first.", variant: "destructive" });
+            return;
+        }
         setIsDeploying(true);
         try {
-            const token = session?.session?.token || "DUMMY_TOKEN";
             const branch = `docs/auto-generate-${Date.now()}`;
             const files = { readme: "README.md", contributing: "CONTRIBUTING.md", issue_template: ".github/ISSUE_TEMPLATE/feature_request.md" };
             await githubService.createBranch(token, owner, repo, branch, "main");
