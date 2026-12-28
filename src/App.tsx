@@ -60,7 +60,6 @@ const AppContents = () => {
   const { data: session } = useSession();
 
   useEffect(() => {
-    console.log(`[FRONTEND ROUTING] Current URL: ${window.location.href}`);
     console.log(`[FRONTEND ROUTING] Pathname: ${window.location.pathname}`);
   }, []);
 
