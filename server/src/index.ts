@@ -18,6 +18,7 @@ import { db } from './db/index.js';
 import * as schema from './db/schema.js';
 import { eq, and, desc, gt, sql, ne, isNotNull, isNull, inArray } from 'drizzle-orm';
 import { getGithubContributions, checkQuestProgress } from './lib/github.js';
+import { validateGitHubProxyRequest } from './lib/github-proxy.js';
 import { setupCronJobs } from './cron.js';
 import { updateUserGoals, notifyGoalCompletion } from './lib/goals.js';
 import { sendWelcomeEmail, sendAcademyWaitlistConfirmationEmail, sendAcademyGraduationEmail, sendQuestCompletedEmail, sendQuestSolvedEmail } from './lib/email.js';
@@ -1968,19 +1969,34 @@ server.register(async (instance) => {
             return reply.status(400).send({ message: "GitHub not connected" });
         }
 
-        const { path, method, body } = req.body as any;
-        const url = `https://api.github.com${path}`;
+        const { path: proxyPath, method, body } = (req.body || {}) as {
+            path?: unknown;
+            method?: unknown;
+            body?: unknown;
+        };
+
+        const validated = validateGitHubProxyRequest(proxyPath, method);
+        if (!validated.ok) {
+            return reply.status(validated.status).send({ message: validated.error });
+        }
 
         try {
-            const res = await fetch(url, {
-                method: method || 'GET',
+            const sendBody = validated.method !== 'GET' && body !== undefined;
+            const res = await fetch(validated.url, {
+                method: validated.method,
+                redirect: 'manual',
                 headers: {
                     Authorization: `Bearer ${account[0].accessToken}`,
                     Accept: 'application/vnd.github.v3+json',
-                    ...(body ? { 'Content-Type': 'application/json' } : {})
+                    ...(sendBody ? { 'Content-Type': 'application/json' } : {})
                 },
-                body: body ? JSON.stringify(body) : undefined
+                body: sendBody ? JSON.stringify(body) : undefined
             });
+
+            // Reject redirects so Authorization headers can never be forwarded off api.github.com
+            if (res.status >= 300 && res.status < 400) {
+                return reply.status(502).send({ message: "Unexpected redirect from GitHub API" });
+            }
 
             // GitHub sometimes returns 204 No Content for DELETE
             if (res.status === 204) return { success: true };
