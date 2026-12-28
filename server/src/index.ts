@@ -46,6 +46,10 @@ import {
     validateCommunityImageUpload,
 } from './lib/upload-validation.js';
 import {
+    buildTrustedHostAllowlist,
+    resolveTrustedHost,
+} from './lib/request-security.js';
+import {
     getOrgMembershipStatus,
     inviteUserToOrg,
     ensureOrgMembership,
@@ -62,7 +66,13 @@ import {
 
 
 const server = fastify({
-    logger: true,
+    logger: {
+        redact: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'res.headers["set-cookie"]',
+        ],
+    },
     trustProxy: true,
     bodyLimit: 5 * 1024 * 1024 // 5MB limit for Base64 image uploads
 });
@@ -79,6 +89,8 @@ const allowedOrigins = buildAllowedOrigins({
     finalBaseURL,
     allowedOriginsEnv: process.env.ALLOWED_ORIGINS,
 });
+
+const trustedHosts = buildTrustedHostAllowlist(allowedOrigins);
 
 const isOriginAllowed = (origin?: string) => checkOriginAllowed(origin, allowedOrigins);
 
@@ -123,29 +135,20 @@ const ACADEMY_LAUNCH_DATE_LABEL = new Date(ACADEMY_LAUNCH_DATE).toLocaleDateStri
 });
 const isAcademyOpen = () => Date.now() >= +new Date(ACADEMY_LAUNCH_DATE);
 
-// Extremely crucial for Vercel Rewrites & cross-origin authentication
-// This ensures that for ALL requests, better-auth and session handlers see the public host (e.g. evergreeners.dev)
-// and NOT the internal Railway host. This fixes 401s during sync and OAuth redirect issues.
-server.addHook('onRequest', async (req, reply) => {
-    // Comprehensive debug logging for ALL incoming requests to help diagnose proxy issues
-    console.log(`[RAW REQUEST] ${req.method} ${req.url} (Host: ${req.headers.host})`);
-    if (req.url.includes('callback') || req.url.includes('gh-')) {
-        console.log(`[OAUTH DEBUG] Full Params: ${JSON.stringify(req.query)}`);
-        console.log(`[OAUTH DEBUG] Detailed Headers: ${JSON.stringify(req.headers)}`);
-    }
-
-    const forwardedHost = req.headers['x-forwarded-host'] || req.headers['host'];
-    
-    // Proactively override host if it's from Vercel to ensure Better Auth matches its baseURL
-    if (req.headers['x-vercel-id']) {
-        const publicHost = 'evergreeners.dev';
-        req.headers.host = publicHost;
-        req.raw.headers.host = publicHost;
-        req.headers['x-forwarded-host'] = publicHost;
-        req.raw.headers['x-forwarded-host'] = publicHost;
-    } else if (typeof forwardedHost === 'string' && forwardedHost && !forwardedHost.includes('railway')) {
-        req.headers.host = forwardedHost;
-        req.raw.headers.host = forwardedHost;
+// Normalize forwarded host strictly against an explicit allowlist so Better Auth
+// sees the trusted public host (e.g. evergreeners.dev) behind reverse proxies
+// without allowing arbitrary Host / x-forwarded-host spoofing.
+server.addHook('onRequest', async (req) => {
+    const trustedForwardedHost = resolveTrustedHost(req.headers['x-forwarded-host'], trustedHosts);
+    if (trustedForwardedHost) {
+        req.headers.host = trustedForwardedHost;
+        req.raw.headers.host = trustedForwardedHost;
+        req.headers['x-forwarded-host'] = trustedForwardedHost;
+        req.raw.headers['x-forwarded-host'] = trustedForwardedHost;
+    } else if (req.headers['x-forwarded-host']) {
+        // Drop untrusted/spoofed x-forwarded-host headers before downstream auth handlers read them
+        delete req.headers['x-forwarded-host'];
+        delete req.raw.headers['x-forwarded-host'];
     }
 });
 
@@ -213,10 +216,6 @@ server.register(async (instance) => {
 
 
     instance.get('/api/auth/callback/github', async (req, reply) => {
-        console.log(`[CALLBACK DEBUG] Hit! Method: ${req.method}, URL: ${req.url}`);
-        console.log(`[CALLBACK DEBUG] Queries: ${JSON.stringify(req.query)}`);
-        console.log(`[CALLBACK DEBUG] Headers: ${JSON.stringify(req.headers)}`);
-        
         // Pass to better-auth manually
         return await toNodeHandler(auth)(req.raw, reply.raw);
     });
@@ -467,8 +466,6 @@ server.register(async (instance) => {
 
     // Custom route to force-sync GitHub data
     instance.post('/api/user/sync-github', async (req, reply) => {
-        console.log(`Sync-Github called. Headers: ${JSON.stringify(req.headers)}`);
-
         // Use the unified session helper that works with both cookies and Bearer tokens
         const session = await getSessionFromRequest(req);
 
