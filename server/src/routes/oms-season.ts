@@ -55,9 +55,14 @@ import { planEpisodeXp, planForfeitBattleXp } from '../lib/oms-xp.js';
 import {
     OMS_MOCK_EMAIL_SUFFIX,
     OMS_MOCK_USER_ID_PREFIX,
+    isOmsMockUser,
     purgeOmsMockData,
     resetAllOmsSeasonData,
 } from '../lib/oms-purge.js';
+import {
+    classifyUserInviteStatus,
+    parseBulkInviteUserIds,
+} from '../lib/oms-invites.js';
 
 let mockPurgePromise: Promise<void> | null = null;
 
@@ -315,6 +320,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
     // ─── Season Overview ──────────────────────────────────────────────────────
     instance.get('/api/oms/season', { preHandler: requireOmsAccess }, async (req, reply) => {
+        await ensureOmsMockDataPurged();
         const query = (req.query || {}) as { seasonId?: string };
         const currentUser = getAuthUser(req);
 
@@ -729,7 +735,44 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     );
 
     // ─── Admin & Member: OMS Email Invites & Account Linking ──────────────────
+    async function resolveDraftSeasonForInvite(
+        rawSeasonId: number | null | undefined
+    ): Promise<
+        | { ok: true; seasonId: number | null; seasonName: string | null }
+        | { ok: false; statusCode: 400 | 404; error: string }
+    > {
+        if (rawSeasonId === undefined || rawSeasonId === null) {
+            return { ok: true, seasonId: null, seasonName: null };
+        }
+        const parsedSeasonId = Number(rawSeasonId);
+        if (!Number.isInteger(parsedSeasonId) || parsedSeasonId <= 0) {
+            return { ok: false, statusCode: 400, error: 'Invalid seasonId.' };
+        }
+        const [season] = await db
+            .select({
+                id: schema.omsSeasons.id,
+                name: schema.omsSeasons.name,
+                lockedAt: schema.omsSeasons.lockedAt,
+                status: schema.omsSeasons.status,
+            })
+            .from(schema.omsSeasons)
+            .where(eq(schema.omsSeasons.id, parsedSeasonId))
+            .limit(1);
+        if (!season) {
+            return { ok: false, statusCode: 404, error: 'Season not found.' };
+        }
+        if (season.lockedAt !== null || season.status !== 'draft') {
+            return {
+                ok: false,
+                statusCode: 400,
+                error: 'Cannot invite directly into a locked season.',
+            };
+        }
+        return { ok: true, seasonId: season.id, seasonName: season.name };
+    }
+
     instance.get('/api/oms/invites', { preHandler: requireAdmin }, async (_req, reply) => {
+        await ensureOmsMockDataPurged();
         const rows = await db
             .select({
                 id: schema.omsInvites.id,
@@ -747,8 +790,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             .from(schema.omsInvites)
             .innerJoin(schema.users, eq(schema.omsInvites.userId, schema.users.id))
             .leftJoin(schema.omsSeasons, eq(schema.omsInvites.seasonId, schema.omsSeasons.id))
-            .orderBy(desc(schema.omsInvites.createdAt))
-            .limit(100);
+            .orderBy(desc(schema.omsInvites.createdAt));
 
         return reply.send({ invites: rows });
     });
@@ -772,35 +814,40 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             .where(eq(schema.users.id, userId))
             .limit(1);
 
-        if (!targetUser || !targetUser.email) {
+        if (!targetUser || !targetUser.email || isOmsMockUser(targetUser)) {
             return reply.code(404).send({ error: 'Evergreeners user or email not found.' });
         }
 
-        let seasonId: number | null = null;
-        let seasonName: string | null = null;
-        if (body.seasonId !== undefined && body.seasonId !== null) {
-            const parsedSeasonId = Number(body.seasonId);
-            if (!Number.isInteger(parsedSeasonId) || parsedSeasonId <= 0) {
-                return reply.code(400).send({ error: 'Invalid seasonId.' });
-            }
-            const [season] = await db
-                .select({
-                    id: schema.omsSeasons.id,
-                    name: schema.omsSeasons.name,
-                    lockedAt: schema.omsSeasons.lockedAt,
-                    status: schema.omsSeasons.status,
-                })
-                .from(schema.omsSeasons)
-                .where(eq(schema.omsSeasons.id, parsedSeasonId))
-                .limit(1);
-            if (!season) {
-                return reply.code(404).send({ error: 'Season not found.' });
-            }
-            if (season.lockedAt !== null || season.status !== 'draft') {
-                return reply.code(400).send({ error: 'Cannot invite directly into a locked season.' });
-            }
-            seasonId = season.id;
-            seasonName = season.name;
+        const seasonResolution = await resolveDraftSeasonForInvite(body.seasonId);
+        if (!seasonResolution.ok) {
+            return reply.code(seasonResolution.statusCode).send({ error: seasonResolution.error });
+        }
+        const { seasonId, seasonName } = seasonResolution;
+
+        const existingInvites = await db
+            .select({
+                userId: schema.omsInvites.userId,
+                status: schema.omsInvites.status,
+                expiresAt: schema.omsInvites.expiresAt,
+            })
+            .from(schema.omsInvites)
+            .where(
+                and(
+                    eq(schema.omsInvites.userId, targetUser.id),
+                    inArray(schema.omsInvites.status, ['accepted', 'pending'])
+                )
+            );
+
+        const activeStatus = classifyUserInviteStatus(existingInvites).get(targetUser.id) ?? 'none';
+        if (activeStatus === 'accepted') {
+            return reply
+                .code(409)
+                .send({ error: `${targetUser.name} has already accepted an OMS invite.` });
+        }
+        if (activeStatus === 'pending') {
+            return reply
+                .code(409)
+                .send({ error: `${targetUser.name} has already been invited to OMS.` });
         }
 
         const rawToken = randomBytes(24).toString('hex');
@@ -851,6 +898,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             console.error('Failed to send OMS invite email:', err);
         }
 
+        broadcastOmsUpdate('invites');
+
         return reply.code(201).send({
             invite: {
                 id: invite.id,
@@ -868,6 +917,185 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             emailSent,
             inviteUrl,
         });
+    });
+
+    instance.post('/api/oms/invites/bulk', { preHandler: requireAdmin }, async (req, reply) => {
+        const admin = getAuthUser(req);
+        const body = (req.body || {}) as { userIds?: unknown; seasonId?: number | null };
+        const parsedIds = parseBulkInviteUserIds(body.userIds);
+        if (!parsedIds.ok) {
+            return reply.code(400).send({ error: parsedIds.error });
+        }
+
+        const seasonResolution = await resolveDraftSeasonForInvite(body.seasonId);
+        if (!seasonResolution.ok) {
+            return reply.code(seasonResolution.statusCode).send({ error: seasonResolution.error });
+        }
+        const { seasonId, seasonName } = seasonResolution;
+
+        const [targetUsers, existingInvites] = await Promise.all([
+            db
+                .select({
+                    id: schema.users.id,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    username: schema.users.username,
+                })
+                .from(schema.users)
+                .where(inArray(schema.users.id, parsedIds.userIds)),
+            db
+                .select({
+                    userId: schema.omsInvites.userId,
+                    status: schema.omsInvites.status,
+                    expiresAt: schema.omsInvites.expiresAt,
+                })
+                .from(schema.omsInvites)
+                .where(
+                    and(
+                        inArray(schema.omsInvites.userId, parsedIds.userIds),
+                        inArray(schema.omsInvites.status, ['accepted', 'pending'])
+                    )
+                ),
+        ]);
+
+        const userById = new Map(targetUsers.map((u) => [u.id, u]));
+        const statusByUser = classifyUserInviteStatus(existingInvites);
+
+        const skipped: Array<{
+            userId: string;
+            userName?: string;
+            reason: 'not_found' | 'no_email' | 'mock_user' | 'already_invited' | 'already_accepted';
+        }> = [];
+        const eligibleUsers: Array<{
+            id: string;
+            name: string;
+            email: string;
+            username: string | null;
+        }> = [];
+
+        for (const uid of parsedIds.userIds) {
+            const user = userById.get(uid);
+            if (!user) {
+                skipped.push({ userId: uid, reason: 'not_found' });
+                continue;
+            }
+            if (isOmsMockUser(user)) {
+                skipped.push({ userId: uid, userName: user.name, reason: 'mock_user' });
+                continue;
+            }
+            if (!user.email) {
+                skipped.push({ userId: uid, userName: user.name, reason: 'no_email' });
+                continue;
+            }
+            const activeStatus = statusByUser.get(uid) ?? 'none';
+            if (activeStatus === 'accepted') {
+                skipped.push({ userId: uid, userName: user.name, reason: 'already_accepted' });
+                continue;
+            }
+            if (activeStatus === 'pending') {
+                skipped.push({ userId: uid, userName: user.name, reason: 'already_invited' });
+                continue;
+            }
+            eligibleUsers.push({
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                username: user.username,
+            });
+        }
+
+        if (eligibleUsers.length === 0) {
+            return reply.code(200).send({ ok: true, sent: [], skipped });
+        }
+
+        const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000);
+        const prepared = eligibleUsers.map((user) => {
+            const rawToken = randomBytes(24).toString('hex');
+            return {
+                user,
+                rawToken,
+                tokenHash: hashInviteToken(rawToken),
+            };
+        });
+
+        const createdInvites = await db.transaction(async (tx) => {
+            await tx
+                .update(schema.omsInvites)
+                .set({ status: 'revoked' })
+                .where(
+                    and(
+                        inArray(
+                            schema.omsInvites.userId,
+                            prepared.map((p) => p.user.id)
+                        ),
+                        eq(schema.omsInvites.status, 'pending')
+                    )
+                );
+
+            return tx
+                .insert(schema.omsInvites)
+                .values(
+                    prepared.map((p) => ({
+                        userId: p.user.id,
+                        email: p.user.email,
+                        seasonId,
+                        tokenHash: p.tokenHash,
+                        invitedBy: admin.id,
+                        status: 'pending' as const,
+                        expiresAt,
+                    }))
+                )
+                .returning();
+        });
+
+        const inviteByUserId = new Map(createdInvites.map((inv) => [inv.userId, inv]));
+        const base = getOmsAppBaseUrl();
+        const invitePath = base.includes('oms.') ? '/invite' : '/oms/invite';
+        const invitedByName = admin.name || admin.username || 'An OMS admin';
+
+        const sent: Array<{
+            userId: string;
+            userName: string;
+            email: string;
+            inviteId: number;
+            emailSent: boolean;
+        }> = [];
+
+        const CONCURRENCY = 5;
+        for (let i = 0; i < prepared.length; i += CONCURRENCY) {
+            const chunk = prepared.slice(i, i + CONCURRENCY);
+            const results = await Promise.all(
+                chunk.map(async (item) => {
+                    const created = inviteByUserId.get(item.user.id);
+                    const inviteUrl = `${base}${invitePath}?token=${item.rawToken}`;
+                    let emailSent = true;
+                    try {
+                        await sendOmsInviteEmail({
+                            to: item.user.email,
+                            name: item.user.name,
+                            invitedByName,
+                            seasonName,
+                            inviteUrl,
+                        });
+                    } catch (err) {
+                        emailSent = false;
+                        console.error(`Failed to send OMS invite email to ${item.user.email}:`, err);
+                    }
+                    return {
+                        userId: item.user.id,
+                        userName: item.user.name,
+                        email: item.user.email,
+                        inviteId: created?.id ?? 0,
+                        emailSent,
+                    };
+                })
+            );
+            sent.push(...results);
+        }
+
+        broadcastOmsUpdate('invites');
+
+        return reply.code(201).send({ ok: true, sent, skipped });
     });
 
     instance.delete<{ Params: { id: string } }>(
@@ -1069,6 +1297,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
     // ─── Admin: Search Users & Manage Seasons / Roster ────────────────────────
     instance.get('/api/oms/users/search', { preHandler: requireAdmin }, async (req, reply) => {
+        await ensureOmsMockDataPurged();
         const authUser = getAuthUser(req);
         const query = (req.query || {}) as { q?: string; limit?: string; offset?: string };
         const rawQ = String(query.q ?? '').trim();
@@ -1076,6 +1305,10 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const limit = Number.isFinite(parsedLimit) ? Math.min(1000, Math.max(1, Math.floor(parsedLimit))) : null;
         const offset = Math.max(0, Number(query.offset) || 0);
         const q = rawQ ? escapeLikePattern(rawQ) : '';
+        const excludeMockCondition = and(
+            not(like(schema.users.id, `${OMS_MOCK_USER_ID_PREFIX}%`)),
+            not(ilike(schema.users.email, `%${OMS_MOCK_EMAIL_SUFFIX}`))
+        );
         const searchCondition = q
             ? or(
                   ilike(schema.users.name, `%${q}%`),
@@ -1084,6 +1317,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                   ilike(schema.users.anonymousName, `%${q}%`)
               )
             : undefined;
+        const whereCondition = searchCondition
+            ? and(excludeMockCondition, searchCondition)
+            : excludeMockCondition;
 
         const isGlobalAdmin = authUser.role === 'admin';
         const baseQuery = db
@@ -1095,7 +1331,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 image: schema.users.image,
             })
             .from(schema.users)
-            .where(searchCondition)
+            .where(whereCondition)
             .orderBy(
                 sql`LOWER(COALESCE(NULLIF(${schema.users.name}, ''), ${schema.users.username}, ${schema.users.email})) ASC`,
                 asc(schema.users.id)
@@ -1108,7 +1344,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const [countRow] = await db
             .select({ count: sql<number>`COUNT(*)::int` })
             .from(schema.users)
-            .where(searchCondition);
+            .where(whereCondition);
 
         return reply.send({ users: rows, total: Number(countRow?.count ?? rows.length), limit: limit ?? rows.length, offset });
     });
