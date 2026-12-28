@@ -759,7 +759,7 @@ export default function OmsSeason() {
                 key={battle.id}
                 type="button"
                 onClick={() => openBattleModal(battle)}
-                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
                 <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -919,11 +919,14 @@ export default function OmsSeason() {
                     <div className="flex flex-wrap items-center gap-2">
                         {data && data.seasons.length > 0 && (
                             <Select
-                                value={String(activeSeason?.id ?? '')}
-                                onValueChange={(value) => setSelectedSeasonId(Number(value))}
+                                value={String(activeSeason?.id ?? (data.seasons[0]?.id ?? ''))}
+                                onValueChange={(value) => {
+                                    const id = parseInt(value, 10);
+                                    if (!isNaN(id)) setSelectedSeasonId(id);
+                                }}
                             >
-                                <SelectTrigger className="w-auto border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40">
-                                    <SelectValue />
+                                <SelectTrigger className="w-auto h-9 border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40" aria-label="Select season">
+                                    <SelectValue placeholder="Select a season" />
                                 </SelectTrigger>
                                 <SelectContent className="bg-black border-primary/25">
                                     {data.seasons.map((s) => (
@@ -1442,7 +1445,7 @@ export default function OmsSeason() {
                                         <Trophy className="h-4 w-4 text-emerald-400" />
                                         <h2 className="font-semibold text-white">XP Leaderboard</h2>
                                     </div>
-                                    <span className="text-xs text-zinc-500">
+                                    <span className="text-xs text-zinc-500 line-clamp-2 sm:line-clamp-none">
                                         Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over
                                     </span>
                                 </div>
