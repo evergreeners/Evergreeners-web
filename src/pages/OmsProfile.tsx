@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Check, Download, Loader2, ShieldAlert } from 'lucide-react';
+import { Check, Download, Loader2, Lock, ShieldAlert } from 'lucide-react';
+import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
@@ -13,14 +14,16 @@ import {
 } from '@/components/oms/OmsMemberPassBadge';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
-import { omsApi } from '@/lib/omsApi';
+import { omsApi, type OmsApiError } from '@/lib/omsApi';
 import { getCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 export default function OmsProfile() {
+    const queryClient = useQueryClient();
     const { data: session, isPending } = useSession();
     const [downloading, setDownloading] = useState(false);
     const [downloaded, setDownloaded] = useState(false);
+    const [acceptingInvite, setAcceptingInvite] = useState(false);
     const badgeFrontRef = useRef<HTMLDivElement | null>(null);
 
     const user = session?.user as OmsBadgeUser | undefined;
@@ -29,7 +32,31 @@ export default function OmsProfile() {
         queryKey: ['oms-season-overview-profile'],
         queryFn: () => omsApi.getSeasonOverview(),
         enabled: Boolean(user),
+        retry: false,
     });
+
+    const apiErr = overviewQuery.error as OmsApiError | null;
+    const isForbidden = Boolean(user && apiErr?.status === 403);
+
+    const myInvitesQuery = useQuery({
+        queryKey: ['oms-my-invites-profile'],
+        queryFn: () => omsApi.getMyInvites(),
+        enabled: isForbidden,
+        retry: false,
+    });
+
+    const handleAcceptPendingInvite = async (inviteId: number) => {
+        setAcceptingInvite(true);
+        try {
+            await omsApi.acceptInvite({ inviteId });
+            toast.success('OMS invite accepted!');
+            await queryClient.invalidateQueries({ queryKey: ['oms-season-overview-profile'] });
+        } catch (err: any) {
+            toast.error(err?.message || 'Unable to accept invite.');
+        } finally {
+            setAcceptingInvite(false);
+        }
+    };
 
     const handleDownloadBadge = async () => {
         setDownloading(true);
@@ -46,13 +73,14 @@ export default function OmsProfile() {
         typeof viewer?.xpBalance === 'number'
             ? viewer.xpBalance
             : getCachedOmsIdentity().xpBalance;
+    const pendingInvites = myInvitesQuery.data?.invites ?? [];
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100">
             <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-28 md:pb-16">
                 <OmsNav xpBalance={viewer?.xpBalance} isAdmin={viewer?.isAdmin} />
 
-                {isPending ? (
+                {isPending || (user && overviewQuery.isLoading) ? (
                     <EvergreenersLoader className="py-24" />
                 ) : !user ? (
                     <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-5">
@@ -69,6 +97,34 @@ export default function OmsProfile() {
                         >
                             <Button className="font-semibold">Sign In to Evergreeners</Button>
                         </Link>
+                    </div>
+                ) : isForbidden || !overviewQuery.data ? (
+                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-5">
+                        <Lock className="h-9 w-9 text-primary mx-auto" />
+                        <div className="space-y-2">
+                            <h1 className="text-2xl font-bold text-white">Invite-Only Circle</h1>
+                            <p className="text-sm text-zinc-400">
+                                You are signed in to Evergreeners, but Open Minds Society is invite-only. An OMS admin must invite you from the Admin dashboard before you can access your pass.
+                            </p>
+                        </div>
+                        {pendingInvites.length > 0 && (
+                            <div className="pt-2 space-y-3">
+                                <p className="text-xs font-medium text-emerald-400">
+                                    You have a pending OMS invitation
+                                    {pendingInvites[0].seasonName
+                                        ? ` for ${pendingInvites[0].seasonName}`
+                                        : ''}
+                                    .
+                                </p>
+                                <Button
+                                    onClick={() => handleAcceptPendingInvite(pendingInvites[0].id)}
+                                    disabled={acceptingInvite}
+                                    className="font-semibold"
+                                >
+                                    {acceptingInvite ? 'Linking Account...' : 'Accept OMS Invite & Claim Pass'}
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 ) : (
                     <div className="grid gap-8 lg:grid-cols-12 items-start">

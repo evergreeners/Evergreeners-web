@@ -273,7 +273,6 @@ async function getUserPendingRedemptionXp(userId: string): Promise<number> {
 export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> {
     // ─── Season Overview ──────────────────────────────────────────────────────
     instance.get('/api/oms/season', { preHandler: requireOmsAccess }, async (req, reply) => {
-        await ensureOmsMockDataPurged();
         const query = (req.query || {}) as { seasonId?: string };
         const currentUser = getAuthUser(req);
 
@@ -970,15 +969,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
     // ─── Admin: Search Users & Manage Seasons / Roster ────────────────────────
     instance.get('/api/oms/users/search', { preHandler: requireAdmin }, async (req, reply) => {
-        await ensureOmsMockDataPurged();
         const rawQ = String(((req.query as { q?: string })?.q) ?? '').trim();
         const q = rawQ ? escapeLikePattern(rawQ) : '';
-        const excludeMockCondition = not(
-            or(
-                like(schema.users.id, `${OMS_MOCK_USER_ID_PREFIX}%`),
-                ilike(schema.users.email, `%${OMS_MOCK_EMAIL_SUFFIX}`)
-            )!
-        );
         const searchCondition = q
             ? or(
                   ilike(schema.users.name, `%${q}%`),
@@ -998,7 +990,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 role: schema.users.role,
             })
             .from(schema.users)
-            .where(searchCondition ? and(excludeMockCondition, searchCondition) : excludeMockCondition)
+            .where(searchCondition)
             .orderBy(
                 sql`LOWER(COALESCE(NULLIF(${schema.users.name}, ''), ${schema.users.username}, ${schema.users.email})) ASC`,
                 asc(schema.users.id)
