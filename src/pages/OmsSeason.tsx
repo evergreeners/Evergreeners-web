@@ -119,7 +119,7 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
 
 export default function OmsSeason() {
     const queryClient = useQueryClient();
-    const { data: authSession } = useSession();
+    const { data: authSession, isPending: sessionPending } = useSession();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
     const cachedXp = queryClient.getQueryData<OmsMyXpResponse>(omsKeys.xp());
@@ -238,8 +238,9 @@ export default function OmsSeason() {
     }, [queryClient]);
 
     useEffect(() => {
+        if (sessionPending) return;
         loadSeason(selectedSeasonId);
-    }, [loadSeason, selectedSeasonId, authSession?.session?.token]);
+    }, [loadSeason, selectedSeasonId, sessionPending, authSession?.session?.token]);
 
     const syncSeason = useCallback(() => {
         void loadSeason(selectedSeasonId, true);
@@ -271,7 +272,6 @@ export default function OmsSeason() {
     }, [isAdmin]);
 
     useEffect(() => {
-        void loadOmsAdmins();
         omsApi
             .getHolidayMode()
             .then((res) => {
@@ -279,7 +279,7 @@ export default function OmsSeason() {
                 setOmsHolidayEnabled(res.holidayEnabled);
             })
             .catch(() => {});
-    }, [loadOmsAdmins]);
+    }, []);
 
     const categoryLabelMap = useMemo(() => {
         const map = new Map<string, string>();

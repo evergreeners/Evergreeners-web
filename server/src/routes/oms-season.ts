@@ -117,23 +117,26 @@ function getOmsAppBaseUrl(): string {
 const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
     getAuthenticatedUser,
     hasOmsMembership: async (userId: string) => {
-        const [membership] = await db
-            .select({ id: schema.omsMembers.id })
-            .from(schema.omsMembers)
-            .where(eq(schema.omsMembers.userId, userId))
-            .limit(1);
-        if (membership) return true;
-        const [acceptedInvite] = await db
-            .select({ id: schema.omsInvites.id })
-            .from(schema.omsInvites)
-            .where(
-                and(
-                    eq(schema.omsInvites.userId, userId),
-                    eq(schema.omsInvites.status, 'accepted')
+        const [membership, acceptedInvite] = await Promise.all([
+            db
+                .select({ id: schema.omsMembers.id })
+                .from(schema.omsMembers)
+                .where(eq(schema.omsMembers.userId, userId))
+                .limit(1)
+                .then((rows) => rows[0] ?? null),
+            db
+                .select({ id: schema.omsInvites.id })
+                .from(schema.omsInvites)
+                .where(
+                    and(
+                        eq(schema.omsInvites.userId, userId),
+                        eq(schema.omsInvites.status, 'accepted')
+                    )
                 )
-            )
-            .limit(1);
-        return Boolean(acceptedInvite);
+                .limit(1)
+                .then((rows) => rows[0] ?? null),
+        ]);
+        return Boolean(membership || acceptedInvite);
     },
     hasOmsAdminAccess: async (userId: string) => {
         const [adminRow] = await db
@@ -404,6 +407,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         const battleIds = battleRows.map((b) => b.id);
         const memberUserIds = memberRows.map((m) => m.userId);
+        const xpLookupUserIds = currentUser
+            ? Array.from(new Set([...memberUserIds, currentUser.id]))
+            : memberUserIds;
         const [judgeRows, scoreRows, xpRows, seasonXpRows] = await Promise.all([
             battleIds.length > 0
                 ? db
@@ -443,14 +449,14 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       )
                       .where(inArray(schema.omsScores.battleId, battleIds))
                 : Promise.resolve([]),
-            memberUserIds.length > 0
+            xpLookupUserIds.length > 0
                 ? db
                       .select({
                           userId: schema.omsXpEntries.userId,
                           totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
                       })
                       .from(schema.omsXpEntries)
-                      .where(inArray(schema.omsXpEntries.userId, memberUserIds))
+                      .where(inArray(schema.omsXpEntries.userId, xpLookupUserIds))
                       .groupBy(schema.omsXpEntries.userId)
                 : Promise.resolve([]),
             db
@@ -529,9 +535,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             currentUser: currentUser
                 ? {
                       ...sanitizeCurrentUser(currentUser),
-                      xpBalance:
-                          xpMap.get(currentUser.id) ??
-                          (await getUserXpBalance(currentUser.id)),
+                      xpBalance: xpMap.get(currentUser.id) ?? 0,
                       memberId: currentMember?.id ?? null,
                   }
                 : null,
@@ -2520,13 +2524,15 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     // ─── XP Ledger & Rewards ──────────────────────────────────────────────────
     async function handleGetMyXp(req: FastifyRequest, reply: FastifyReply) {
         const user = getAuthUser(req);
-        const balance = await getUserXpBalance(user.id);
-        const entries = await db
-            .select()
-            .from(schema.omsXpEntries)
-            .where(eq(schema.omsXpEntries.userId, user.id))
-            .orderBy(desc(schema.omsXpEntries.createdAt))
-            .limit(50);
+        const [balance, entries] = await Promise.all([
+            getUserXpBalance(user.id),
+            db
+                .select()
+                .from(schema.omsXpEntries)
+                .where(eq(schema.omsXpEntries.userId, user.id))
+                .orderBy(desc(schema.omsXpEntries.createdAt))
+                .limit(50),
+        ]);
 
         return reply.send({ balance, entries });
     }
@@ -2539,37 +2545,34 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         await ensureOmsRewardsSeeded();
         const currentUser = getAuthUser(req);
 
-        const items = await db
-            .select()
-            .from(schema.omsRewardItems)
-            .orderBy(asc(schema.omsRewardItems.sortOrder));
-
-        const xpBalance = currentUser ? await getUserXpBalance(currentUser.id) : 0;
-        const pendingXp = currentUser ? await getUserPendingRedemptionXp(currentUser.id) : 0;
-
-        const myRedemptions = currentUser
-            ? await db
-                  .select({
-                      id: schema.omsRedemptionRequests.id,
-                      rewardId: schema.omsRedemptionRequests.rewardId,
-                      xpCost: schema.omsRedemptionRequests.xpCost,
-                      status: schema.omsRedemptionRequests.status,
-                      note: schema.omsRedemptionRequests.note,
-                      createdAt: schema.omsRedemptionRequests.createdAt,
-                      rewardName: schema.omsRewardItems.name,
-                  })
-                  .from(schema.omsRedemptionRequests)
-                  .innerJoin(
-                      schema.omsRewardItems,
-                      eq(schema.omsRedemptionRequests.rewardId, schema.omsRewardItems.id)
-                  )
-                  .where(eq(schema.omsRedemptionRequests.userId, currentUser.id))
-                  .orderBy(desc(schema.omsRedemptionRequests.createdAt))
-            : [];
-
-        const adminRedemptions =
+        const [items, xpBalance, pendingXp, myRedemptions, adminRedemptions] = await Promise.all([
+            db
+                .select()
+                .from(schema.omsRewardItems)
+                .orderBy(asc(schema.omsRewardItems.sortOrder)),
+            currentUser ? getUserXpBalance(currentUser.id) : Promise.resolve(0),
+            currentUser ? getUserPendingRedemptionXp(currentUser.id) : Promise.resolve(0),
+            currentUser
+                ? db
+                      .select({
+                          id: schema.omsRedemptionRequests.id,
+                          rewardId: schema.omsRedemptionRequests.rewardId,
+                          xpCost: schema.omsRedemptionRequests.xpCost,
+                          status: schema.omsRedemptionRequests.status,
+                          note: schema.omsRedemptionRequests.note,
+                          createdAt: schema.omsRedemptionRequests.createdAt,
+                          rewardName: schema.omsRewardItems.name,
+                      })
+                      .from(schema.omsRedemptionRequests)
+                      .innerJoin(
+                          schema.omsRewardItems,
+                          eq(schema.omsRedemptionRequests.rewardId, schema.omsRewardItems.id)
+                      )
+                      .where(eq(schema.omsRedemptionRequests.userId, currentUser.id))
+                      .orderBy(desc(schema.omsRedemptionRequests.createdAt))
+                : Promise.resolve([]),
             isOmsAdminUser(currentUser)
-                ? await db
+                ? db
                       .select({
                           id: schema.omsRedemptionRequests.id,
                           userId: schema.omsRedemptionRequests.userId,
@@ -2593,7 +2596,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       )
                       .orderBy(desc(schema.omsRedemptionRequests.createdAt))
                       .limit(100)
-                : [];
+                : Promise.resolve([]),
+        ]);
 
         return reply.send({
             items,

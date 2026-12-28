@@ -57,7 +57,7 @@ function formatUserMeta(user: { username: string | null; email?: string }): stri
 }
 
 export default function OmsAdmin() {
-    const { data: authSession } = useSession();
+    const { data: authSession, isPending: sessionPending } = useSession();
     const queryClient = useQueryClient();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
@@ -102,7 +102,21 @@ export default function OmsAdmin() {
             setLoading(true);
         }
         try {
-            const payload = await omsApi.getSeason(seasonId);
+            const [seasonResult, adminsRes, invitesRes, holidayRes, usersRes] = await Promise.all([
+                omsApi.getSeason(seasonId).then(
+                    (value) => ({ ok: true as const, value }),
+                    (error: unknown) => ({ ok: false as const, error })
+                ),
+                omsApi.getAdmins().catch(() => null),
+                omsApi.getInvites().catch(() => null),
+                omsApi.getHolidayMode().catch(() => ({ holidayEnabled: getOmsHolidayEnabled() })),
+                omsApi.searchUsers('').catch(() => null),
+            ]);
+
+            if (!seasonResult.ok) {
+                throw seasonResult.error;
+            }
+            const payload = seasonResult.value;
             setData(payload);
             queryClient.setQueryData(omsKeys.season(seasonId), payload);
             const adminFlag = Boolean(
@@ -117,28 +131,19 @@ export default function OmsAdmin() {
                 isAdmin: adminFlag,
             });
             setAccessError(null);
-            const [adminsRes, invitesRes, holidayRes, usersRes] = await Promise.all([
-                omsApi.getAdmins().catch((err) => {
-                    toast.error(getErrorMessage(err, 'Failed to load OMS admins'));
-                    return { admins: [] as OmsAdminUserInfo[] };
-                }),
-                omsApi.getInvites().catch((err) => {
-                    toast.error(getErrorMessage(err, 'Failed to load OMS invites'));
-                    return { invites: [] as OmsInviteDto[] };
-                }),
-                omsApi.getHolidayMode().catch(() => ({ holidayEnabled: getOmsHolidayEnabled() })),
-                omsApi.searchUsers('').catch((err) => {
-                    toast.error(getErrorMessage(err, 'Failed to load Evergreeners members'));
-                    return { users: [] };
-                }),
-            ]);
-            setOmsAdmins(adminsRes.admins);
-            setOmsInvites(invitesRes.invites);
-            queryClient.setQueryData(omsKeys.admins(), adminsRes);
-            queryClient.setQueryData(omsKeys.invites(), invitesRes);
+            if (adminsRes) {
+                setOmsAdmins(adminsRes.admins);
+                queryClient.setQueryData(omsKeys.admins(), adminsRes);
+            }
+            if (invitesRes) {
+                setOmsInvites(invitesRes.invites);
+                queryClient.setQueryData(omsKeys.invites(), invitesRes);
+            }
             setHolidayEnabled(holidayRes.holidayEnabled);
             setOmsHolidayEnabled(holidayRes.holidayEnabled);
-            setAllUsers(usersRes.users);
+            if (usersRes) {
+                setAllUsers(usersRes.users);
+            }
         } catch (err: unknown) {
             const status = (err as { status?: number })?.status;
             if (status === 401) {
@@ -154,8 +159,9 @@ export default function OmsAdmin() {
     }, [queryClient]);
 
     useEffect(() => {
+        if (sessionPending) return;
         void loadAll(selectedSeasonId);
-    }, [loadAll, selectedSeasonId, authSession?.session?.token]);
+    }, [loadAll, selectedSeasonId, sessionPending, authSession?.session?.token]);
 
     const syncAdmin = useCallback(() => {
         void loadAll(selectedSeasonId, true);
