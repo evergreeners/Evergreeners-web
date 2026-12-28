@@ -78,8 +78,20 @@ export default function OmsInvite() {
     };
 
     return (
-        <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-            <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-16">
+        <div
+            className={
+                showAcceptEnvelope
+                    ? 'font-oms h-[100svh] overflow-hidden bg-black text-zinc-100 flex flex-col'
+                    : 'font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden'
+            }
+        >
+            <div
+                className={
+                    showAcceptEnvelope
+                        ? 'mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 flex-1 min-h-0 flex flex-col'
+                        : 'mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-16'
+                }
+            >
                 <OmsNav minimal />
 
                 {isPending ? (

@@ -10,8 +10,10 @@ interface OmsLetterModalProps {
     inviterName?: string;
 }
 
+const PAPER_TEXTURE_SVG = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.045' numOctaves='5' stitchTiles='stitch' result='n'/%3E%3CfeDiffuseLighting in='n' lighting-color='%23fffaf0' surfaceScale='1.6'%3E%3CfeDistantLight azimuth='45' elevation='62'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.42'/%3E%3C/svg%3E")`;
+
 /**
- * Shared ivory stationery card with handwritten Caveat word-by-word focus reveal.
+ * Shared physical cotton-paper stationery card with handwritten Caveat word-by-word focus reveal.
  */
 function HandwrittenLetterCard({
     paragraphs,
@@ -34,23 +36,41 @@ function HandwrittenLetterCard({
     }, [paragraphs]);
 
     return (
-        <div className="w-full rounded-xl bg-[#faf6eb] border border-[#dfd7c4] p-5 sm:p-8 text-zinc-900 shadow-[0_24px_60px_rgba(0,0,0,0.75)]">
-            <div className="border border-[#d8cfb9] p-4 sm:p-7 space-y-5">
-                <div className="text-center border-b border-[#e5decb] pb-4">
+        <div
+            className="relative w-full rounded-[4px] p-5 sm:p-7 text-zinc-900 overflow-hidden"
+            style={{
+                backgroundColor: '#f5efe0',
+                backgroundImage: `${PAPER_TEXTURE_SVG}, radial-gradient(ellipse at 25% 15%, rgba(255,253,248,0.85) 0%, rgba(239,230,208,0.65) 100%)`,
+                boxShadow:
+                    '0 1px 0 rgba(255,255,255,0.65) inset, 0 -2px 6px rgba(138,118,86,0.18) inset, 0 2px 4px rgba(0,0,0,0.35), 0 18px 40px -10px rgba(0,0,0,0.85), 0 36px 70px -18px rgba(0,0,0,0.75)',
+                border: '1px solid #d5cab0',
+            }}
+        >
+            {/* Subtle warm deckle & ruled stationery feel */}
+            <div
+                className="relative p-4 sm:p-6 space-y-4"
+                style={{
+                    border: '1px solid rgba(175, 157, 122, 0.45)',
+                    boxShadow: 'inset 0 1px 0 rgba(255,253,246,0.85)',
+                    backgroundImage:
+                        'repeating-linear-gradient(to bottom, transparent 0px, transparent 31px, rgba(168,150,118,0.09) 31px, rgba(168,150,118,0.09) 32px)',
+                }}
+            >
+                <div className="text-center border-b border-[#d9ceb4] pb-3.5">
                     <div
                         style={{ fontFamily: "'Caveat', cursive" }}
                         className="text-3xl sm:text-4xl font-bold text-zinc-900"
                     >
-                        Open Minds <span className="text-emerald-600">Society</span>
+                        Open Minds <span className="text-emerald-700">Society</span>
                     </div>
-                    <div className="mt-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-zinc-500">
+                    <div className="mt-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-stone-500">
                         {subtitle}
                     </div>
                 </div>
 
                 <div
                     style={{ fontFamily: "'Caveat', cursive" }}
-                    className="space-y-4 text-xl sm:text-2xl leading-snug text-zinc-800"
+                    className="space-y-3.5 text-xl sm:text-[23px] leading-[1.38] text-zinc-800"
                 >
                     {paragraphs.map((paragraph, pIdx) => {
                         const wordsInPara = allWords.filter((w) => w.pIdx === pIdx);
@@ -66,12 +86,12 @@ function HandwrittenLetterCard({
                                 {wordsInPara.map((item, idx) => (
                                     <motion.span
                                         key={item.globalIdx}
-                                        initial={{ opacity: 0, filter: 'blur(6px)', y: 3 }}
+                                        initial={{ opacity: 0, filter: 'blur(7px)', y: 4 }}
                                         animate={{ opacity: 1, filter: 'blur(0px)', y: 0 }}
                                         transition={{
-                                            delay: item.globalIdx * 0.055,
-                                            duration: 0.32,
-                                            ease: 'easeOut',
+                                            delay: item.globalIdx * 0.11,
+                                            duration: 0.5,
+                                            ease: [0.22, 1, 0.36, 1],
                                         }}
                                         className="inline-block"
                                     >
@@ -88,8 +108,8 @@ function HandwrittenLetterCard({
                     <motion.div
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: Math.min(2.2, allWords.length * 0.045), duration: 0.45 }}
-                        className="pt-2 border-t border-[#e5decb]"
+                        transition={{ delay: Math.min(4.2, allWords.length * 0.085), duration: 0.55 }}
+                        className="pt-2.5 border-t border-[#d9ceb4]"
                     >
                         {footer}
                     </motion.div>
@@ -133,7 +153,7 @@ export function OmsInviteEnvelopeAccept({
     );
 
     return (
-        <div className="w-full overflow-hidden">
+        <div className="w-full h-full flex-1 min-h-0 overflow-hidden">
             <AnimatePresence mode="wait">
                 {!unwrapped ? (
                     <motion.div
@@ -142,7 +162,7 @@ export function OmsInviteEnvelopeAccept({
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0, scale: 0.97 }}
                         transition={{ duration: 0.45 }}
-                        className="relative w-full h-[calc(100svh-120px)] min-h-[520px] flex flex-col items-center justify-center"
+                        className="relative w-full h-full flex items-center justify-center"
                     >
                         <div className="relative w-full h-full cursor-pointer">
                             <Suspense fallback={<EvergreenersLoader className="py-24" />}>
@@ -172,7 +192,7 @@ export function OmsInviteEnvelopeAccept({
                         initial={{ opacity: 0, y: 24, scale: 0.97 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                        className="min-h-[calc(100svh-140px)] flex items-center justify-center py-6"
+                        className="h-full flex items-center justify-center py-2 overflow-y-auto"
                     >
                         <div className="w-full max-w-lg">
                             <HandwrittenLetterCard
