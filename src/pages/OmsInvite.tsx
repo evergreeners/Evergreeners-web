@@ -7,11 +7,10 @@ import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
     exportOmsBadgePng,
-    getInitials,
     OmsMemberPassBadge,
     type OmsBadgeUser,
 } from '@/components/oms/OmsMemberPassBadge';
-import { OmsWrappedLetterTrigger } from '@/components/oms/OmsLetterModal';
+import { OmsInviteEnvelopeAccept, OmsWrappedLetterTrigger } from '@/components/oms/OmsLetterModal';
 import { GlyphMoundTextReveal } from '@/components/ui/glyph-mound-voice-input';
 import { SlideActionButton } from '@/components/ui/slide-action-button';
 import { Button } from '@/components/ui/button';
@@ -25,6 +24,7 @@ export default function OmsInvite() {
     const { data: session, isPending } = useSession();
     const token = (searchParams.get('token') ?? '').trim();
     const isPreview = searchParams.get('preview') === '1' || searchParams.get('demo') === '1';
+    const isAcceptPreview = searchParams.get('accept') === '1';
 
     const [accepting, setAccepting] = useState(false);
     const [accepted, setAccepted] = useState(false);
@@ -35,7 +35,8 @@ export default function OmsInvite() {
 
     const user = session?.user as OmsBadgeUser | undefined;
 
-    const showWelcome = Boolean(user && (accepted || isPreview));
+    const showAcceptEnvelope = Boolean(user && !accepted && (!isPreview || isAcceptPreview));
+    const showWelcome = Boolean(user && (accepted || (isPreview && !isAcceptPreview)));
 
     useEffect(() => {
         if (!showWelcome) {
@@ -69,8 +70,6 @@ export default function OmsInvite() {
     useEffect(() => {
         setError(null);
     }, [token]);
-
-    const initials = getInitials(user?.name);
 
     const handleDownloadBadge = async () => {
         setDownloading(true);
@@ -114,49 +113,21 @@ export default function OmsInvite() {
                             </Button>
                         </Link>
                     </div>
-                ) : !accepted && !isPreview ? (
-                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-6">
-                        <div className="flex flex-col items-center gap-3">
-                            {user.image ? (
-                                <img
-                                    src={user.image}
-                                    alt={user.name || 'Member'}
-                                    className="h-16 w-16 rounded-full border-2 border-primary/60 object-cover"
-                                />
-                            ) : (
-                                <div className="h-16 w-16 rounded-full border-2 border-primary/60 bg-primary/15 flex items-center justify-center text-lg font-bold text-primary">
-                                    {initials}
-                                </div>
-                            )}
-                            <div className="space-y-1">
-                                <h1 className="text-2xl font-bold text-white">
-                                    Welcome, {user.name}
-                                </h1>
-                                <p className="text-sm text-zinc-400">
-                                    {user.username ? `@${user.username} · ` : ''}{user.email}
-                                </p>
-                            </div>
-                        </div>
-
-                        <p className="text-sm text-zinc-300 leading-relaxed">
-                            Accept this invitation to link your Evergreeners account to{' '}
-                            <span className="text-white font-semibold">Open Minds Society</span> and receive your official member badge.
-                        </p>
-
-                        {error && (
-                            <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
-                                {error}
-                            </p>
-                        )}
-
-                        <Button
-                            onClick={handleAccept}
-                            disabled={accepting}
-                            className="font-semibold h-11 px-6"
-                        >
-                            {accepting ? 'Claiming Member Pass...' : 'Accept Invite & Claim Badge'}
-                        </Button>
-                    </div>
+                ) : showAcceptEnvelope ? (
+                    <OmsInviteEnvelopeAccept
+                        userName={user.name}
+                        userHandle={user.username}
+                        userEmail={user.email}
+                        accepting={accepting}
+                        error={error}
+                        onAccept={() => {
+                            if (isPreview && !token) {
+                                setAccepted(true);
+                                return;
+                            }
+                            void handleAccept();
+                        }}
+                    />
                 ) : (
                     <AnimatePresence mode="wait">
                         {!introDone ? (
