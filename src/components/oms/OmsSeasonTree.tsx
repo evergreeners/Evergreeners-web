@@ -148,7 +148,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                 Lock the roster in Admin to generate the randomized battle tree.
                             </p>
                         ) : (
-                            <div className="space-y-4 md:grid md:gap-4 md:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                                 {groups.map((group) => (
                                     <div
                                         key={group.title}
