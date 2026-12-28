@@ -44,6 +44,12 @@ export const users = mySchema.table('users', {
     academyLessonsCompleted: integer('academy_lessons_completed').default(0),
     academyLastActiveAt: timestamp('academy_last_active_at'),
     academyLastNudgedAt: timestamp('academy_last_nudged_at'),
+    isSuspended: boolean('is_suspended').default(false).notNull(),
+    suspendedAt: timestamp('suspended_at'),
+    suspendedReason: text('suspended_reason'),
+    backdatingStrikeMonth: text('backdating_strike_month'),
+    backdatingStrikeCount: integer('backdating_strike_count').default(0).notNull(),
+    backdatingStrikes: jsonb('backdating_strikes'),
 });
 
 export const sessions = mySchema.table('sessions', {

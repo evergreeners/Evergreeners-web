@@ -41,7 +41,11 @@ export const auth = betterAuth({
         before: createAuthMiddleware(async (ctx) => {
             await enforcePasswordLoginPolicy(ctx, async (normalizedEmail) => {
                 const [user] = await db
-                    .select({ passwordLoginDisabled: schema.users.passwordLoginDisabled })
+                    .select({
+                        passwordLoginDisabled: schema.users.passwordLoginDisabled,
+                        isSuspended: schema.users.isSuspended,
+                        suspendedReason: schema.users.suspendedReason,
+                    })
                     .from(schema.users)
                     .where(sql`lower(${schema.users.email}) = ${normalizedEmail}`)
                     .limit(1);

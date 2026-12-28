@@ -194,7 +194,8 @@ export async function getGithubContributions(
         projects,
         contributionCalendar: allDays,
         totalPullRequests,
-        languages
+        languages,
+        newlyFlaggedDates
     };
 }
 

@@ -69,6 +69,9 @@ export async function getAuthenticatedUser(req: FastifyRequest) {
             username: schema.users.username,
             image: schema.users.image,
             role: schema.users.role,
+            isSuspended: schema.users.isSuspended,
+            suspendedReason: schema.users.suspendedReason,
+            suspendedAt: schema.users.suspendedAt,
         })
         .from(schema.users)
         .where(eq(schema.users.id, session.session.userId))
@@ -82,6 +85,13 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply) {
     if (!user) {
         return reply.status(401).send({ error: 'Authentication required' });
     }
+    if (user.isSuspended) {
+        return reply.status(403).send({
+            error: 'ACCOUNT_SUSPENDED',
+            message: 'Your Evergreeners account is suspended due to repeated streak backdating. Contact an admin to restore it.',
+            reason: user.suspendedReason ?? null,
+        });
+    }
     (req as FastifyRequest & { authUser: typeof user }).authUser = user;
 }
 
@@ -89,6 +99,13 @@ export async function requireAdmin(req: FastifyRequest, reply: FastifyReply) {
     const user = await getAuthenticatedUser(req);
     if (!user) {
         return reply.status(401).send({ error: 'Authentication required' });
+    }
+    if (user.isSuspended) {
+        return reply.status(403).send({
+            error: 'ACCOUNT_SUSPENDED',
+            message: 'Your Evergreeners account is suspended.',
+            reason: user.suspendedReason ?? null,
+        });
     }
     if (user.role !== 'admin') {
         return reply.status(403).send({ error: 'Admin access required' });

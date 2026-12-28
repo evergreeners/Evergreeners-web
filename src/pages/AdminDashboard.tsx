@@ -5,7 +5,7 @@ import {
     MessageSquare, Loader2, AlertCircle, ExternalLink, ShieldCheck,
     BookOpen, GraduationCap, Plus, Save, X, Users, Inbox, Brain, Eye,
     Mail, Send, CheckSquare, Square, Search, Sparkles, RefreshCw, AlertTriangle, Grid,
-    GripVertical, ChevronUp, ChevronDown, Image as ImageIcon, UploadCloud, MoveVertical, Gift
+    GripVertical, ChevronUp, ChevronDown, Image as ImageIcon, UploadCloud, MoveVertical, Gift, ShieldAlert
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -30,6 +30,7 @@ import { useSession } from '@/lib/auth-client';
 import { buildCommitGridMatrix } from '@/lib/commit-grid';
 import { AdminWrappedTab } from '@/components/admin/AdminWrappedTab';
 import { AdminRewardsTab } from '@/components/admin/AdminRewardsTab';
+import { AdminSuspendedTab } from '@/components/admin/AdminSuspendedTab';
 import { optimizeEmailImage, formatBytes, ImageOptimizationResult } from '@/lib/image-optimizer';
 import { toast } from 'sonner';
 import './AdminDashboard.css';
@@ -116,7 +117,7 @@ export interface BroadcastUser {
     role: string | null;
 }
 
-type Tab = 'stories' | 'courses' | 'academy' | 'broadcast' | 'wrapped' | 'rewards';
+type Tab = 'stories' | 'courses' | 'academy' | 'broadcast' | 'wrapped' | 'rewards' | 'suspended';
 
 const EMPTY_LESSON: Lesson = {
     id: '', week: 1, weekTitle: '', title: '', duration: '', description: '', content: '', lab: '', sortOrder: 0,
@@ -1037,6 +1038,10 @@ export default function AdminDashboard() {
                         <Gift size={14} className="inline mr-1.5 align-[-2px]" />
                         Merchandise
                     </button>
+                    <button className={`admin-tab ${tab === 'suspended' ? 'active' : ''}`} onClick={() => setTab('suspended')}>
+                        <ShieldAlert size={14} className="inline mr-1.5 align-[-2px]" />
+                        Suspended
+                    </button>
                 </div>
 
                 {tab === 'stories' && (
@@ -1504,6 +1509,10 @@ export default function AdminDashboard() {
                 )}
 
                 {tab === 'rewards' && <AdminRewardsTab />}
+
+                {tab === 'suspended' && (
+                    <AdminSuspendedTab token={session?.session?.token} />
+                )}
 
                 {tab === 'broadcast' && (
                     <div className="space-y-6">

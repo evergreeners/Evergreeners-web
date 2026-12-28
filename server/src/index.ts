@@ -27,7 +27,8 @@ import {
 import { validateGitHubProxyRequest } from './lib/github-proxy.js';
 import { setupCronJobs } from './cron.js';
 import { updateUserGoals, notifyGoalCompletion } from './lib/goals.js';
-import { sendWelcomeEmail, sendAcademyWaitlistConfirmationEmail, sendAcademyGraduationEmail, sendQuestCompletedEmail, sendQuestSolvedEmail } from './lib/email.js';
+import { sendWelcomeEmail, sendAcademyWaitlistConfirmationEmail, sendAcademyGraduationEmail, sendQuestCompletedEmail, sendQuestSolvedEmail, sendAccountRestoredEmail } from './lib/email.js';
+import { enforceBackdatingPolicyForUser } from './lib/backdating-enforcement.js';
 import { getVapidPublicKey, createNotification } from './lib/notifications.js';
 import { getOrGenerateEyeInsight } from './lib/eye.js';
 import { buildEyeSuggestionsGraphQLQuery } from './lib/eye-graphql.js';
@@ -334,7 +335,8 @@ server.register(async (instance) => {
                                     const {
                                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
                                         weeklyCommits, activeDays, totalProjects, projects,
-                                        contributionCalendar, totalPullRequests, languages
+                                        contributionCalendar, totalPullRequests, languages,
+                                        newlyFlaggedDates
                                     } = await getGithubContributions(targetUsername, account.accessToken!, {
                                         previousCalendar: user.contributionData,
                                         previousSyncedAt: user.updatedAt,
@@ -356,6 +358,10 @@ server.register(async (instance) => {
                                             updatedAt: new Date()
                                         })
                                         .where(eq(schema.users.id, user.id));
+
+                                    if (newlyFlaggedDates.length > 0 && !user.isSuspended) {
+                                        await enforceBackdatingPolicyForUser(user, newlyFlaggedDates);
+                                    }
 
                                     const stats: UserStats = {
                                         totalCommits,
@@ -445,7 +451,8 @@ server.register(async (instance) => {
                     const {
                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
                         weeklyCommits, activeDays, totalProjects, projects,
-                        contributionCalendar, totalPullRequests, languages
+                        contributionCalendar, totalPullRequests, languages,
+                        newlyFlaggedDates
                     } = await getGithubContributions(githubUsername, account[0].accessToken!, {
                         previousCalendar: userRecord[0].contributionData,
                         previousSyncedAt: userRecord[0].updatedAt,
@@ -467,6 +474,10 @@ server.register(async (instance) => {
                             updatedAt: new Date()
                         })
                         .where(eq(schema.users.id, userId));
+
+                    if (newlyFlaggedDates.length > 0 && !userRecord[0].isSuspended) {
+                        await enforceBackdatingPolicyForUser(userRecord[0], newlyFlaggedDates);
+                    }
 
                     await updateUserGoals(userId, {
                         currentStreak, weeklyCommits, activeDays, totalProjects, contributionCalendar
@@ -541,15 +552,32 @@ server.register(async (instance) => {
             console.log("GitHub user found:", ghUser.login);
 
             // 3. Fetch Contributions (Streak & Total Commits)
+            const [existingUserRow] = await db.select({
+                id: schema.users.id,
+                email: schema.users.email,
+                name: schema.users.name,
+                isSuspended: schema.users.isSuspended,
+                suspendedReason: schema.users.suspendedReason,
+                contributionData: schema.users.contributionData,
+                updatedAt: schema.users.updatedAt,
+                backdatingStrikeMonth: schema.users.backdatingStrikeMonth,
+                backdatingStrikeCount: schema.users.backdatingStrikeCount,
+                backdatingStrikes: schema.users.backdatingStrikes,
+            }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+
+            if (existingUserRow?.isSuspended) {
+                return reply.status(403).send({
+                    error: 'ACCOUNT_SUSPENDED',
+                    message: 'Your Evergreeners account is suspended due to repeated streak backdating. Contact an admin to restore it.',
+                    reason: existingUserRow.suspendedReason ?? null,
+                });
+            }
+
             let contribStats;
             try {
                 if (!ghUser.login) {
                     return reply.status(400).send({ message: "GitHub user login missing." });
                 }
-                const [existingUserRow] = await db.select({
-                    contributionData: schema.users.contributionData,
-                    updatedAt: schema.users.updatedAt,
-                }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
                 contribStats = await getGithubContributions(ghUser.login, account[0].accessToken, {
                     previousCalendar: existingUserRow?.contributionData,
                     previousSyncedAt: existingUserRow?.updatedAt,
@@ -571,7 +599,10 @@ server.register(async (instance) => {
 
                 throw err;
             }
-            const { totalCommits, currentStreak, todayCommits, yesterdayCommits, weeklyCommits, activeDays, totalProjects, projects, contributionCalendar, totalPullRequests, languages } = contribStats;
+            const { totalCommits, currentStreak, todayCommits, yesterdayCommits, weeklyCommits, activeDays, totalProjects, projects, contributionCalendar, totalPullRequests, languages, newlyFlaggedDates } = contribStats;
+            if (existingUserRow && newlyFlaggedDates.length > 0) {
+                await enforceBackdatingPolicyForUser(existingUserRow, newlyFlaggedDates);
+            }
 
             // 4. Update User Profile
             console.log("Updating DB with streak:", currentStreak, "commits:", totalCommits);
@@ -760,7 +791,8 @@ server.register(async (instance) => {
                     const {
                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
                         weeklyCommits, activeDays, totalProjects, projects,
-                        contributionCalendar, totalPullRequests, languages
+                        contributionCalendar, totalPullRequests, languages,
+                        newlyFlaggedDates
                     } = await getGithubContributions(ghUser.login, account[0].accessToken!, {
                         previousCalendar: user.contributionData,
                         previousSyncedAt: user.updatedAt,
@@ -783,6 +815,10 @@ server.register(async (instance) => {
                             updatedAt: new Date()
                         })
                         .where(eq(schema.users.id, user.id));
+
+                    if (newlyFlaggedDates.length > 0 && !user.isSuspended) {
+                        await enforceBackdatingPolicyForUser(user, newlyFlaggedDates);
+                    }
 
                     await updateUserGoals(user.id, { currentStreak, weeklyCommits, activeDays, totalProjects, contributionCalendar });
                     console.log(`[Public sync] Done for @${username}`);
@@ -1371,6 +1407,7 @@ server.register(async (instance) => {
                 bestRank: schema.users.bestRank,
             })
                 .from(schema.users)
+                .where(eq(schema.users.isSuspended, false))
                 .orderBy(desc(schema.users.streak), desc(schema.users.totalCommits))
                 .limit(50);
 
@@ -3388,6 +3425,78 @@ server.register(async (instance) => {
                 console.error("[Admin Org Invite] Error during bulk invite:", error);
                 return reply.status(500).send({ message: error.message || "Failed to invite existing users" });
             }
+        });
+
+        // GET /api/admin/suspended-users — list suspended accounts and users with monthly backdating warnings
+        adminInstance.get('/api/admin/suspended-users', async (_req, reply) => {
+            const rows = await db
+                .select({
+                    id: schema.users.id,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    username: schema.users.username,
+                    image: schema.users.image,
+                    isSuspended: schema.users.isSuspended,
+                    suspendedAt: schema.users.suspendedAt,
+                    suspendedReason: schema.users.suspendedReason,
+                    backdatingStrikeMonth: schema.users.backdatingStrikeMonth,
+                    backdatingStrikeCount: schema.users.backdatingStrikeCount,
+                    backdatingStrikes: schema.users.backdatingStrikes,
+                })
+                .from(schema.users)
+                .where(
+                    sql`${schema.users.isSuspended} = true OR ${schema.users.backdatingStrikeCount} > 0`
+                )
+                .orderBy(desc(schema.users.isSuspended), desc(schema.users.suspendedAt), desc(schema.users.backdatingStrikeCount));
+
+            return reply.send({ users: rows });
+        });
+
+        // POST /api/admin/users/:userId/restore — restore a suspended account and reset its monthly strike count
+        adminInstance.post<{ Params: { userId: string } }>('/api/admin/users/:userId/restore', async (req, reply) => {
+            const { userId } = req.params;
+            const [existing] = await db
+                .select({
+                    id: schema.users.id,
+                    name: schema.users.name,
+                    email: schema.users.email,
+                    isSuspended: schema.users.isSuspended,
+                })
+                .from(schema.users)
+                .where(eq(schema.users.id, userId))
+                .limit(1);
+
+            if (!existing) {
+                return reply.status(404).send({ message: 'User not found' });
+            }
+
+            const now = new Date();
+            await db
+                .update(schema.users)
+                .set({
+                    isSuspended: false,
+                    suspendedAt: null,
+                    suspendedReason: null,
+                    backdatingStrikeCount: 0,
+                    updatedAt: now,
+                })
+                .where(eq(schema.users.id, userId));
+
+            await createNotification(userId, {
+                type: 'streak',
+                title: 'Account restored',
+                message: 'An administrator has restored your Evergreeners account and reset your monthly backdating strike counter.',
+                link: '/dashboard',
+            }).catch((err) => console.error('[Admin Restore] Notification error:', err));
+
+            if (existing.email) {
+                await sendAccountRestoredEmail({
+                    to: existing.email,
+                    name: existing.name,
+                }).catch((err) => console.error('[Admin Restore] Email error:', err));
+            }
+
+            return reply.send({ ok: true, userId });
         });
 
         // POST /api/admin/org/setup-webhook — provisions or checks org webhook on GitHub

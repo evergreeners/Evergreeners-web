@@ -3284,5 +3284,89 @@ export async function sendOmsRedemptionReviewedEmail(opts: OmsRedemptionReviewed
     });
 }
 
+export interface BackdatingWarningEmailOptions {
+    to: string;
+    name: string;
+    flaggedDates: string[];
+    strikeCount: number;
+    maxStrikes: number;
+    month: string;
+    suspended: boolean;
+}
+
+export async function sendBackdatingWarningEmail(opts: BackdatingWarningEmailOptions) {
+    const firstName = (opts.name || 'Gardener').split(' ')[0];
+    const datesText = opts.flaggedDates.join(', ');
+    const heading = opts.suspended
+        ? `Account suspended, ${firstName}`
+        : `Backdated commits excluded, ${firstName}`;
+    const introHtml = opts.suspended
+        ? `We detected backdated commits on <strong>${escapeOmsHtml(datesText)}</strong>. Those commits were <strong>not counted</strong> toward your Evergreeners streak or goals. Because this is strike <strong>${opts.strikeCount} of ${opts.maxStrikes}</strong> in <strong>${escapeOmsHtml(opts.month)}</strong>, your Evergreeners account has been <strong>suspended</strong> until an administrator restores it.`
+        : `We detected backdated commits on <strong>${escapeOmsHtml(datesText)}</strong>. Those commits were <strong>not counted</strong> toward your Evergreeners streak or goals. This is strike <strong>${opts.strikeCount} of ${opts.maxStrikes}</strong> for <strong>${escapeOmsHtml(opts.month)}</strong> — reaching ${opts.maxStrikes} strikes in a single calendar month will automatically suspend your account.`;
+
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              Monthly Backdating Strikes (${escapeOmsHtml(opts.month)})
+            </p>
+            <p class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;color:${opts.suspended ? '#dc2626' : '#09090b'};">
+              ${opts.strikeCount} / ${opts.maxStrikes} ${opts.suspended ? '— Account Suspended' : '— Warning'}
+            </p>
+            <p class="text-body" style="margin:8px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;color:#52525b;line-height:1.6;">
+              Flagged date(s): ${escapeOmsHtml(datesText)}
+            </p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: opts.suspended ? 'Account Suspended' : 'Streak Integrity Warning',
+        subject: opts.suspended
+            ? 'Your Evergreeners account has been suspended (3/3 backdating strikes)'
+            : `Backdated commits not counted (${opts.strikeCount}/${opts.maxStrikes} strikes this month)`,
+        heading,
+        introHtml,
+        detailHtml,
+        ctaLabel: 'View Dashboard →',
+        ctaUrl: `${APP_URL}/dashboard`,
+        logLabel: opts.suspended ? 'backdating suspension' : 'backdating warning',
+    });
+}
+
+export async function sendAccountRestoredEmail(opts: { to: string; name: string }) {
+    const firstName = (opts.name || 'Gardener').split(' ')[0];
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              Account Status
+            </p>
+            <p class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#16a34a;">
+              Active &amp; Restored
+            </p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'Account Restored',
+        subject: 'Your Evergreeners account has been restored',
+        heading: `Welcome back, ${firstName}!`,
+        introHtml: 'An administrator has restored your Evergreeners account and reset your monthly backdating strike counter. Please keep all future commits in real time — backdated commits are excluded from streaks and 3 incidents in a month trigger automatic suspension.',
+        detailHtml,
+        ctaLabel: 'Open Dashboard →',
+        ctaUrl: `${APP_URL}/dashboard`,
+        logLabel: 'account restored',
+    });
+}
+
+
 
 

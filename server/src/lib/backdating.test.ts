@@ -6,6 +6,11 @@ import {
     effectiveContributionCount,
     type ContributionDay,
 } from './backdating.js';
+import {
+    computeNextBackdatingStrikeState,
+    MAX_MONTHLY_BACKDATING_STRIKES,
+} from './backdating-enforcement.js';
+import { enforcePasswordLoginPolicy } from './auth-hooks.js';
 
 function makeDays(entries: Array<[string, number, boolean?]>): ContributionDay[] {
     return entries.map(([date, contributionCount, backdated]) =>
@@ -250,5 +255,61 @@ describe('backdating detection and streak integrity', () => {
             now,
         });
         assert.deepEqual(missingPrData.newlyFlaggedDates, []);
+    });
+
+    it('suspends on the 3rd backdating strike in the same month and resets on a new month', () => {
+        const s1 = computeNextBackdatingStrikeState({
+            existingMonth: null,
+            existingCount: 0,
+            existingStrikes: [],
+            newlyFlaggedDates: ['2026-12-10'],
+            now: new Date('2026-12-12T10:00:00Z'),
+        });
+        assert.equal(s1.triggered, true);
+        assert.equal(s1.strikeCount, 1);
+        assert.equal(s1.shouldSuspend, false);
+
+        const s2 = computeNextBackdatingStrikeState({
+            existingMonth: s1.month,
+            existingCount: s1.strikeCount,
+            existingStrikes: s1.strikes,
+            newlyFlaggedDates: ['2026-12-15'],
+            now: new Date('2026-12-17T10:00:00Z'),
+        });
+        assert.equal(s2.strikeCount, 2);
+        assert.equal(s2.shouldSuspend, false);
+
+        const s3 = computeNextBackdatingStrikeState({
+            existingMonth: s2.month,
+            existingCount: s2.strikeCount,
+            existingStrikes: s2.strikes,
+            newlyFlaggedDates: ['2026-12-25'],
+            now: new Date('2026-12-28T10:00:00Z'),
+        });
+        assert.equal(s3.strikeCount, MAX_MONTHLY_BACKDATING_STRIKES);
+        assert.equal(s3.shouldSuspend, true);
+        assert.ok(s3.suspendedReason?.includes('3 backdating incidents'));
+
+        const nextMonth = computeNextBackdatingStrikeState({
+            existingMonth: s3.month,
+            existingCount: s3.strikeCount,
+            existingStrikes: s3.strikes,
+            newlyFlaggedDates: ['2027-01-02'],
+            now: new Date('2027-01-05T10:00:00Z'),
+        });
+        assert.equal(nextMonth.month, '2027-01');
+        assert.equal(nextMonth.strikeCount, 1);
+        assert.equal(nextMonth.shouldSuspend, false);
+    });
+
+    it('blocks email sign-in for suspended accounts', async () => {
+        await assert.rejects(
+            () =>
+                enforcePasswordLoginPolicy(
+                    { path: '/sign-in/email', body: { email: 'user@example.com' } },
+                    async () => ({ passwordLoginDisabled: false, isSuspended: true })
+                ),
+            (err: any) => err?.status === 'FORBIDDEN' || err?.statusCode === 403
+        );
     });
 });

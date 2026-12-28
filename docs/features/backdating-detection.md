@@ -74,3 +74,17 @@ If the PR GraphQL query is unavailable (e.g., omitted in a partial response), th
 - Flagged days are stored directly in `users.contribution_data` with `backdated: true` (keeping the raw `contributionCount` intact for auditability).
 - Streak calculation in [github.ts](file:///home/adam/Projects/Evergreeners-main/server/src/lib/github.ts) and goal evaluation in [goals.ts](file:///home/adam/Projects/Evergreeners-main/server/src/lib/goals.ts) treat any day with `backdated: true` as having `0` effective contributions.
 - Consequently, backdating a missed day **never** bridges or restores a broken streak.
+
+---
+
+## Immediate Email, Monthly 3-Strike Suspension & Admin Restore
+
+1. **Immediate Notification & Email (`server/src/lib/backdating-enforcement.ts`):**
+   - Whenever `newlyFlaggedDates.length > 0`, `enforceBackdatingPolicyForUser` increments the user's monthly strike count (`backdating_strike_count` for `backdating_strike_month = YYYY-MM`), appends the incident to `backdating_strikes`, creates an in-app notification, and immediately sends `sendBackdatingWarningEmail` via Resend.
+   - Strike counts automatically reset when a new UTC calendar month begins.
+2. **Automatic Suspension on 3rd Strike in a Month:**
+   - On strike `3 / 3` in the same month, the user's account is marked `is_suspended = true`, `suspended_at = now`, `suspended_reason` is recorded, and their `streak` / daily commit counters are zeroed.
+   - Suspended accounts are excluded from the leaderboard, skipped in hourly GitHub syncs, blocked from email sign-in (`enforcePasswordLoginPolicy`), and rejected with `403 ACCOUNT_SUSPENDED` on authenticated endpoints (`requireAuth`, `requireAdmin`, `POST /api/user/sync-github`).
+3. **Admin Dashboard Restoration:**
+   - Admins can view all suspended accounts and active monthly warnings under the **Suspended** tab in [AdminDashboard.tsx](file:///home/adam/Projects/Evergreeners-main/src/pages/AdminDashboard.tsx) (`AdminSuspendedTab`, backed by `GET /api/admin/suspended-users`).
+   - Clicking **Restore Account** calls `POST /api/admin/users/:userId/restore`, which clears `is_suspended`, resets `backdating_strike_count` to `0`, sends an in-app notification, and emails the Gardener via `sendAccountRestoredEmail`.
