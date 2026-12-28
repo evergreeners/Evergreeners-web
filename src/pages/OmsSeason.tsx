@@ -874,7 +874,7 @@ export default function OmsSeason() {
         : '';
 
     return (
-        <div className="font-oms min-h-screen bg-black text-zinc-100">
+        <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
             <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-6 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
@@ -930,7 +930,7 @@ export default function OmsSeason() {
                 {/* Season Phase Stepper & KPI Strip */}
                 {activeSeason && (
                     <section className="space-y-4">
-                        <div className="grid grid-cols-4 gap-2 rounded-xl border border-primary/25 bg-black p-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-primary/25 bg-black p-2">
                             {[
                                 { step: 1, label: 'Roster' },
                                 { step: 2, label: 'Random Draw' },
@@ -1114,7 +1114,7 @@ export default function OmsSeason() {
                     </div>
                 ) : (
                     <Tabs defaultValue="workspace" className="space-y-6">
-                        <TabsList className="bg-black border border-primary/25 p-1 h-auto flex-wrap">
+                        <TabsList className="bg-black border border-primary/25 p-1 h-auto w-full sm:w-auto grid grid-cols-2 sm:inline-flex gap-1">
                             <TabsTrigger
                                 value="workspace"
                                 className="gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
