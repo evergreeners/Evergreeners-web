@@ -4420,6 +4420,46 @@ Keep the total response under 300 words. Be like a hype coach mixed with a ruthl
         }
     });
 
+    // POST /api/repo/generate-docs — Server-side doc template generation
+    instance.post('/api/repo/generate-docs', async (req, reply) => {
+        const session = await getSessionFromRequest(req);
+        if (!session) return reply.status(401).send({ message: "Unauthorized" });
+
+        const body = (req.body || {}) as {
+            name?: string;
+            description?: string;
+            language?: string;
+            manifestContent?: string;
+            type?: 'readme' | 'contributing' | 'issue_template';
+        };
+        const type = body.type;
+        if (type !== 'readme' && type !== 'contributing' && type !== 'issue_template') {
+            return reply.status(400).send({ message: "Invalid documentation type" });
+        }
+
+        const geminiKey = process.env.GEMINI_API_KEY;
+        if (!geminiKey) {
+            return reply.send({ content: null });
+        }
+
+        try {
+            const { GoogleGenerativeAI } = await import('@google/generative-ai');
+            const genAI = new GoogleGenerativeAI(geminiKey);
+            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+            const typePrompts = {
+                readme: 'a highly tailored README.md file',
+                contributing: 'a CONTRIBUTING.md file detailing contribution guidelines',
+                issue_template: 'a bug report and feature request issue template'
+            };
+            const prompt = `Write ${typePrompts[type]} for repository "${body.name || 'project'}". Description: ${body.description || 'N/A'}. Language: ${body.language || 'Unknown'}. Manifest:\n${(body.manifestContent || '').slice(0, 4000)}\nReturn ONLY markdown.`;
+            const result = await model.generateContent(prompt);
+            return reply.send({ content: result.response.text() });
+        } catch (err) {
+            console.error("Server doc generation failed:", err);
+            return reply.send({ content: null });
+        }
+    });
+
     // POST /api/repo/analyze — AI deep codebase audit
     instance.post('/api/repo/analyze', async (req, reply) => {
         const session = await getSessionFromRequest(req);
@@ -4786,10 +4826,23 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
         };
     });
 
-    // 1.5. GET /api/academy/lessons (Authenticated — curriculum from DB)
+    // 1.5. GET /api/academy/lessons (Authenticated — curriculum from DB, gated by launch + enrollment)
     instance.get('/api/academy/lessons', async (req, reply) => {
         const session = await getSessionFromRequest(req);
         if (!session) return reply.status(401).send({ message: "Unauthorized" });
+
+        const [user] = await db.select({
+            role: schema.users.role,
+            academyStatus: schema.users.academyStatus,
+        }).from(schema.users).where(eq(schema.users.id, session.session.userId)).limit(1);
+
+        const isAdmin = user?.role === 'admin';
+        if (!isAdmin && !isAcademyOpen()) {
+            return reply.status(403).send({ message: "Evergreen Academy has not launched yet." });
+        }
+        if (!isAdmin && (!user?.academyStatus || user.academyStatus === 'none')) {
+            return reply.status(403).send({ message: "Enrollment required to access lessons." });
+        }
 
         const rows = await db.select({
             id: schema.academyLessons.id,
