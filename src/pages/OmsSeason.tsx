@@ -1437,7 +1437,7 @@ export default function OmsSeason() {
                             )}
 
                             <section className="rounded-xl border border-primary/25 bg-black overflow-hidden">
-                                <div className="flex items-center justify-between border-b border-primary/25 px-5 py-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-primary/25 px-5 py-4">
                                     <div className="flex items-center gap-2">
                                         <Trophy className="h-4 w-4 text-emerald-400" />
                                         <h2 className="font-semibold text-white">XP Leaderboard</h2>
