@@ -18,3 +18,28 @@ export function safeHttpUrl(raw?: string | null): string | null {
     }
 }
 
+/**
+ * Validates that a redirect path (e.g. ?next=...) stays on the same origin.
+ * Rejects protocol-relative URLs (//evil.com), backslashes (/\evil.com), and control characters.
+ */
+export function safeRelativeRedirect(
+    raw?: string | null,
+    fallback: string = '/dashboard',
+    baseOrigin: string = typeof window !== 'undefined' ? window.location.origin : 'https://evergreeners.dev'
+): string {
+    if (typeof raw !== 'string') return fallback;
+    const trimmed = raw.trim();
+    if (!trimmed || !trimmed.startsWith('/')) return fallback;
+    if (trimmed.includes('\\') || /[\u0000-\u001F\u007F]/.test(trimmed)) {
+        return fallback;
+    }
+
+    try {
+        const parsed = new URL(trimmed, baseOrigin);
+        if (parsed.origin !== baseOrigin) return fallback;
+        return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+    } catch {
+        return fallback;
+    }
+}
+
