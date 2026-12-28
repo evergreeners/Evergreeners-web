@@ -1,6 +1,7 @@
 import './env.js'; // Trigger restart
 import fastify, { FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { randomUUID } from 'crypto';
@@ -17,6 +18,7 @@ import { db } from './db/index.js';
 import * as schema from './db/schema.js';
 import { eq, and, desc, gt, sql, ne, isNotNull, isNull, inArray } from 'drizzle-orm';
 import { getGithubContributions, checkQuestProgress } from './lib/github.js';
+import { validateGitHubProxyRequest } from './lib/github-proxy.js';
 import { setupCronJobs } from './cron.js';
 import { updateUserGoals, notifyGoalCompletion } from './lib/goals.js';
 import { sendWelcomeEmail, sendAcademyWaitlistConfirmationEmail, sendAcademyGraduationEmail, sendQuestCompletedEmail, sendQuestSolvedEmail } from './lib/email.js';
@@ -28,6 +30,12 @@ import { BADGES, getBadgeById } from './badges/badge-definitions.js';
 import { wrappedRoutes } from './routes/wrapped.js';
 import { omsRoutes } from './routes/oms.js';
 import { getSessionFromRequest, requireAdmin } from './lib/session.js';
+import {
+    QUEST_POINTS_BY_DIFFICULTY,
+    validateGithubRepoUrl,
+    validateHttpUrl,
+} from './lib/url-validation.js';
+import { buildAllowedOrigins, isOriginAllowed as checkOriginAllowed } from './lib/cors-origins.js';
 import {
     getOrgMembershipStatus,
     inviteUserToOrg,
@@ -58,38 +66,42 @@ const getBaseURL = (url: string | undefined) => {
 };
 
 const finalBaseURL = getBaseURL(process.env.BETTER_AUTH_URL);
-const allowedOrigins = [
-    "https://www.evergreeners.dev",
-    "https://evergreeners.dev",
-    "https://oms.evergreeners.dev",
-    "https://evergreeners.vercel.app",
-    "http://localhost:5173",
-    "http://localhost:8080",
-    "http://127.0.0.1:5173",
-    "http://127.0.0.1:8080",
-    ...(finalBaseURL ? [finalBaseURL] : []),
-    ...(process.env.ALLOWED_ORIGINS
-        ? process.env.ALLOWED_ORIGINS.split(",").map(o => o.trim().replace(/["']/g, ""))
-        : [])
-].filter(Boolean);
+const allowedOrigins = buildAllowedOrigins({
+    finalBaseURL,
+    allowedOriginsEnv: process.env.ALLOWED_ORIGINS,
+});
 
-const isOriginAllowed = (origin: string) => {
-    if (!origin) return false;
-    const lowerOrigin = origin.toLowerCase();
-    // Check exact list
-    if (allowedOrigins.some(o => o.toLowerCase() === lowerOrigin)) return true;
-    // Check regex patterns for evergreeners and vercel
-    if (lowerOrigin.match(/^https?:\/\/(.*\.)?evergreeners\.dev$/)) return true;
-    if (lowerOrigin.match(/^https?:\/\/.*\.vercel\.app$/)) return true;
-    if (lowerOrigin.match(/^https?:\/\/localhost(:\d+)?$/)) return true;
-    return false;
-};
+const isOriginAllowed = (origin?: string) => checkOriginAllowed(origin, allowedOrigins);
 
 server.register(cors, {
     origin: allowedOrigins,
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "Cookie"],
+});
+
+server.register(helmet, {
+    contentSecurityPolicy: {
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+            styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+            fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+            imgSrc: ["'self'", "data:", "blob:", "https:"],
+            frameAncestors: ["'none'"],
+            objectSrc: ["'none'"],
+            baseUri: ["'self'"],
+        },
+    },
+    frameguard: { action: 'deny' },
+    noSniff: true,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: {
+        maxAge: 63072000,
+        includeSubDomains: true,
+        preload: true,
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
 });
 
 // ─── Academy launch gate ─────────────────────────────────────────────────────
@@ -199,12 +211,11 @@ server.register(async (instance) => {
         reply.raw.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
         reply.raw.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Cookie");
 
-        // Set origin header if allowed
+        // Set origin header only if explicitly allowed (never fall back to '*')
         if (requestOrigin && isOriginAllowed(requestOrigin)) {
             reply.raw.setHeader("Access-Control-Allow-Origin", requestOrigin);
             reply.raw.setHeader("Access-Control-Allow-Credentials", "true");
-        } else if (!requestOrigin) {
-            reply.raw.setHeader("Access-Control-Allow-Origin", "*");
+            reply.raw.setHeader("Vary", "Origin");
         }
 
         // Handle preflight request
@@ -819,8 +830,10 @@ server.register(async (instance) => {
 
         return reply.send({
             success: true,
-            isPublicMember: isPublic || true,
-            message: "Organization membership confirmed as public."
+            isPublicMember: isPublic,
+            message: isPublic
+                ? "Organization membership confirmed as public."
+                : "Organization membership is still private."
         });
     });
 
@@ -905,23 +918,59 @@ server.register(async (instance) => {
         const body = req.body as any;
 
         try {
+            const existingRows = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+            if (!existingRows.length) {
+                return reply.status(404).send({ message: "User not found" });
+            }
+            const existingUser = existingRows[0];
+
             const updateData: any = {
                 updatedAt: new Date()
             };
 
             if (body.name !== undefined) updateData.name = body.name;
-            if (body.username !== undefined) updateData.username = body.username;
+            if (body.username !== undefined && body.username !== existingUser.username) {
+                if (existingUser.isGithubConnected || existingUser.username) {
+                    return reply.status(403).send({
+                        message: "Username is locked and cannot be changed manually. Re-connect GitHub to update it."
+                    });
+                }
+                const trimmedUsername = typeof body.username === 'string' ? body.username.trim() : '';
+                if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(trimmedUsername)) {
+                    return reply.status(400).send({ message: "Invalid username format." });
+                }
+                updateData.username = trimmedUsername;
+            }
             if (body.bio !== undefined) updateData.bio = body.bio;
             if (body.location !== undefined) updateData.location = body.location;
-            if (body.website !== undefined) updateData.website = body.website;
-            if (body.image !== undefined) updateData.image = body.image;
+            if (body.website !== undefined) {
+                if (body.website === null || String(body.website).trim() === '') {
+                    updateData.website = '';
+                } else {
+                    const safeWebsite = validateHttpUrl(body.website);
+                    if (!safeWebsite) {
+                        return reply.status(400).send({ message: "Invalid website URL. Must use http:// or https://." });
+                    }
+                    updateData.website = safeWebsite;
+                }
+            }
+            if (body.image !== undefined) {
+                if (body.image === null || String(body.image).trim() === '') {
+                    updateData.image = null;
+                } else {
+                    const safeImage = validateHttpUrl(body.image);
+                    if (!safeImage) {
+                        return reply.status(400).send({ message: "Invalid image URL. Must use http:// or https://." });
+                    }
+                    updateData.image = safeImage;
+                }
+            }
             if (body.isPublic !== undefined) updateData.isPublic = body.isPublic;
 
             if (body.anonymousName !== undefined) updateData.anonymousName = body.anonymousName;
 
             if (body.isPublic === false) {
-                const currentUser = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
-                if (currentUser.length && !currentUser[0].anonymousName && !body.anonymousName) {
+                if (!existingUser.anonymousName && !body.anonymousName) {
                     const adjectives = ["Hidden", "Secret", "Silent", "Quiet", "Mysterious"];
                     const nouns = ["Tree", "Leaf", "Sprout", "Root", "Seed"];
                     const randomAdj = adjectives[Math.floor(Math.random() * adjectives.length)];
@@ -942,7 +991,7 @@ server.register(async (instance) => {
             };
         } catch (error) {
             console.error("Profile update error:", error);
-            return reply.status(500).send({ message: "Failed to update profile", error: String(error) });
+            return reply.status(500).send({ message: "Failed to update profile" });
         }
     });
 
@@ -1181,7 +1230,7 @@ server.register(async (instance) => {
             return { success: true, message: "Account deleted successfully" };
         } catch (error) {
             console.error("Account deletion error:", error);
-            return reply.status(500).send({ message: "Failed to delete account", error: String(error) });
+            return reply.status(500).send({ message: "Failed to delete account" });
         }
     });
 
@@ -1677,18 +1726,24 @@ server.register(async (instance) => {
             return reply.status(400).send({ message: "Missing required fields" });
         }
 
-        if (!body.repoUrl.startsWith("https://github.com/")) {
-            return reply.status(400).send({ message: "Invalid GitHub URL" });
+        const safeRepoUrl = validateGithubRepoUrl(body.repoUrl);
+        if (!safeRepoUrl) {
+            return reply.status(400).send({ message: "Invalid GitHub URL. Must be https://github.com/<owner>/<repo>." });
+        }
+
+        const serverPoints = QUEST_POINTS_BY_DIFFICULTY[body.difficulty];
+        if (!serverPoints) {
+            return reply.status(400).send({ message: "Invalid difficulty. Must be Easy, Medium, or Hard." });
         }
 
         try {
             const newQuest = await db.insert(schema.quests).values({
                 title: body.title,
                 description: body.description,
-                repoUrl: body.repoUrl,
+                repoUrl: safeRepoUrl,
                 difficulty: body.difficulty,
                 tags: body.tags || [],
-                points: body.points || 10,
+                points: serverPoints,
                 isOpenQuest: body.isOpenQuest || false,
                 createdBy: userId,
             }).returning();
@@ -1799,10 +1854,20 @@ server.register(async (instance) => {
             const updates: Record<string, any> = {};
             if (body.title !== undefined) updates.title = body.title;
             if (body.description !== undefined) updates.description = body.description;
-            if (body.repoUrl !== undefined) updates.repoUrl = body.repoUrl;
+            if (body.repoUrl !== undefined) {
+                const safeRepoUrl = validateGithubRepoUrl(body.repoUrl);
+                if (!safeRepoUrl) {
+                    return reply.status(400).send({ message: "Invalid GitHub URL. Must be https://github.com/<owner>/<repo>." });
+                }
+                updates.repoUrl = safeRepoUrl;
+            }
             if (body.difficulty !== undefined) {
+                const serverPoints = QUEST_POINTS_BY_DIFFICULTY[body.difficulty];
+                if (!serverPoints) {
+                    return reply.status(400).send({ message: "Invalid difficulty. Must be Easy, Medium, or Hard." });
+                }
                 updates.difficulty = body.difficulty;
-                updates.points = body.difficulty === 'Easy' ? 10 : body.difficulty === 'Medium' ? 30 : 50;
+                updates.points = serverPoints;
             }
             if (body.tags !== undefined) updates.tags = body.tags;
             if (body.isOpenQuest !== undefined) updates.isOpenQuest = body.isOpenQuest;
@@ -1904,19 +1969,34 @@ server.register(async (instance) => {
             return reply.status(400).send({ message: "GitHub not connected" });
         }
 
-        const { path, method, body } = req.body as any;
-        const url = `https://api.github.com${path}`;
+        const { path: proxyPath, method, body } = (req.body || {}) as {
+            path?: unknown;
+            method?: unknown;
+            body?: unknown;
+        };
+
+        const validated = validateGitHubProxyRequest(proxyPath, method);
+        if (!validated.ok) {
+            return reply.status(validated.status).send({ message: validated.error });
+        }
 
         try {
-            const res = await fetch(url, {
-                method: method || 'GET',
+            const sendBody = validated.method !== 'GET' && body !== undefined;
+            const res = await fetch(validated.url, {
+                method: validated.method,
+                redirect: 'manual',
                 headers: {
                     Authorization: `Bearer ${account[0].accessToken}`,
                     Accept: 'application/vnd.github.v3+json',
-                    ...(body ? { 'Content-Type': 'application/json' } : {})
+                    ...(sendBody ? { 'Content-Type': 'application/json' } : {})
                 },
-                body: body ? JSON.stringify(body) : undefined
+                body: sendBody ? JSON.stringify(body) : undefined
             });
+
+            // Reject redirects so Authorization headers can never be forwarded off api.github.com
+            if (res.status >= 300 && res.status < 400) {
+                return reply.status(502).send({ message: "Unexpected redirect from GitHub API" });
+            }
 
             // GitHub sometimes returns 204 No Content for DELETE
             if (res.status === 204) return { success: true };
@@ -2825,20 +2905,13 @@ server.register(async (instance) => {
 
         try {
             const session = await getSessionFromRequest(req);
-            let userId = session?.session.userId;
+            const userId = session?.session.userId;
             let email = body.email;
             let image = body.image;
 
-            // If not logged in but email provided, try to find user to link
-            if (!userId && email) {
-                const [user] = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
-                if (user) {
-                    userId = user.id;
-                    if (!image) image = user.image;
-                }
-            } else if (session) {
-                // If logged in, get email from session if not provided
-                const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId as string)).limit(1);
+            // Only link userId when authenticated via session (never trust unverified body.email)
+            if (session && userId) {
+                const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
                 if (user) {
                     email = email || user.email;
                     if (!image) image = user.image;
@@ -4353,6 +4426,46 @@ Keep the total response under 300 words. Be like a hype coach mixed with a ruthl
         }
     });
 
+    // POST /api/repo/generate-docs — Server-side doc template generation
+    instance.post('/api/repo/generate-docs', async (req, reply) => {
+        const session = await getSessionFromRequest(req);
+        if (!session) return reply.status(401).send({ message: "Unauthorized" });
+
+        const body = (req.body || {}) as {
+            name?: string;
+            description?: string;
+            language?: string;
+            manifestContent?: string;
+            type?: 'readme' | 'contributing' | 'issue_template';
+        };
+        const type = body.type;
+        if (type !== 'readme' && type !== 'contributing' && type !== 'issue_template') {
+            return reply.status(400).send({ message: "Invalid documentation type" });
+        }
+
+        const geminiKey = process.env.GEMINI_API_KEY;
+        if (!geminiKey) {
+            return reply.send({ content: null });
+        }
+
+        try {
+            const { GoogleGenerativeAI } = await import('@google/generative-ai');
+            const genAI = new GoogleGenerativeAI(geminiKey);
+            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+            const typePrompts = {
+                readme: 'a highly tailored README.md file',
+                contributing: 'a CONTRIBUTING.md file detailing contribution guidelines',
+                issue_template: 'a bug report and feature request issue template'
+            };
+            const prompt = `Write ${typePrompts[type]} for repository "${body.name || 'project'}". Description: ${body.description || 'N/A'}. Language: ${body.language || 'Unknown'}. Manifest:\n${(body.manifestContent || '').slice(0, 4000)}\nReturn ONLY markdown.`;
+            const result = await model.generateContent(prompt);
+            return reply.send({ content: result.response.text() });
+        } catch (err) {
+            console.error("Server doc generation failed:", err);
+            return reply.send({ content: null });
+        }
+    });
+
     // POST /api/repo/analyze — AI deep codebase audit
     instance.post('/api/repo/analyze', async (req, reply) => {
         const session = await getSessionFromRequest(req);
@@ -4719,10 +4832,23 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
         };
     });
 
-    // 1.5. GET /api/academy/lessons (Authenticated — curriculum from DB)
+    // 1.5. GET /api/academy/lessons (Authenticated — curriculum from DB, gated by launch + enrollment)
     instance.get('/api/academy/lessons', async (req, reply) => {
         const session = await getSessionFromRequest(req);
         if (!session) return reply.status(401).send({ message: "Unauthorized" });
+
+        const [user] = await db.select({
+            role: schema.users.role,
+            academyStatus: schema.users.academyStatus,
+        }).from(schema.users).where(eq(schema.users.id, session.session.userId)).limit(1);
+
+        const isAdmin = user?.role === 'admin';
+        if (!isAdmin && !isAcademyOpen()) {
+            return reply.status(403).send({ message: "Evergreen Academy has not launched yet." });
+        }
+        if (!isAdmin && (!user?.academyStatus || user.academyStatus === 'none')) {
+            return reply.status(403).send({ message: "Enrollment required to access lessons." });
+        }
 
         const rows = await db.select({
             id: schema.academyLessons.id,
@@ -5042,7 +5168,7 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
         } catch (err: any) {
             console.error("Profile audit error:", err);
-            return reply.status(500).send({ message: "Failed to perform profile audit: " + err.message });
+            return reply.status(500).send({ message: "Failed to perform profile audit" });
         }
     });
 
@@ -5205,7 +5331,7 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
         } catch (err: any) {
             console.error("PR Verification Error:", err);
-            return reply.status(400).send({ message: "Verification failed: Could not fetch PR details. Ensure the URL is correct and public. Error: " + err.message });
+            return reply.status(400).send({ message: "Verification failed: Could not fetch PR details. Ensure the URL is correct and public." });
         }
     });
 
