@@ -170,7 +170,7 @@ export default function OmsLanding() {
 
                     <div className="lg:col-span-5">
                         {accessState === 'member' && currentUser ? (
-                            <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-5">
+                            <div className="rounded-2xl border border-primary/25 bg-black p-6 space-y-5">
                                 <div className="space-y-1.5">
                                     <p className="text-sm font-medium text-zinc-400">
                                         Welcome back, <span className="text-white font-semibold">{currentUser.name}</span>
@@ -203,7 +203,7 @@ export default function OmsLanding() {
                                 </div>
                             </div>
                         ) : accessState === 'restricted' ? (
-                            <div className="rounded-2xl border border-amber-500/40 bg-[#0B0B0B] p-6 space-y-4">
+                            <div className="rounded-2xl border border-amber-500/40 bg-black p-6 space-y-4">
                                 <div className="space-y-1.5">
                                     <p className="font-serif text-2xl font-semibold text-white">Closed circle</p>
                                     <p className="text-sm font-medium text-zinc-300 leading-relaxed">
@@ -223,7 +223,7 @@ export default function OmsLanding() {
                                 )}
                             </div>
                         ) : accessState === 'guest' ? (
-                            <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
+                            <div className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
                                 <div className="space-y-1.5">
                                     <p className="font-serif text-2xl font-semibold text-white">Members sign in with Evergreeners</p>
                                     <p className="text-sm font-medium text-zinc-300 leading-relaxed">
@@ -251,7 +251,7 @@ export default function OmsLanding() {
                 </section>
 
                 {/* Main Content */}
-                <div className="grid gap-14 lg:grid-cols-12 border-t border-white/15 pt-12">
+                <div className="grid gap-14 lg:grid-cols-12 border-t border-primary/25 pt-12">
                     <div className="lg:col-span-7 space-y-12">
                         <section className="space-y-5">
                             <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-white">
@@ -299,7 +299,7 @@ export default function OmsLanding() {
                                 </h2>
                                 <span className="text-sm font-medium text-zinc-400">At least 3 per season</span>
                             </div>
-                            <div className="divide-y divide-white/10 rounded-2xl border border-white/15 bg-[#0B0B0B]">
+                            <div className="divide-y divide-white/10 rounded-2xl border border-primary/25 bg-black">
                                 {DISCIPLINES.map((cat) => (
                                     <div key={cat.name} className="px-5 py-4 space-y-1">
                                         <div className="text-[15px] font-semibold text-white">
@@ -318,7 +318,7 @@ export default function OmsLanding() {
                                 </h2>
                                 <span className="text-sm font-medium text-zinc-400">Carries across seasons</span>
                             </div>
-                            <div className="divide-y divide-white/10 rounded-2xl border border-white/15 bg-[#0B0B0B]">
+                            <div className="divide-y divide-white/10 rounded-2xl border border-primary/25 bg-black">
                                 {XP_RATES.map((rule) => (
                                     <div
                                         key={rule.activity}

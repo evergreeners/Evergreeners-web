@@ -131,9 +131,9 @@ export function OmsXpHistory({
     return (
         <section
             aria-labelledby="oms-xp-history-heading"
-            className="rounded-xl border border-zinc-800 bg-zinc-950/70 overflow-hidden"
+            className="rounded-xl border border-primary/25 bg-black overflow-hidden"
         >
-            <div className="flex flex-col gap-3 border-b border-zinc-800 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 border-b border-primary/25 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-start gap-2.5">
                     <History className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
                     <div className="min-w-0">
@@ -162,10 +162,10 @@ export function OmsXpHistory({
                             className="flex items-center justify-between gap-4 px-5 py-4"
                         >
                             <div className="min-w-0 flex-1 space-y-2">
-                                <div className="h-4 w-36 max-w-full animate-pulse rounded bg-zinc-900" />
-                                <div className="h-3 w-24 max-w-full animate-pulse rounded bg-zinc-900/70" />
+                                <div className="h-4 w-36 max-w-full animate-pulse rounded bg-black" />
+                                <div className="h-3 w-24 max-w-full animate-pulse rounded bg-black/70" />
                             </div>
-                            <div className="h-4 w-16 shrink-0 animate-pulse rounded bg-zinc-900" />
+                            <div className="h-4 w-16 shrink-0 animate-pulse rounded bg-black" />
                         </div>
                     ))}
                     <span className="sr-only">Loading XP history...</span>
@@ -186,7 +186,7 @@ export function OmsXpHistory({
                         size="sm"
                         variant="outline"
                         onClick={onRetry}
-                        className="border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                        className="border-primary/30 bg-black text-zinc-200 hover:bg-zinc-800 hover:text-white"
                     >
                         <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                         Retry
@@ -223,7 +223,7 @@ export function OmsXpHistory({
                         ))}
                     </ul>
                     {sortedEntries.length >= 50 && (
-                        <div className="border-t border-zinc-800/70 px-5 py-3 text-[11px] text-zinc-500">
+                        <div className="border-t border-primary/20 px-5 py-3 text-[11px] text-zinc-500">
                             Showing the latest {sortedEntries.length} entries. Your balance includes
                             all XP activity.
                         </div>

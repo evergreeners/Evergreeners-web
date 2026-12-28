@@ -411,7 +411,7 @@ export default function OmsAdmin() {
             <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-8 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
-                <header className="flex flex-col gap-4 border-b border-white/15 pb-6 sm:flex-row sm:items-center sm:justify-between">
+                <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
                         <h1 className="text-3xl font-bold tracking-tight text-white">
                             OMS Admin
@@ -426,7 +426,7 @@ export default function OmsAdmin() {
                             aria-label="Select Season"
                             value={activeSeason?.id ?? ''}
                             onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
-                            className="h-10 rounded-lg border border-white/15 bg-[#0D0D0D] px-3.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            className="h-10 rounded-lg border border-primary/25 bg-black px-3.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         >
                             {data.seasons.map((s) => (
                                 <option key={s.id} value={s.id}>
@@ -440,7 +440,7 @@ export default function OmsAdmin() {
                 {loading ? (
                     <EvergreenersLoader label="Loading OMS Admin" />
                 ) : accessError === 'unauthenticated' ? (
-                    <div className="rounded-2xl border border-white/15 bg-[#0D0D0D] p-10 text-center space-y-4">
+                    <div className="rounded-2xl border border-primary/25 bg-black p-10 text-center space-y-4">
                         <Lock className="h-8 w-8 text-emerald-400 mx-auto" />
                         <div className="space-y-1.5">
                             <h2 className="text-xl font-bold text-white">Sign in required</h2>
@@ -455,7 +455,7 @@ export default function OmsAdmin() {
                         </Link>
                     </div>
                 ) : accessError === 'forbidden' ? (
-                    <div className="rounded-2xl border border-amber-500/30 bg-[#0D0D0D] p-10 text-center space-y-3">
+                    <div className="rounded-2xl border border-amber-500/30 bg-black p-10 text-center space-y-3">
                         <Shield className="h-8 w-8 text-amber-400 mx-auto" />
                         <div className="space-y-1.5">
                             <h2 className="text-xl font-bold text-white">Admin Access Required</h2>
@@ -468,7 +468,7 @@ export default function OmsAdmin() {
                     <div className="space-y-8">
                         {/* Row 1: Season Setup + Roster */}
                         <div className="grid gap-6 lg:grid-cols-3">
-                            <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
+                            <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
                                 <div className="flex items-center gap-2.5">
                                     <Shield className="h-4 w-4 text-emerald-400" />
                                     <h2 className="text-base font-bold text-white">Create Season</h2>
@@ -482,7 +482,7 @@ export default function OmsAdmin() {
                                         min={1}
                                         value={newSeasonNum}
                                         onChange={(e) => setNewSeasonNum(e.target.value)}
-                                        className="w-24 h-10 bg-black border-white/15 font-medium"
+                                        className="w-24 h-10 bg-black border-primary/25 font-medium"
                                     />
                                     <Button
                                         disabled={busy}
@@ -496,7 +496,7 @@ export default function OmsAdmin() {
                             </section>
 
                             {activeSeason ? (
-                                <section className="lg:col-span-2 rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-5">
+                                <section className="lg:col-span-2 rounded-2xl border border-primary/25 bg-black p-6 space-y-5">
                                     <div className="flex flex-wrap items-center justify-between gap-3">
                                         <div className="flex items-center gap-2.5">
                                             <Users className="h-4 w-4 text-emerald-400" />
@@ -514,7 +514,7 @@ export default function OmsAdmin() {
                                                         setRosterModalQuery('');
                                                         setRosterModalOpen(true);
                                                     }}
-                                                    className="h-9 border-white/15 bg-black text-white hover:bg-white/10 font-semibold"
+                                                    className="h-9 border-primary/25 bg-black text-white hover:bg-white/10 font-semibold"
                                                 >
                                                     <UserPlus className="h-3.5 w-3.5 mr-1.5 text-emerald-400" />
                                                     Add Members ({allUsers.length})
@@ -547,8 +547,8 @@ export default function OmsAdmin() {
                                                     key={m ? m.id : `empty-${idx}`}
                                                     className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
                                                         m
-                                                            ? 'border-white/15 bg-[#121212] text-zinc-100 font-medium'
-                                                            : 'border-dashed border-white/10 text-zinc-600'
+                                                            ? 'border-primary/25 bg-black text-zinc-100 font-medium'
+                                                            : 'border-dashed border-primary/20 text-zinc-600'
                                                     }`}
                                                 >
                                                     <span className="truncate">
@@ -576,7 +576,7 @@ export default function OmsAdmin() {
                                     </div>
                                 </section>
                             ) : (
-                                <section className="lg:col-span-2 rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 flex items-center justify-between gap-4">
+                                <section className="lg:col-span-2 rounded-2xl border border-primary/25 bg-black p-6 flex items-center justify-between gap-4">
                                     <div className="space-y-1">
                                         <h2 className="text-base font-bold text-white">No Active Season Yet</h2>
                                         <p className="text-sm text-zinc-400">
@@ -588,7 +588,7 @@ export default function OmsAdmin() {
                         </div>
 
                         {/* Always-visible Evergreeners Member Directory */}
-                        <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
+                        <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="space-y-1">
                                     <h2 className="text-base font-bold text-white">
@@ -606,7 +606,7 @@ export default function OmsAdmin() {
                                 placeholder="Start typing a name, @username, or email..."
                                 value={userQuery}
                                 onChange={(e) => setUserQuery(e.target.value)}
-                                className="h-11 bg-black border-white/15 text-sm"
+                                className="h-11 bg-black border-primary/25 text-sm"
                             />
                             {searchResults.length === 0 ? (
                                 <p className="text-sm text-zinc-500">
@@ -621,7 +621,7 @@ export default function OmsAdmin() {
                                         return (
                                             <div
                                                 key={u.id}
-                                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#121212] px-4 py-2.5 text-sm"
+                                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-black px-4 py-2.5 text-sm"
                                             >
                                                 <div className="min-w-0">
                                                     <span className="font-semibold text-white">{u.name}</span>
@@ -682,14 +682,14 @@ export default function OmsAdmin() {
 
                         {/* Row 2: OMS Admins + Email Invites */}
                         <div className="grid gap-6 lg:grid-cols-2">
-                            <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
+                            <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
                                 <div>
                                     <h2 className="text-base font-bold text-white">OMS Admins</h2>
                                     <p className="text-sm text-zinc-400 mt-0.5">
                                         Admins can manage seasons, invite members, approve swag, and promote other admins.
                                     </p>
                                 </div>
-                                <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#121212]">
+                                <div className="divide-y divide-white/10 rounded-xl border border-primary/20 bg-black">
                                     {omsAdmins.map((admin) => (
                                         <div
                                             key={admin.userId}
@@ -702,7 +702,7 @@ export default function OmsAdmin() {
                                                 </span>
                                             </div>
                                             <div className="flex items-center gap-2">
-                                                <Badge variant="outline" className="border-white/15 text-zinc-300">
+                                                <Badge variant="outline" className="border-primary/25 text-zinc-300">
                                                     {admin.isGlobalAdmin ? 'Global Admin' : 'OMS Admin'}
                                                 </Badge>
                                                 {!admin.isGlobalAdmin && admin.userId !== currentUser?.id && (
@@ -722,7 +722,7 @@ export default function OmsAdmin() {
                                 </div>
                             </section>
 
-                            <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
+                            <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
                                 <div>
                                     <h2 className="text-base font-bold text-white">Evergreeners Email Invites</h2>
                                     <p className="text-sm text-zinc-400 mt-0.5">
@@ -732,7 +732,7 @@ export default function OmsAdmin() {
                                 {omsInvites.length === 0 ? (
                                     <p className="text-sm text-zinc-500">No invites sent yet.</p>
                                 ) : (
-                                    <div className="divide-y divide-white/10 rounded-xl border border-white/10 bg-[#121212] max-h-64 overflow-y-auto">
+                                    <div className="divide-y divide-white/10 rounded-xl border border-primary/20 bg-black max-h-64 overflow-y-auto">
                                         {omsInvites.slice(0, 25).map((inv) => (
                                             <div
                                                 key={inv.id}
@@ -748,7 +748,7 @@ export default function OmsAdmin() {
                                                     </div>
                                                 </div>
                                                 <div className="flex items-center gap-2 shrink-0">
-                                                    <Badge variant="outline" className="border-white/15 text-zinc-300 capitalize">
+                                                    <Badge variant="outline" className="border-primary/25 text-zinc-300 capitalize">
                                                         {inv.status}
                                                     </Badge>
                                                     {inv.status === 'pending' && (
@@ -773,7 +773,7 @@ export default function OmsAdmin() {
                         {/* Row 3: Finale Episodes + Complete Season + Christmas Toggle */}
                         <div className="grid gap-6 lg:grid-cols-2">
                             {activeSeason && (
-                                <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 space-y-4">
+                                <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
                                     <div className="flex items-center gap-2.5">
                                         <Mic className="h-4 w-4 text-emerald-400" />
                                         <h2 className="text-base font-bold text-white">Record Finale Episode</h2>
@@ -785,7 +785,7 @@ export default function OmsAdmin() {
                                             onChange={(e) =>
                                                 setEpisodeForm((p) => ({ ...p, memberAId: e.target.value }))
                                             }
-                                            className="h-10 rounded-lg border border-white/15 bg-black px-3 text-sm font-medium text-white"
+                                            className="h-10 rounded-lg border border-primary/25 bg-black px-3 text-sm font-medium text-white"
                                         >
                                             <option value="">Member A</option>
                                             {(data?.members ?? []).map((m) => (
@@ -800,7 +800,7 @@ export default function OmsAdmin() {
                                             onChange={(e) =>
                                                 setEpisodeForm((p) => ({ ...p, memberBId: e.target.value }))
                                             }
-                                            className="h-10 rounded-lg border border-white/15 bg-black px-3 text-sm font-medium text-white"
+                                            className="h-10 rounded-lg border border-primary/25 bg-black px-3 text-sm font-medium text-white"
                                         >
                                             <option value="">Member B</option>
                                             {(data?.members ?? []).map((m) => (
@@ -818,7 +818,7 @@ export default function OmsAdmin() {
                                             onChange={(e) =>
                                                 setEpisodeForm((p) => ({ ...p, title: e.target.value }))
                                             }
-                                            className="sm:col-span-2 h-10 bg-black border-white/15"
+                                            className="sm:col-span-2 h-10 bg-black border-primary/25"
                                         />
                                         <select
                                             value={episodeForm.format}
@@ -829,7 +829,7 @@ export default function OmsAdmin() {
                                                     format: e.target.value as 'debate' | 'podcast',
                                                 }))
                                             }
-                                            className="h-10 rounded-lg border border-white/15 bg-black px-3 text-sm font-medium text-white"
+                                            className="h-10 rounded-lg border border-primary/25 bg-black px-3 text-sm font-medium text-white"
                                         >
                                             <option value="podcast">Podcast</option>
                                             <option value="debate">Debate</option>
@@ -843,7 +843,7 @@ export default function OmsAdmin() {
                                             onChange={(e) =>
                                                 setEpisodeForm((p) => ({ ...p, recordingUrl: e.target.value }))
                                             }
-                                            className="flex-1 min-w-[200px] h-10 bg-black border-white/15"
+                                            className="flex-1 min-w-[200px] h-10 bg-black border-primary/25"
                                         />
                                         <Button
                                             disabled={busy || isSeasonCompleted}
@@ -858,7 +858,7 @@ export default function OmsAdmin() {
 
                             <div className="space-y-6">
                                 {activeSeason && (
-                                    <section className="rounded-2xl border border-amber-500/30 bg-[#0B0B0B] p-6 space-y-3">
+                                    <section className="rounded-2xl border border-amber-500/30 bg-black p-6 space-y-3">
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2.5">
                                                 <Flag className="h-4 w-4 text-amber-400" />
@@ -894,7 +894,7 @@ export default function OmsAdmin() {
                                                     variant="outline"
                                                     disabled={busy}
                                                     onClick={() => setConfirmCompleteSeason(false)}
-                                                    className="h-9 border-white/15"
+                                                    className="h-9 border-primary/25"
                                                 >
                                                     Cancel
                                                 </Button>
@@ -910,7 +910,7 @@ export default function OmsAdmin() {
                                     </section>
                                 )}
 
-                                <section className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-6 flex items-center justify-between gap-4">
+                                <section className="rounded-2xl border border-primary/25 bg-black p-6 flex items-center justify-between gap-4">
                                     <div className="space-y-1">
                                         <h2 className="text-base font-bold text-white flex items-center gap-2">
                                             <Snowflake className="h-4 w-4 text-emerald-400" />
@@ -927,7 +927,7 @@ export default function OmsAdmin() {
                                     />
                                 </section>
 
-                                <section className="rounded-2xl border border-red-500/30 bg-[#0B0B0B] p-6 space-y-3">
+                                <section className="rounded-2xl border border-red-500/30 bg-black p-6 space-y-3">
                                     <div className="space-y-1">
                                         <h2 className="text-base font-bold text-white flex items-center gap-2">
                                             <Trash2 className="h-4 w-4 text-red-400" />
@@ -955,7 +955,7 @@ export default function OmsAdmin() {
 
             {/* Add Members to Season Roster Modal (loads ALL Evergreeners members) */}
             <Dialog open={rosterModalOpen} onOpenChange={setRosterModalOpen}>
-                <DialogContent className="bg-[#0B0B0B] border-white/15 text-zinc-100 sm:max-w-2xl">
+                <DialogContent className="bg-black border-primary/25 text-zinc-100 sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             Add Members to {activeSeason?.name ?? 'Season'} ({data?.members.length ?? 0}/11)
@@ -971,7 +971,7 @@ export default function OmsAdmin() {
                                 placeholder="Filter all Evergreeners members by name, @username, or email..."
                                 value={rosterModalQuery}
                                 onChange={(e) => setRosterModalQuery(e.target.value)}
-                                className="pl-9 bg-black border-white/15 text-sm"
+                                className="pl-9 bg-black border-primary/25 text-sm"
                             />
                         </div>
                         <div className="grid gap-2 max-h-[55vh] overflow-y-auto pr-1">
@@ -987,7 +987,7 @@ export default function OmsAdmin() {
                                     return (
                                         <div
                                             key={u.id}
-                                            className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121212] px-3.5 py-2.5 text-sm"
+                                            className="flex items-center justify-between gap-3 rounded-xl border border-primary/20 bg-black px-3.5 py-2.5 text-sm"
                                         >
                                             <div className="min-w-0">
                                                 <div className="font-semibold text-white truncate">
@@ -1028,7 +1028,7 @@ export default function OmsAdmin() {
                         <Button
                             variant="outline"
                             onClick={() => setRosterModalOpen(false)}
-                            className="border-white/15"
+                            className="border-primary/25"
                         >
                             Done
                         </Button>
@@ -1055,7 +1055,7 @@ export default function OmsAdmin() {
 
             {/* Confirm Purge Mock Data & Reset Seasons Dialog */}
             <Dialog open={confirmPurgeOpen} onOpenChange={setConfirmPurgeOpen}>
-                <DialogContent className="bg-[#0B0B0B] border-red-500/30 text-zinc-100">
+                <DialogContent className="bg-black border-red-500/30 text-zinc-100">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             Purge Mock Members &amp; Reset OMS Seasons?
@@ -1069,7 +1069,7 @@ export default function OmsAdmin() {
                             variant="outline"
                             disabled={busy}
                             onClick={() => setConfirmPurgeOpen(false)}
-                            className="border-white/15"
+                            className="border-primary/25"
                         >
                             Cancel
                         </Button>
@@ -1090,7 +1090,7 @@ export default function OmsAdmin() {
                     if (!open) setPendingAction(null);
                 }}
             >
-                <DialogContent className="bg-[#0B0B0B] border-white/15 text-zinc-100">
+                <DialogContent className="bg-black border-primary/25 text-zinc-100">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             {pendingAction?.type === 'admin'
@@ -1111,7 +1111,7 @@ export default function OmsAdmin() {
                         <Button
                             variant="outline"
                             onClick={() => setPendingAction(null)}
-                            className="border-white/15"
+                            className="border-primary/25"
                         >
                             Cancel
                         </Button>

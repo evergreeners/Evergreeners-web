@@ -43,7 +43,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
     return (
         <div className="space-y-6">
             {/* Root Node */}
-            <div className="relative rounded-2xl border border-emerald-500/40 bg-[#0B0B0B] p-5">
+            <div className="relative rounded-2xl border border-emerald-500/40 bg-black p-5">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                     <div className="space-y-1">
                         <div className="flex items-center gap-2.5">
@@ -84,7 +84,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                         aria-hidden="true"
                         className="absolute -left-5 sm:-left-8 top-4 h-px w-5 sm:w-8 bg-white/20"
                     />
-                    <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-5 space-y-4">
+                    <div className="rounded-2xl border border-primary/25 bg-black p-5 space-y-4">
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 text-sm font-bold text-white">
                                 <Users className="h-4 w-4 text-emerald-400" />
@@ -101,7 +101,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                 {data.leaderboard.map((row, idx) => (
                                     <div
                                         key={row.userId}
-                                        className="rounded-xl border border-white/10 bg-[#121212] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                                        className="rounded-xl border border-primary/20 bg-black px-3.5 py-2.5 flex items-center justify-between gap-2"
                                     >
                                         <div className="min-w-0">
                                             <div className="text-sm font-semibold text-white truncate">
@@ -132,7 +132,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                         aria-hidden="true"
                         className="absolute -left-5 sm:-left-8 top-4 h-px w-5 sm:w-8 bg-white/20"
                     />
-                    <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-5 space-y-5">
+                    <div className="rounded-2xl border border-primary/25 bg-black p-5 space-y-5">
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 text-sm font-bold text-white">
                                 <Swords className="h-4 w-4 text-emerald-400" />
@@ -152,7 +152,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                 {groups.map((group) => (
                                     <div
                                         key={group.title}
-                                        className="rounded-xl border border-white/10 bg-[#121212] p-4 space-y-3"
+                                        className="rounded-xl border border-primary/20 bg-black p-4 space-y-3"
                                     >
                                         <div className="flex items-center justify-between">
                                             <span className="text-xs font-bold uppercase tracking-wider text-zinc-300">
@@ -178,7 +178,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                                             key={b.id}
                                                             type="button"
                                                             onClick={() => onSelectBattle(b.id)}
-                                                            className="w-full text-left rounded-lg border border-white/10 bg-black/70 hover:border-emerald-500/50 px-3 py-2.5 transition-colors space-y-1"
+                                                            className="w-full text-left rounded-lg border border-primary/20 bg-black/70 hover:border-emerald-500/50 px-3 py-2.5 transition-colors space-y-1"
                                                         >
                                                             <div className="flex items-center justify-between gap-2">
                                                                 <span className="text-xs font-bold text-white truncate">
@@ -222,13 +222,13 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                         aria-hidden="true"
                         className="absolute -left-5 sm:-left-8 top-4 h-px w-5 sm:w-8 bg-white/20"
                     />
-                    <div className="rounded-2xl border border-white/15 bg-[#0B0B0B] p-5 space-y-4">
+                    <div className="rounded-2xl border border-primary/25 bg-black p-5 space-y-4">
                         <div className="flex items-center gap-2 text-sm font-bold text-white">
                             <Crown className="h-4 w-4 text-amber-400" />
                             <span>Finale &amp; Awards Branch</span>
                         </div>
                         <div className="grid gap-3 sm:grid-cols-3">
-                            <div className="rounded-xl border border-white/10 bg-[#121212] p-3.5 space-y-1">
+                            <div className="rounded-xl border border-primary/20 bg-black p-3.5 space-y-1">
                                 <div className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
                                     <Crown className="h-3.5 w-3.5" /> Champion
                                 </div>
@@ -236,7 +236,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                     {data.awards?.champion?.name ?? 'TBD'}
                                 </div>
                             </div>
-                            <div className="rounded-xl border border-white/10 bg-[#121212] p-3.5 space-y-1">
+                            <div className="rounded-xl border border-primary/20 bg-black p-3.5 space-y-1">
                                 <div className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
                                     <Award className="h-3.5 w-3.5" /> Best Judge
                                 </div>
@@ -244,7 +244,7 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                     {data.awards?.bestJudge?.name ?? 'TBD'}
                                 </div>
                             </div>
-                            <div className="rounded-xl border border-white/10 bg-[#121212] p-3.5 space-y-1">
+                            <div className="rounded-xl border border-primary/20 bg-black p-3.5 space-y-1">
                                 <div className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
                                     <Mic className="h-3.5 w-3.5" /> Episodes Recorded
                                 </div>

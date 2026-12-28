@@ -343,7 +343,7 @@ export default function OmsRewards() {
       <main className="relative z-20 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pt-8 md:pt-10 space-y-8">
         <OmsNav isLight={isLight} xpBalance={liveUser?.availableXp ?? null} isAdmin={isAdmin} />
         {accessError === "unauthenticated" ? (
-          <div className="rounded-2xl border border-zinc-800 bg-card/70 p-10 text-center space-y-4">
+          <div className="rounded-2xl border border-primary/25 bg-black p-10 text-center space-y-4">
             <Lock className="w-8 h-8 text-primary mx-auto" />
             <div className="space-y-1">
               <h2 className="text-lg font-semibold">Sign in required</h2>
@@ -402,7 +402,7 @@ export default function OmsRewards() {
                   "rounded-xl h-7 px-2.5 text-xs gap-1.5",
                   isLight
                     ? "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
-                    : "border-white/15 bg-secondary/40 text-muted-foreground hover:text-foreground"
+                    : "border-primary/25 bg-secondary/40 text-muted-foreground hover:text-foreground"
                 )}
               >
                 {isLight ? (
@@ -476,7 +476,7 @@ export default function OmsRewards() {
             <div
               className={cn(
                 "pt-2 border-t flex items-center justify-between text-xs text-muted-foreground gap-3",
-                isLight ? "border-zinc-200" : "border-white/10"
+                isLight ? "border-zinc-200" : "border-primary/20"
               )}
             >
               <span className="flex items-center gap-1.5">
@@ -500,7 +500,7 @@ export default function OmsRewards() {
           aria-label="Reward categories"
           className={cn(
             "flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b",
-            isLight ? "border-zinc-200" : "border-white/10"
+            isLight ? "border-zinc-200" : "border-primary/20"
           )}
         >
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
@@ -555,7 +555,7 @@ export default function OmsRewards() {
                   : "border-primary/40 bg-primary/15 text-primary hover:bg-primary/20"
                 : isLight
                   ? "border-zinc-300 text-zinc-700 hover:bg-zinc-100"
-                  : "border-white/10 text-muted-foreground hover:text-foreground"
+                  : "border-primary/20 text-muted-foreground hover:text-foreground"
             )}
           >
             Affordable only
@@ -567,7 +567,7 @@ export default function OmsRewards() {
           <div
             className={cn(
               "rounded-2xl border p-12 text-center space-y-3",
-              isLight ? "bg-white border-zinc-200" : "bg-card/70 border-white/10"
+              isLight ? "bg-white border-zinc-200" : "bg-black border-primary/20"
             )}
           >
             <p className="text-base font-medium">
@@ -617,7 +617,7 @@ export default function OmsRewards() {
                   key={r.id}
                   className={cn(
                     "rounded-xl border p-4 flex items-center justify-between gap-3 text-sm",
-                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-white/10"
+                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-primary/20"
                   )}
                 >
                   <div className="min-w-0">
@@ -652,7 +652,7 @@ export default function OmsRewards() {
                   key={r.id}
                   className={cn(
                     "rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 text-sm",
-                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-white/10"
+                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-primary/20"
                   )}
                 >
                   <div className="space-y-0.5">
