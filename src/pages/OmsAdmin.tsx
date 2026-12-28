@@ -407,7 +407,7 @@ export default function OmsAdmin() {
     };
 
     return (
-        <div className="font-oms min-h-screen bg-black text-zinc-100">
+        <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
             <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-8 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
@@ -426,7 +426,7 @@ export default function OmsAdmin() {
                             aria-label="Select Season"
                             value={activeSeason?.id ?? ''}
                             onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
-                            className="h-10 rounded-lg border border-primary/25 bg-black px-3.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            className="h-10 w-full sm:w-auto rounded-lg border border-primary/25 bg-black px-3.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                         >
                             {data.seasons.map((s) => (
                                 <option key={s.id} value={s.id}>
