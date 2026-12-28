@@ -1,9 +1,4 @@
-import { GoogleGenerativeAI } from '@google/generative-ai';
 import { getApiUrl } from '@/lib/api-config';
-
-// Initialize with a dummy key or environment variable.
-const apiKey = import.meta.env.VITE_GEMINI_API_KEY || 'dummy_key';
-const genAI = new GoogleGenerativeAI(apiKey);
 
 export const geminiService = {
     async analyzeRepoHealth(repoData: any, tree: any) {
@@ -15,7 +10,6 @@ export const geminiService = {
         if (!files.some((f: string) => f.toLowerCase().includes('license'))) missingItems.push('LICENSE');
         if (!files.some((f: string) => f.toLowerCase().includes('contributing'))) missingItems.push('CONTRIBUTING.md');
 
-        // Prefer backend analysis endpoint with server-side Gemini 2.5 Flash
         try {
             const [owner, repo] = (repoData.full_name || `${repoData.owner?.login || 'user'}/${repoData.name}`).split('/');
             const res = await fetch(getApiUrl("/api/repo/analyze"), {
@@ -42,38 +36,13 @@ export const geminiService = {
                 }
             }
         } catch (backendErr) {
-            console.warn("Backend repo audit unavailable, attempting fallback", backendErr);
+            console.warn("Backend repo audit unavailable, using local summary", backendErr);
         }
 
-        if (apiKey === 'dummy_key') return this.getMockHealthResponse(missingItems);
-
-        try {
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-            const prompt = `
-        Analyze the health of this GitHub repository based on its basic metadata and missing files.
-        Repository Name: ${repoData.name}
-        Description: ${repoData.description || 'No description'}
-        Language: ${repoData.language || 'Unknown'}
-        Missing standard files: ${missingItems.join(', ') || 'None'}
-        
-        Provide a JSON response with:
-        - "score": A score from 0 to 100 representing repository health.
-        - "insights": A short text explaining the score.
-        - "missingFiles": The missing files from the list provided.
-      `;
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            const text = response.text() || "{}";
-            const cleanText = text.replace(/```json/g, '').replace(/```/g, '').trim();
-            return JSON.parse(cleanText);
-        } catch (e) {
-            console.error("Gemini Health Analysis Failed", e);
-            return this.getMockHealthResponse(missingItems);
-        }
+        return this.getMockHealthResponse(missingItems);
     },
 
     async generateSuggestions(repoData: any) {
-        // Prefer backend analysis recommendations if available
         try {
             const [owner, repo] = (repoData.full_name || `${repoData.owner?.login || 'user'}/${repoData.name}`).split('/');
             const res = await fetch(getApiUrl("/api/repo/analyze"), {
@@ -100,58 +69,34 @@ export const geminiService = {
             // fallback
         }
 
-        if (apiKey === 'dummy_key') return this.getMockSuggestions();
-
-        try {
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-            const prompt = `
-        Suggest 3 "micro-improvements" that take less than 20 minutes to complete for the following project.
-        Project Name: ${repoData.name}
-        Description: ${repoData.description || 'No description'}
-        Language: ${repoData.language || 'Unknown'}
-
-        Return a JSON array of objects with "title" and "description" keys for each suggestion.
-      `;
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            const text = response.text() || "[]";
-            const cleanText = text.replace(/```json/g, '').replace(/```/g, '').trim();
-            return JSON.parse(cleanText);
-        } catch (e) {
-            console.error("Gemini Suggestion Generation Failed", e);
-            return this.getMockSuggestions();
-        }
+        return this.getMockSuggestions();
     },
 
     async autoWriteDocumentation(repoContext: any, manifestContent: string, type: 'readme' | 'contributing' | 'issue_template') {
-        if (apiKey === 'dummy_key') return this.getMockDocumentation(type);
-
         try {
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
-            const typePrompts = {
-                readme: 'a highly tailored README.md file',
-                contributing: 'a CONTRIBUTING.md file detailing contribution guidelines',
-                issue_template: 'a bug report and feature request issue template'
-            };
-
-            const prompt = `
-        You are an expert developer.
-        Write ${typePrompts[type]} for the following repository.
-        Repository Name: ${repoContext.name}
-        Description: ${repoContext.description || 'No description'}
-        Language: ${repoContext.language || 'Unknown'}
-        Top level manifest or package config content:
-        ${manifestContent || 'Not provided'}
-        
-        Return ONLY the markdown text.
-      `;
-            const result = await model.generateContent(prompt);
-            const response = await result.response;
-            return response.text();
+            const res = await fetch(getApiUrl("/api/repo/generate-docs"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({
+                    name: repoContext?.name,
+                    description: repoContext?.description,
+                    language: repoContext?.language,
+                    manifestContent,
+                    type,
+                }),
+            });
+            if (res.ok) {
+                const data = await res.json();
+                if (typeof data.content === 'string' && data.content.trim()) {
+                    return data.content;
+                }
+            }
         } catch (e) {
-            console.error("Gemini Doc Generation Failed", e);
-            return this.getMockDocumentation(type);
+            console.warn("Backend doc generation unavailable, using template", e);
         }
+
+        return this.getMockDocumentation(type);
     },
 
     getMockHealthResponse(missingItems: string[] = []) {

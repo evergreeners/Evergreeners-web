@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts src/lib/oms-xp.test.ts src/lib/oms-episodes.test.ts src/lib/oms-leaderboard.test.ts src/lib/oms-api.test.ts src/lib/oms-notifications.test.ts src/lib/oms-purge.test.ts src/lib/github-webhook.test.ts"
+    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts src/lib/oms-xp.test.ts src/lib/oms-episodes.test.ts src/lib/oms-leaderboard.test.ts src/lib/oms-api.test.ts src/lib/oms-notifications.test.ts src/lib/oms-purge.test.ts src/lib/github-proxy.test.ts src/lib/programmers-day-token.test.ts src/lib/upload-validation.test.ts src/lib/github-webhook.test.ts"
   },
   "keywords": [],
   "author": "",
@@ -18,6 +18,7 @@
   "dependencies": {
     "@fastify/cors": "^11.2.0",
     "@fastify/formbody": "^8.0.2",
+    "@fastify/helmet": "^13.2.1",
     "@fastify/multipart": "^9.4.0",
     "@fastify/oauth2": "^8.1.2",
     "@fastify/static": "^9.0.0",

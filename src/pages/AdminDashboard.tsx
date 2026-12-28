@@ -487,6 +487,10 @@ export default function AdminDashboard() {
                 headers: authHeaders(),
                 credentials: 'include'
             });
+            if (!res.ok) {
+                window.location.href = '/dashboard';
+                return;
+            }
             const data = await res.json();
 
             if (!data.isAdmin) {
@@ -498,7 +502,8 @@ export default function AdminDashboard() {
             setStories(data.stories || []);
         } catch (err) {
             console.error('Fetch error:', err);
-            toast.error('Failed to load stories');
+            toast.error('Failed to verify admin access');
+            window.location.href = '/dashboard';
         } finally {
             setLoading(false);
         }
@@ -973,6 +978,10 @@ export default function AdminDashboard() {
                 <Loader2 className="animate-spin text-primary" size={40} />
             </div>
         );
+    }
+
+    if (!isAdmin) {
+        return null;
     }
 
     return (
