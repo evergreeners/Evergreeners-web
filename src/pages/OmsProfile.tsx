@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { omsApi } from '@/lib/omsApi';
+import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 export default function OmsProfile() {
@@ -28,11 +29,13 @@ export default function OmsProfile() {
     const user = session?.user as OmsBadgeUser | undefined;
 
     const meQuery = useQuery({
-        queryKey: ['oms-me'],
+        queryKey: omsKeys.me(),
         queryFn: () => omsApi.getMe(),
         enabled: Boolean(user),
         staleTime: 60_000,
     });
+
+    useOmsRealtimeSync(Boolean(meQuery.data?.hasAccess));
 
     const handleAcceptPendingInvite = async (inviteId: number) => {
         setAcceptingInvite(true);

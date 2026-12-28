@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
     Check,
     Crown,
@@ -47,9 +49,11 @@ function getErrorMessage(err: unknown, fallback: string): string {
 
 export default function OmsAdmin() {
     const { data: authSession } = useSession();
-    const [data, setData] = useState<OmsSeasonPayload | null>(null);
+    const queryClient = useQueryClient();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
-    const [loading, setLoading] = useState(true);
+    const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
+    const [data, setData] = useState<OmsSeasonPayload | null>(() => cachedSeason ?? null);
+    const [loading, setLoading] = useState(() => !cachedSeason);
     const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
     const [busy, setBusy] = useState(false);
 
@@ -78,11 +82,18 @@ export default function OmsAdmin() {
         recordingUrl: '',
     });
 
-    const loadAll = useCallback(async (seasonId?: number) => {
-        setLoading(true);
+    const loadAll = useCallback(async (seasonId?: number, background = false) => {
+        const existing = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(seasonId));
+        if (existing && !background) {
+            setData(existing);
+            setLoading(false);
+        } else if (!existing) {
+            setLoading(true);
+        }
         try {
             const payload = await omsApi.getSeason(seasonId);
             setData(payload);
+            queryClient.setQueryData(omsKeys.season(seasonId), payload);
             const adminFlag = Boolean(
                 payload.currentUser?.isOmsAdmin || payload.currentUser?.role === 'admin'
             );
@@ -103,6 +114,8 @@ export default function OmsAdmin() {
             ]);
             setOmsAdmins(adminsRes.admins);
             setOmsInvites(invitesRes.invites);
+            queryClient.setQueryData(omsKeys.admins(), adminsRes);
+            queryClient.setQueryData(omsKeys.invites(), invitesRes);
             setHolidayEnabled(holidayRes.holidayEnabled);
             setOmsHolidayEnabled(holidayRes.holidayEnabled);
             setAllUsers(usersRes.users);
@@ -118,11 +131,17 @@ export default function OmsAdmin() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [queryClient]);
 
     useEffect(() => {
         void loadAll(selectedSeasonId);
     }, [loadAll, selectedSeasonId, authSession?.session?.token]);
+
+    const syncAdmin = useCallback(() => {
+        void loadAll(selectedSeasonId, true);
+    }, [loadAll, selectedSeasonId]);
+
+    useOmsRealtimeSync(!accessError && Boolean(data), syncAdmin);
 
     // Keep the full Evergreeners user directory fresh when modal opens or query changes
     const refreshUsersDirectory = useCallback(async () => {
