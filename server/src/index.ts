@@ -829,8 +829,10 @@ server.register(async (instance) => {
 
         return reply.send({
             success: true,
-            isPublicMember: isPublic || true,
-            message: "Organization membership confirmed as public."
+            isPublicMember: isPublic,
+            message: isPublic
+                ? "Organization membership confirmed as public."
+                : "Organization membership is still private."
         });
     });
 
@@ -988,7 +990,7 @@ server.register(async (instance) => {
             };
         } catch (error) {
             console.error("Profile update error:", error);
-            return reply.status(500).send({ message: "Failed to update profile", error: String(error) });
+            return reply.status(500).send({ message: "Failed to update profile" });
         }
     });
 
@@ -1227,7 +1229,7 @@ server.register(async (instance) => {
             return { success: true, message: "Account deleted successfully" };
         } catch (error) {
             console.error("Account deletion error:", error);
-            return reply.status(500).send({ message: "Failed to delete account", error: String(error) });
+            return reply.status(500).send({ message: "Failed to delete account" });
         }
     });
 
@@ -2802,7 +2804,7 @@ if (process.env.NODE_ENV !== 'production') {
             console.error("Programmer's Day broadcast approval error:", err);
             return reply.status(500).type('text/html').send(`
                 <h2>Error during broadcast</h2>
-                <p>${err.message}</p>
+                <p>An unexpected error occurred. Please check the server logs.</p>
             `);
         }
     });
@@ -2940,20 +2942,13 @@ server.register(async (instance) => {
 
         try {
             const session = await getSessionFromRequest(req);
-            let userId = session?.session.userId;
+            const userId = session?.session.userId;
             let email = body.email;
             let image = body.image;
 
-            // If not logged in but email provided, try to find user to link
-            if (!userId && email) {
-                const [user] = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
-                if (user) {
-                    userId = user.id;
-                    if (!image) image = user.image;
-                }
-            } else if (session) {
-                // If logged in, get email from session if not provided
-                const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId as string)).limit(1);
+            // Only link userId when authenticated via session (never trust unverified body.email)
+            if (session && userId) {
+                const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
                 if (user) {
                     email = email || user.email;
                     if (!image) image = user.image;
@@ -5162,7 +5157,7 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
         } catch (err: any) {
             console.error("Profile audit error:", err);
-            return reply.status(500).send({ message: "Failed to perform profile audit: " + err.message });
+            return reply.status(500).send({ message: "Failed to perform profile audit" });
         }
     });
 
@@ -5325,7 +5320,7 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
         } catch (err: any) {
             console.error("PR Verification Error:", err);
-            return reply.status(400).send({ message: "Verification failed: Could not fetch PR details. Ensure the URL is correct and public. Error: " + err.message });
+            return reply.status(400).send({ message: "Verification failed: Could not fetch PR details. Ensure the URL is correct and public." });
         }
     });
 
