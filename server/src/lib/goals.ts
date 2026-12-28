@@ -62,6 +62,7 @@ export async function updateUserGoals(userId: string, stats: {
         } else if (goal.type === 'commits_monthly') {
             let monthlyCommits = 0;
             for (const day of contributionCalendar) {
+                if (day.backdated) continue;
                 const d = new Date(day.date);
                 if (d.getUTCMonth() === currentMonth && d.getUTCFullYear() === currentYear) {
                     monthlyCommits += day.contributionCount || 0;
@@ -71,6 +72,7 @@ export async function updateUserGoals(userId: string, stats: {
         } else if (goal.type === 'commits_yearly') {
             let yearlyCommits = 0;
             for (const day of contributionCalendar) {
+                if (day.backdated) continue;
                 const d = new Date(day.date);
                 if (d.getUTCFullYear() === currentYear) {
                     yearlyCommits += day.contributionCount || 0;
@@ -96,7 +98,7 @@ export async function updateUserGoals(userId: string, stats: {
                     const dStr = d.toISOString().split('T')[0];
 
                     const dayData = contributionCalendar.find((day: any) => day.date === dStr);
-                    if (dayData && dayData.contributionCount > 0) {
+                    if (dayData && !dayData.backdated && dayData.contributionCount > 0) {
                         count++;
                     } else {
                         break;

@@ -335,7 +335,10 @@ server.register(async (instance) => {
                                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
                                         weeklyCommits, activeDays, totalProjects, projects,
                                         contributionCalendar, totalPullRequests, languages
-                                    } = await getGithubContributions(targetUsername, account.accessToken!);
+                                    } = await getGithubContributions(targetUsername, account.accessToken!, {
+                                        previousCalendar: user.contributionData,
+                                        previousSyncedAt: user.updatedAt,
+                                    });
 
                                     await db.update(schema.users)
                                         .set({
@@ -443,7 +446,10 @@ server.register(async (instance) => {
                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
                         weeklyCommits, activeDays, totalProjects, projects,
                         contributionCalendar, totalPullRequests, languages
-                    } = await getGithubContributions(githubUsername, account[0].accessToken!);
+                    } = await getGithubContributions(githubUsername, account[0].accessToken!, {
+                        previousCalendar: userRecord[0].contributionData,
+                        previousSyncedAt: userRecord[0].updatedAt,
+                    });
 
                     await db.update(schema.users)
                         .set({
@@ -540,7 +546,14 @@ server.register(async (instance) => {
                 if (!ghUser.login) {
                     return reply.status(400).send({ message: "GitHub user login missing." });
                 }
-                contribStats = await getGithubContributions(ghUser.login, account[0].accessToken);
+                const [existingUserRow] = await db.select({
+                    contributionData: schema.users.contributionData,
+                    updatedAt: schema.users.updatedAt,
+                }).from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+                contribStats = await getGithubContributions(ghUser.login, account[0].accessToken, {
+                    previousCalendar: existingUserRow?.contributionData,
+                    previousSyncedAt: existingUserRow?.updatedAt,
+                });
             } catch (err: any) {
                 const errMsg = err.message || String(err);
                 console.error("Contributions Fetch Failed:", errMsg);
@@ -748,7 +761,10 @@ server.register(async (instance) => {
                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
                         weeklyCommits, activeDays, totalProjects, projects,
                         contributionCalendar, totalPullRequests, languages
-                    } = await getGithubContributions(ghUser.login, account[0].accessToken!);
+                    } = await getGithubContributions(ghUser.login, account[0].accessToken!, {
+                        previousCalendar: user.contributionData,
+                        previousSyncedAt: user.updatedAt,
+                    });
 
                     await db.update(schema.users)
                         .set({

@@ -69,7 +69,10 @@ export function setupCronJobs() {
                     const {
                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
                         weeklyCommits, activeDays, totalProjects, contributionCalendar
-                    } = await getGithubContributions(user.username || "", account.accessToken);
+                    } = await getGithubContributions(user.username || "", account.accessToken, {
+                        previousCalendar: user.contributionData,
+                        previousSyncedAt: user.updatedAt,
+                    });
 
                     await db.update(users)
                         .set({
