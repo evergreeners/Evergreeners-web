@@ -53,6 +53,13 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -753,7 +760,7 @@ export default function OmsSeason() {
                 key={battle.id}
                 type="button"
                 onClick={() => openBattleModal(battle)}
-                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
                 <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -912,18 +919,24 @@ export default function OmsSeason() {
 
                     <div className="flex flex-wrap items-center gap-2">
                         {data && data.seasons.length > 0 && (
-                            <select
-                                value={activeSeason?.id ?? ''}
-                                onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
-                                aria-label="Select season"
-                                className="h-9 rounded-lg border border-primary/25 bg-black px-3 text-xs font-medium text-zinc-200"
+                            <Select
+                                value={String(activeSeason?.id ?? (data.seasons[0]?.id ?? ''))}
+                                onValueChange={(value) => {
+                                    const id = parseInt(value, 10);
+                                    if (!isNaN(id)) setSelectedSeasonId(id);
+                                }}
                             >
-                                {data.seasons.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                        {s.name} ({s.status})
-                                    </option>
-                                ))}
-                            </select>
+                                <SelectTrigger className="w-auto h-9 border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40" aria-label="Select season">
+                                    <SelectValue placeholder="Select a season" />
+                                </SelectTrigger>
+                                <SelectContent className="bg-black border-primary/25">
+                                    {data.seasons.map((s) => (
+                                        <SelectItem key={s.id} value={String(s.id)}>
+                                            {s.name} ({s.status})
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         )}
                     </div>
                 </header>
@@ -1428,12 +1441,12 @@ export default function OmsSeason() {
                             )}
 
                             <section className="rounded-xl border border-primary/25 bg-black overflow-hidden">
-                                <div className="flex items-center justify-between border-b border-primary/25 px-5 py-4">
+                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-primary/25 px-5 py-4">
                                     <div className="flex items-center gap-2">
                                         <Trophy className="h-4 w-4 text-emerald-400" />
                                         <h2 className="font-semibold text-white">XP Leaderboard</h2>
                                     </div>
-                                    <span className="text-xs text-zinc-500">
+                                    <span className="text-xs text-zinc-500 line-clamp-2 sm:line-clamp-none">
                                         Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over
                                     </span>
                                 </div>
