@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Gift, HelpCircle, Shield, Swords, User } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
+import { prefetchOmsRoute } from '@/lib/omsQuery';
 import {
     getCachedOmsIdentity,
     setCachedOmsIdentity,
@@ -25,6 +27,7 @@ const PRIMARY_SECTIONS = [
 
 export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal = false }: OmsNavProps) {
     const { pathname } = useLocation();
+    const queryClient = useQueryClient();
     const homeHref = getOmsRoutePath('/oms/season');
     const helpHref = getOmsRoutePath('/oms/help');
     const adminHref = getOmsRoutePath('/oms/admin');
@@ -97,6 +100,8 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                                 <Link
                                     key={item.to}
                                     to={targetTo}
+                                    onMouseEnter={() => prefetchOmsRoute(queryClient, item.to)}
+                                    onFocus={() => prefetchOmsRoute(queryClient, item.to)}
                                     className={cn(
                                         'relative py-1 text-[15px] font-semibold transition-colors',
                                         active
@@ -226,6 +231,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                             <Link
                                 key={item.to}
                                 to={targetTo}
+                                onTouchStart={() => prefetchOmsRoute(queryClient, item.to)}
                                 className={cn(
                                     'relative flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold whitespace-nowrap transition-all duration-200 border',
                                     active

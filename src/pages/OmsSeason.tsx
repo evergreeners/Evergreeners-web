@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
     AlertTriangle,
     Award,
@@ -108,14 +110,17 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
 }
 
 export default function OmsSeason() {
+    const queryClient = useQueryClient();
     const { data: authSession } = useSession();
-    const [data, setData] = useState<OmsSeasonPayload | null>(null);
-    const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
-    const [loading, setLoading] = useState(true);
+    const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
+    const cachedXp = queryClient.getQueryData<OmsMyXpResponse>(omsKeys.xp());
+    const [data, setData] = useState<OmsSeasonPayload | null>(() => cachedSeason ?? null);
+    const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
+    const [loading, setLoading] = useState(() => !cachedSeason);
     const [busy, setBusy] = useState(false);
-    const [xpData, setXpData] = useState<OmsMyXpResponse | null>(null);
-    const [xpLoading, setXpLoading] = useState(true);
+    const [xpData, setXpData] = useState<OmsMyXpResponse | null>(() => cachedXp ?? null);
+    const [xpLoading, setXpLoading] = useState(() => !cachedXp);
     const [xpError, setXpError] = useState(false);
 
     // Active battle modal
@@ -162,9 +167,15 @@ export default function OmsSeason() {
         }
     }, []);
 
-    const loadSeason = useCallback(async (seasonId?: number) => {
-        setLoading(true);
-        setXpLoading(true);
+    const loadSeason = useCallback(async (seasonId?: number, background = false) => {
+        const existing = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(seasonId));
+        if (existing && !background) {
+            setData(existing);
+            setLoading(false);
+        } else if (!existing) {
+            setLoading(true);
+            setXpLoading(true);
+        }
         setXpError(false);
         try {
             const [seasonRes, xpRes] = await Promise.allSettled([
@@ -178,6 +189,7 @@ export default function OmsSeason() {
 
             const payload = seasonRes.value;
             setData(payload);
+            queryClient.setQueryData(omsKeys.season(seasonId), payload);
             setAccessError(null);
 
             if (payload.currentUser) {
@@ -189,6 +201,7 @@ export default function OmsSeason() {
                 });
                 if (xpRes.status === 'fulfilled') {
                     setXpData(xpRes.value);
+                    queryClient.setQueryData(omsKeys.xp(), xpRes.value);
                 } else {
                     setXpData(null);
                     setXpError(true);
@@ -214,11 +227,17 @@ export default function OmsSeason() {
             setLoading(false);
             setXpLoading(false);
         }
-    }, []);
+    }, [queryClient]);
 
     useEffect(() => {
         loadSeason(selectedSeasonId);
     }, [loadSeason, selectedSeasonId, authSession?.session?.token]);
+
+    const syncSeason = useCallback(() => {
+        void loadSeason(selectedSeasonId, true);
+    }, [loadSeason, selectedSeasonId]);
+
+    useOmsRealtimeSync(!accessError && Boolean(data), syncSeason);
 
     const currentUser = data?.currentUser ?? null;
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
@@ -1008,8 +1027,8 @@ export default function OmsSeason() {
                     </section>
                 )}
 
-                {loading ? (
-                    <EvergreenersLoader label="Loading OMS Season" />
+                {loading && !data ? (
+                    <EvergreenersLoader />
                 ) : accessError === 'unauthenticated' ? (
                     <div className="grid gap-8 lg:grid-cols-12 items-start pt-2">
                         <div className="lg:col-span-7 space-y-6">

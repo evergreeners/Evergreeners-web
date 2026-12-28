@@ -270,7 +270,48 @@ async function getUserPendingRedemptionXp(userId: string): Promise<number> {
     return Number(row?.total ?? 0);
 }
 
+const omsStreamClients = new Set<FastifyReply>();
+
+export function broadcastOmsUpdate(topic = 'refresh'): void {
+    if (omsStreamClients.size === 0) return;
+    const payload = `event: oms-update\ndata: ${JSON.stringify({ topic, ts: Date.now() })}\n\n`;
+    for (const client of omsStreamClients) {
+        try {
+            client.raw.write(payload);
+        } catch {
+            omsStreamClients.delete(client);
+        }
+    }
+}
+
 export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> {
+    // ─── Real-time SSE Stream ─────────────────────────────────────────────────
+    instance.get('/api/oms/stream', { preHandler: requireOmsAccess }, async (req, reply) => {
+        reply.raw.writeHead(200, {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache, no-transform',
+            Connection: 'keep-alive',
+        });
+        reply.raw.write('event: connected\ndata: {"ok":true}\n\n');
+        omsStreamClients.add(reply);
+
+        const heartbeat = setInterval(() => {
+            try {
+                reply.raw.write(': keepalive\n\n');
+            } catch {
+                clearInterval(heartbeat);
+                omsStreamClients.delete(reply);
+            }
+        }, 25_000);
+
+        req.raw.on('close', () => {
+            clearInterval(heartbeat);
+            omsStreamClients.delete(reply);
+        });
+
+        return reply;
+    });
+
     // ─── Season Overview ──────────────────────────────────────────────────────
     instance.get('/api/oms/season', { preHandler: requireOmsAccess }, async (req, reply) => {
         const query = (req.query || {}) as { seasonId?: string };

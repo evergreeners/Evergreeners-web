@@ -1,5 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { omsKeys, useOmsRealtimeSync } from "@/lib/omsQuery";
 import { Award, CheckCircle2, Lock, Moon, Plus, RefreshCw, Sun } from "lucide-react";
 import {
   omsApi,
@@ -86,11 +88,17 @@ export default function OmsRewards() {
   const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
 
-  const loadLiveRewards = useCallback(async () => {
-    setLoading(true);
+  const queryClient = useQueryClient();
+  const cachedRewards = queryClient.getQueryData<Awaited<ReturnType<typeof omsApi.getRewards>>>(omsKeys.rewards());
+  const loadLiveRewards = useCallback(async (background = false) => {
+    const existing = queryClient.getQueryData<Awaited<ReturnType<typeof omsApi.getRewards>>>(omsKeys.rewards());
+    if (!existing && !background) {
+      setLoading(true);
+    }
     setLoadError(null);
     try {
       const res = await omsApi.getRewards();
+      queryClient.setQueryData(omsKeys.rewards(), res);
       setAccessError(null);
       setCatalogue(
         (res.items ?? []).map((item) => ({
@@ -140,10 +148,29 @@ export default function OmsRewards() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
-    loadLiveRewards();
+    if (cachedRewards) {
+      setCatalogue(
+        (cachedRewards.items ?? []).map((item) => ({
+          id: item.id,
+          name: item.name,
+          description: item.description,
+          category: item.category,
+          categoryLabel: item.categoryLabel,
+          pointsCost: item.pointsCost,
+          availability: item.availability,
+          image: item.image,
+          featured: Boolean(item.featured),
+          spec: item.spec ?? undefined,
+        }))
+      );
+      setMyRedemptions(cachedRewards.myRedemptions ?? []);
+      setAdminRedemptions(cachedRewards.adminRedemptions ?? []);
+      setLoading(false);
+    }
+    loadLiveRewards(Boolean(cachedRewards));
     omsApi
       .getHolidayMode()
       .then((res) => {
@@ -152,6 +179,12 @@ export default function OmsRewards() {
       })
       .catch(() => {});
   }, [loadLiveRewards, authSession?.session?.token]);
+
+  const syncRewards = useCallback(() => {
+    void loadLiveRewards(true);
+  }, [loadLiveRewards]);
+
+  useOmsRealtimeSync(!accessError && Boolean(liveUser), syncRewards);
 
   const isLight = theme === "light";
   const isAdmin = Boolean(liveUser?.isOmsAdmin || liveUser?.role === "admin");
