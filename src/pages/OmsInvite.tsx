@@ -97,7 +97,7 @@ export default function OmsInvite() {
                 {isPending && !user ? (
                     <EvergreenersLoader className="py-24" />
                 ) : !token && !isPreview ? (
-                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-4">
+                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-primary/25 bg-black p-8 sm:p-10 text-center space-y-4">
                         <ShieldAlert className="h-9 w-9 text-primary mx-auto" />
                         <h1 className="text-xl font-bold text-white">Invalid Invite Link</h1>
                         <p className="text-sm text-zinc-400">
@@ -105,7 +105,7 @@ export default function OmsInvite() {
                         </p>
                     </div>
                 ) : !user ? (
-                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-5">
+                    <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-primary/25 bg-black p-8 sm:p-10 text-center space-y-5">
                         <Link2 className="h-9 w-9 text-primary mx-auto" />
                         <div className="space-y-2">
                             <h1 className="text-2xl font-bold text-white">
@@ -228,7 +228,7 @@ export default function OmsInvite() {
                                             variant="outline"
                                             disabled={downloading}
                                             onClick={handleDownloadBadge}
-                                            className="border-white/15 font-semibold h-14 px-5 rounded-2xl"
+                                            className="border-primary/25 font-semibold h-14 px-5 rounded-2xl"
                                         >
                                             <Download className="h-4 w-4 mr-1.5" />
                                             {downloading ? 'Saving...' : 'Download ID'}
