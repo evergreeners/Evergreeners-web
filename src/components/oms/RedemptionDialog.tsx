@@ -17,6 +17,8 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import type { OmsRewardItem } from "@/data/omsRewards";
 
@@ -28,7 +30,8 @@ interface RedemptionDialogProps {
   isRedeemed: boolean;
   redemptionsOpen: boolean;
   isLight: boolean;
-  onConfirmRedeem: (item: OmsRewardItem) => void;
+  submitting?: boolean;
+  onConfirmRedeem: (item: OmsRewardItem, note?: string) => Promise<boolean> | void;
 }
 
 export function RedemptionDialog({
@@ -39,14 +42,17 @@ export function RedemptionDialog({
   isRedeemed,
   redemptionsOpen,
   isLight,
+  submitting = false,
   onConfirmRedeem,
 }: RedemptionDialogProps) {
   const [zoomed, setZoomed] = useState(false);
   const [origin, setOrigin] = useState({ x: 50, y: 50 });
+  const [note, setNote] = useState("");
 
   useEffect(() => {
     setZoomed(false);
     setOrigin({ x: 50, y: 50 });
+    setNote("");
   }, [item?.id, open]);
 
   if (!item) return null;
@@ -62,6 +68,14 @@ export function RedemptionDialog({
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
     setOrigin({ x: Math.max(0, Math.min(100, x)), y: Math.max(0, Math.min(100, y)) });
+  };
+
+  const handleSubmit = async () => {
+    const trimmed = note.trim() || undefined;
+    const ok = await onConfirmRedeem(item, trimmed);
+    if (ok !== false) {
+      onOpenChange(false);
+    }
   };
 
   return (
@@ -164,7 +178,7 @@ export function RedemptionDialog({
           </button>
         </div>
 
-        {/* Points summary */}
+        {/* XP summary */}
         <div
           className={cn(
             "rounded-xl border p-4 space-y-2 text-sm",
@@ -178,15 +192,15 @@ export function RedemptionDialog({
               Reward Cost
             </span>
             <span className="font-semibold tabular-nums">
-              {item.pointsCost.toLocaleString()} pts
+              {item.pointsCost.toLocaleString()} XP
             </span>
           </div>
           <div className="flex items-center justify-between">
             <span className={isLight ? "text-zinc-600" : "text-muted-foreground"}>
-              Your Balance
+              Available OMS XP
             </span>
             <span className="font-semibold tabular-nums">
-              {userPoints.toLocaleString()} pts
+              {userPoints.toLocaleString()} XP
             </span>
           </div>
           <div
@@ -202,7 +216,7 @@ export function RedemptionDialog({
                   Redemptions Locked
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  Catalogue preview only
+                  Sign in as an OMS member
                 </span>
               </>
             ) : isComingSoon ? (
@@ -215,36 +229,54 @@ export function RedemptionDialog({
                   Not yet redeemable
                 </span>
               </>
-            ) : isRedeemed ? (
-              <>
-                <span className="text-primary flex items-center gap-1.5 font-medium">
-                  <CheckCircle2 className="w-4 h-4" />
-                  Simulated Redemption Complete
-                </span>
-                <span className="text-xs text-muted-foreground">Preview</span>
-              </>
             ) : canAfford ? (
               <>
                 <span className={isLight ? "text-zinc-600" : "text-muted-foreground"}>
-                  Balance After
+                  Available After Request
                 </span>
                 <span className="font-semibold text-primary tabular-nums">
-                  {remainingAfter.toLocaleString()} pts
+                  {remainingAfter.toLocaleString()} XP
                 </span>
               </>
             ) : (
               <>
                 <span className="text-amber-500 flex items-center gap-1.5 font-medium">
                   <Lock className="w-4 h-4" />
-                  Insufficient Points
+                  Insufficient OMS XP
                 </span>
                 <span className="font-semibold text-amber-500 tabular-nums">
-                  +{pointsShort.toLocaleString()} pts needed
+                  +{pointsShort.toLocaleString()} XP needed
                 </span>
               </>
             )}
           </div>
+          {isRedeemed && (
+            <div className="pt-1 flex items-center gap-1.5 text-xs text-primary font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              You already have a pending request for this item.
+            </div>
+          )}
         </div>
+
+        {redemptionsOpen && !isComingSoon && canAfford && (
+          <div className="space-y-1.5">
+            <Label htmlFor="redemption-note" className="text-xs">
+              Note for admin (optional)
+            </Label>
+            <Textarea
+              id="redemption-note"
+              rows={2}
+              maxLength={300}
+              placeholder="e.g. Hoodie size L, color preference, or pickup note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              className={cn(
+                "text-sm",
+                isLight ? "bg-white border-zinc-300" : "bg-secondary/40 border-white/10"
+              )}
+            />
+          </div>
+        )}
 
         <p
           className={cn(
@@ -255,8 +287,8 @@ export function RedemptionDialog({
           <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
           <span>
             {redemptionsOpen
-              ? "Simulated preview using sample point values. No real points are deducted or physical orders placed yet."
-              : "Redemptions are currently locked while OMS prepares for launch. Point values shown are sample estimates."}
+              ? "Submitting creates a pending redemption request. Your OMS XP is only deducted after an admin approves it."
+              : "OMS rewards are backed by server XP balances for assigned circle members."}
           </span>
         </p>
 
@@ -264,6 +296,7 @@ export function RedemptionDialog({
           <Button
             variant="outline"
             onClick={() => onOpenChange(false)}
+            disabled={submitting}
             className={cn(
               "rounded-xl",
               isLight ? "border-zinc-300 text-zinc-700 hover:bg-zinc-100" : "border-white/15"
@@ -271,12 +304,13 @@ export function RedemptionDialog({
           >
             Close
           </Button>
-          {redemptionsOpen && !isComingSoon && !isRedeemed && canAfford && (
+          {redemptionsOpen && !isComingSoon && canAfford && (
             <Button
-              onClick={() => onConfirmRedeem(item)}
+              onClick={handleSubmit}
+              disabled={submitting}
               className="rounded-xl bg-primary text-primary-foreground hover:bg-primary/90"
             >
-              Confirm Preview Redemption
+              {submitting ? "Submitting..." : "Request Redemption"}
             </Button>
           )}
         </DialogFooter>

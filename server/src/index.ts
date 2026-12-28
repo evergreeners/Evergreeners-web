@@ -66,6 +66,7 @@ const finalBaseURL = getBaseURL(process.env.BETTER_AUTH_URL);
 const allowedOrigins = [
     "https://www.evergreeners.dev",
     "https://evergreeners.dev",
+    "https://oms.evergreeners.dev",
     "https://evergreeners.vercel.app",
     "http://localhost:5173",
     "http://localhost:8080",

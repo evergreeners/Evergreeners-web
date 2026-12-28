@@ -5,16 +5,17 @@
 
 ## The short version
 
-You do not battle everyone at once. Assuming a locked roster of **10 members**, you face **5 people in Season 1** and the **other 4 in Season 2**. After two seasons, you have met all 9 other members.
+You do not battle everyone at once. Assuming a locked roster of **11 members**, you face **6 people in Season 1** and the **other 4 in Season 2**. After two seasons, you have met all 10 other members.
 
 | Metric | Season 1 | Season 2 |
 | --- | ---: | ---: |
-| Your opponents | 5 | The other 4 |
-| Your battles | 5 | 4 |
-| Battles you judge | 5 | 4 |
-| Total battles across the circle | 25 | 20 |
+| Your opponents | 6 | The other 4 |
+| Your battles | 6 | 4 |
+| Battles you judge | 6 | 4 |
+| Your topic picks | 3 | 2 |
+| Total battles across the circle | 33 | 22 |
 
-> These numbers assume **exactly 10 members**. If the roster size changes, we redo the draw.
+> These numbers assume **exactly 11 members**. If the roster size changes, we redo the draw.
 
 ## How one season flows
 
@@ -32,7 +33,7 @@ You do not battle everyone at once. Assuming a locked roster of **10 members**, 
 | --- | --- |
 | January (first week) | Confirmation of members and start of Season 1 |
 | Early January | Roster lock and random draw |
-| January – April | 25 battles, 2 to 3 per week, with Sallah week off |
+| January – April | 33 battles, 2 to 3 per week, with Sallah week off |
 | April | 5 end-of-season debates or podcasts (Episodes) |
 | Late April to early May | Awards and swag |
 

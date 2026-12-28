@@ -1,4 +1,4 @@
-import { Check, Lock, Clock, ZoomIn } from "lucide-react";
+import { Check, Lock, Clock, ZoomIn, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,7 @@ interface RewardCardProps {
   hasSnowCap?: boolean;
   bulbIndex?: number;
   onSelect: (item: OmsRewardItem) => void;
+  onAdminEdit?: (item: OmsRewardItem) => void;
 }
 
 const BULB_PALETTE = [
@@ -51,6 +52,7 @@ export function RewardCard({
   hasSnowCap = false,
   bulbIndex = 0,
   onSelect,
+  onAdminEdit,
 }: RewardCardProps) {
   const isComingSoon = item.availability === "coming_soon";
   const canAfford = userPoints >= item.pointsCost;
@@ -143,6 +145,25 @@ export function RewardCard({
           >
             {availability.label}
           </Badge>
+          {onAdminEdit && (
+            <button
+              type="button"
+              aria-label={`Edit ${item.name}`}
+              title="Edit swag XP & details"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAdminEdit(item);
+              }}
+              className={cn(
+                "inline-flex items-center justify-center h-6 w-6 rounded-md border transition-colors",
+                isLight
+                  ? "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
+                  : "border-white/15 bg-secondary/60 text-muted-foreground hover:text-foreground hover:border-primary/40"
+              )}
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -199,7 +220,7 @@ export function RewardCard({
             <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
               {item.pointsCost.toLocaleString()}{" "}
               <span className="text-xs font-normal text-muted-foreground">
-                pts
+                XP
               </span>
             </div>
             <div className="text-[11px] text-muted-foreground">
@@ -208,10 +229,10 @@ export function RewardCard({
                 : isComingSoon
                   ? "Not yet open"
                   : isRedeemed
-                    ? "Redeemed in preview"
+                    ? "Pending admin approval"
                     : canAfford
-                      ? "Ready to redeem"
-                      : `${pointsNeeded.toLocaleString()} pts needed`}
+                      ? "Ready to request"
+                      : `${pointsNeeded.toLocaleString()} XP needed`}
             </div>
           </div>
 
@@ -253,10 +274,10 @@ export function RewardCard({
             ) : isRedeemed ? (
               <>
                 <Check className="w-3.5 h-3.5 mr-1.5 text-primary" />
-                Redeemed
+                Requested
               </>
             ) : canAfford ? (
-              "Redeem Reward"
+              "Request Reward"
             ) : (
               <>
                 <Lock className="w-3.5 h-3.5 mr-1.5" />

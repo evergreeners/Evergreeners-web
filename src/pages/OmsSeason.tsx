@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
+    AlertTriangle,
     Award,
     Calendar,
     CheckCircle2,
     ChevronRight,
     Clock,
+    Crown,
     Filter,
+    Flag,
     Gavel,
     Lock,
     Mic,
     Plus,
     Search,
     Shield,
+    Snowflake,
     Sparkles,
     Swords,
     Trash2,
@@ -20,14 +26,34 @@ import {
     Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { omsApi, type OmsBattleInfo, type OmsSeasonPayload } from '@/lib/omsApi';
+import {
+    omsApi,
+    type OmsAdminUserInfo,
+    type OmsBattleInfo,
+    type OmsInviteDto,
+    type OmsMyInviteDto,
+    type OmsMyXpResponse,
+    type OmsSeasonPayload,
+} from '@/lib/omsApi';
+import {
+    formatScoreSubmitToast,
+    getParticipantName,
+    validateJudgeScoreForm,
+} from '@/lib/omsBattle';
+import { computeTopicCategoryGuardrail } from '@/lib/omsSeasonGuardrails';
 import { useSession } from '@/lib/auth-client';
 import { safeHttpUrl } from '@/lib/url';
 import { OmsNav } from '@/components/oms/OmsNav';
+import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
+import { OmsSeasonTree } from '@/components/oms/OmsSeasonTree';
+import { OmsXpHistory } from '@/components/oms/OmsXpHistory';
+import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
     Dialog,
@@ -85,18 +111,25 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
 }
 
 export default function OmsSeason() {
+    const queryClient = useQueryClient();
     const { data: authSession } = useSession();
-    const [data, setData] = useState<OmsSeasonPayload | null>(null);
-    const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
-    const [loading, setLoading] = useState(true);
+    const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
+    const cachedXp = queryClient.getQueryData<OmsMyXpResponse>(omsKeys.xp());
+    const [data, setData] = useState<OmsSeasonPayload | null>(() => cachedSeason ?? null);
+    const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
+    const [loading, setLoading] = useState(() => !cachedSeason);
     const [busy, setBusy] = useState(false);
+    const [xpData, setXpData] = useState<OmsMyXpResponse | null>(() => cachedXp ?? null);
+    const [xpLoading, setXpLoading] = useState(() => !cachedXp);
+    const [xpError, setXpError] = useState(false);
 
     // Active battle modal
     const [selectedBattleId, setSelectedBattleId] = useState<number | null>(null);
     const [topicForm, setTopicForm] = useState({ topic: '', category: '', scheduledAt: '' });
     const [scheduleInput, setScheduleInput] = useState('');
     const [scoreForm, setScoreForm] = useState({ scoreA: '', scoreB: '', feedback: '' });
+    const [forfeitConfirmMemberId, setForfeitConfirmMemberId] = useState<number | null>(null);
 
     // Fixtures filters
     const [statusFilter, setStatusFilter] = useState<string>('all');
@@ -108,6 +141,11 @@ export default function OmsSeason() {
         Array<{ id: string; name: string; email: string; username: string | null }>
     >([]);
     const [newSeasonNum, setNewSeasonNum] = useState('1');
+    const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
+    const [omsAdmins, setOmsAdmins] = useState<OmsAdminUserInfo[]>([]);
+    const [omsInvites, setOmsInvites] = useState<OmsInviteDto[]>([]);
+    const [myPendingInvites, setMyPendingInvites] = useState<OmsMyInviteDto[]>([]);
+    const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
     const [episodeForm, setEpisodeForm] = useState({
         memberAId: '',
         memberBId: '',
@@ -116,32 +154,125 @@ export default function OmsSeason() {
         recordingUrl: '',
     });
 
-    const loadSeason = useCallback(async (seasonId?: number) => {
+    const loadXp = useCallback(async () => {
+        setXpLoading(true);
+        setXpError(false);
         try {
-            const payload = await omsApi.getSeason(seasonId);
+            const payload = await omsApi.getMyXp();
+            setXpData(payload);
+        } catch {
+            setXpData(null);
+            setXpError(true);
+        } finally {
+            setXpLoading(false);
+        }
+    }, []);
+
+    const loadSeason = useCallback(async (seasonId?: number, background = false) => {
+        const existing = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(seasonId));
+        if (existing && !background) {
+            setData(existing);
+            setLoading(false);
+        } else if (!existing) {
+            setLoading(true);
+            setXpLoading(true);
+        }
+        setXpError(false);
+        try {
+            const [seasonRes, xpRes] = await Promise.allSettled([
+                omsApi.getSeason(seasonId),
+                omsApi.getMyXp(),
+            ]);
+
+            if (seasonRes.status === 'rejected') {
+                throw seasonRes.reason;
+            }
+
+            const payload = seasonRes.value;
             setData(payload);
+            queryClient.setQueryData(omsKeys.season(seasonId), payload);
             setAccessError(null);
+
+            if (payload.currentUser) {
+                setCachedOmsIdentity({
+                    xpBalance: payload.currentUser.xpBalance,
+                    isAdmin: Boolean(
+                        payload.currentUser.isOmsAdmin || payload.currentUser.role === 'admin'
+                    ),
+                });
+                if (xpRes.status === 'fulfilled') {
+                    setXpData(xpRes.value);
+                    queryClient.setQueryData(omsKeys.xp(), xpRes.value);
+                } else {
+                    setXpData(null);
+                    setXpError(true);
+                }
+            } else {
+                setXpData(null);
+            }
         } catch (err: any) {
             setData(null);
+            setXpData(null);
             if (err.status === 401) {
                 setAccessError('unauthenticated');
             } else if (err.status === 403) {
                 setAccessError('forbidden');
+                omsApi
+                    .getMyInvites()
+                    .then((res) => setMyPendingInvites(res.invites))
+                    .catch(() => setMyPendingInvites([]));
             } else {
                 toast.error(err.message || 'Failed to load OMS season');
             }
         } finally {
             setLoading(false);
+            setXpLoading(false);
         }
-    }, []);
+    }, [queryClient]);
 
     useEffect(() => {
         loadSeason(selectedSeasonId);
     }, [loadSeason, selectedSeasonId, authSession?.session?.token]);
 
+    const syncSeason = useCallback(() => {
+        void loadSeason(selectedSeasonId, true);
+    }, [loadSeason, selectedSeasonId]);
+
+    useOmsRealtimeSync(!accessError && Boolean(data), syncSeason);
+
     const currentUser = data?.currentUser ?? null;
-    const isAdmin = currentUser?.role === 'admin';
+    const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
     const activeSeason = data?.activeSeason ?? null;
+    const isSeasonCompleted = activeSeason?.status === 'completed';
+
+    const loadOmsAdmins = useCallback(async () => {
+        if (!isAdmin) {
+            setOmsAdmins([]);
+            setOmsInvites([]);
+            return;
+        }
+        try {
+            const [adminsRes, invitesRes] = await Promise.all([
+                omsApi.getAdmins(),
+                omsApi.getInvites(),
+            ]);
+            setOmsAdmins(adminsRes.admins);
+            setOmsInvites(invitesRes.invites);
+        } catch {
+            // Silently ignore if not admin
+        }
+    }, [isAdmin]);
+
+    useEffect(() => {
+        void loadOmsAdmins();
+        omsApi
+            .getHolidayMode()
+            .then((res) => {
+                setHolidayEnabled(res.holidayEnabled);
+                setOmsHolidayEnabled(res.holidayEnabled);
+            })
+            .catch(() => {});
+    }, [loadOmsAdmins]);
 
     const categoryLabelMap = useMemo(() => {
         const map = new Map<string, string>();
@@ -149,19 +280,47 @@ export default function OmsSeason() {
         return map;
     }, [data?.categories]);
 
+    const memberNameById = useMemo(() => {
+        const map = new Map<number, string>();
+        for (const m of data?.members ?? []) map.set(m.id, m.displayName);
+        return map;
+    }, [data?.members]);
+
     const selectedBattle = useMemo(
         () => data?.battles.find((b) => b.id === selectedBattleId) ?? null,
         [data?.battles, selectedBattleId]
     );
 
+    const topicGuardrail = useMemo(() => {
+        if (!selectedBattle || !data) return null;
+        return computeTopicCategoryGuardrail({
+            pickerMemberId: selectedBattle.topicPickerId,
+            currentBattleId: selectedBattle.id,
+            battles: data.battles,
+            categories: data.categories,
+        });
+    }, [selectedBattle, data]);
+
     const openBattleModal = (battle: OmsBattleInfo) => {
         setSelectedBattleId(battle.id);
+        const guardrail = data
+            ? computeTopicCategoryGuardrail({
+                  pickerMemberId: battle.topicPickerId,
+                  currentBattleId: battle.id,
+                  battles: data.battles,
+                  categories: data.categories,
+              })
+            : null;
         setTopicForm({
             topic: battle.topic ?? '',
-            category: battle.category ?? (data?.categories[0]?.id ?? ''),
+            category:
+                battle.category ??
+                guardrail?.recommendedCategoryId ??
+                (data?.categories[0]?.id ?? ''),
             scheduledAt: battle.scheduledAt ? battle.scheduledAt.slice(0, 16) : '',
         });
         setScheduleInput(battle.scheduledAt ? battle.scheduledAt.slice(0, 16) : '');
+        setForfeitConfirmMemberId(null);
         const myExistingScore = battle.scores.find(
             (s) => s.judgeMemberId === currentUser?.memberId
         );
@@ -189,7 +348,7 @@ export default function OmsSeason() {
     }, [data, currentUser?.memberId]);
 
     const actionQueue = useMemo(() => {
-        if (!data || !currentUser?.memberId) return [];
+        if (!data || !currentUser?.memberId || isSeasonCompleted) return [];
         const items: Array<{ battle: OmsBattleInfo; actionLabel: string }> = [];
         for (const b of data.battles) {
             if (b.status === 'completed' || b.status === 'forfeit') continue;
@@ -209,7 +368,7 @@ export default function OmsSeason() {
             }
         }
         return items;
-    }, [data, currentUser?.memberId]);
+    }, [data, currentUser?.memberId, isSeasonCompleted]);
 
     const filteredBattles = useMemo(() => {
         const list = data?.battles ?? [];
@@ -252,6 +411,7 @@ export default function OmsSeason() {
 
     const seasonPhase = useMemo(() => {
         if (!activeSeason) return 0;
+        if (activeSeason.status === 'completed') return 4;
         if (activeSeason.status === 'draft') return 1;
         if (seasonStats.completedBattles < seasonStats.totalBattles || seasonStats.totalBattles === 0) {
             return 3;
@@ -260,6 +420,98 @@ export default function OmsSeason() {
     }, [activeSeason, seasonStats]);
 
     // ─── Handlers ─────────────────────────────────────────────────────────────
+    const handleGrantOmsAdmin = async (userId: string) => {
+        setBusy(true);
+        try {
+            await omsApi.addAdmin(userId);
+            toast.success('OMS admin access granted');
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to grant OMS admin');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleRevokeOmsAdmin = async (userId: string) => {
+        setBusy(true);
+        try {
+            await omsApi.removeAdmin(userId);
+            toast.success('OMS admin access revoked');
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to revoke OMS admin');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleSendInvite = async (userId: string) => {
+        setBusy(true);
+        try {
+            const seasonId =
+                activeSeason && !activeSeason.lockedAt && activeSeason.status === 'draft'
+                    ? activeSeason.id
+                    : null;
+            const res = await omsApi.createInvite({ userId, seasonId });
+            if (res.emailSent) {
+                toast.success(`Invite emailed to ${res.invite.email}`);
+            } else {
+                await navigator.clipboard?.writeText(res.inviteUrl).catch(() => {});
+                toast.success('Invite created (email delivery unavailable; link copied if supported).');
+            }
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to send invite');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleRevokeInvite = async (inviteId: number) => {
+        setBusy(true);
+        try {
+            await omsApi.revokeInvite(inviteId);
+            toast.success('Invite revoked');
+            await loadOmsAdmins();
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to revoke invite');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleAcceptPendingInvite = async (inviteId: number) => {
+        setBusy(true);
+        try {
+            await omsApi.acceptInvite({ inviteId });
+            toast.success('Evergreeners account linked to OMS');
+            setMyPendingInvites([]);
+            await loadSeason(selectedSeasonId);
+        } catch (err: any) {
+            toast.error(err.message || 'Failed to accept invite');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleToggleHoliday = async (checked: boolean) => {
+        setHolidayEnabled(checked);
+        setOmsHolidayEnabled(checked);
+        try {
+            await omsApi.setHolidayMode(checked);
+            toast.success(
+                checked
+                    ? 'Christmas / winter effects enabled across OMS.'
+                    : 'Christmas / winter effects turned off.'
+            );
+        } catch (err: any) {
+            setHolidayEnabled(!checked);
+            setOmsHolidayEnabled(!checked);
+            toast.error(err?.message || 'Failed to update holiday mode');
+        }
+    };
+
     const handleSearchUsers = async () => {
         try {
             const res = await omsApi.searchUsers(userQuery);
@@ -325,6 +577,21 @@ export default function OmsSeason() {
             await loadSeason(activeSeason.id);
         } catch (err: any) {
             toast.error(err.message);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleCompleteSeason = async () => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            await omsApi.completeSeason(activeSeason.id);
+            setConfirmCompleteSeason(false);
+            toast.success(`${activeSeason.name} marked as completed! Awards Summary is now live.`);
+            await loadSeason(activeSeason.id);
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Failed to complete season');
         } finally {
             setBusy(false);
         }
@@ -401,14 +668,22 @@ export default function OmsSeason() {
 
     const handleSubmitScore = async () => {
         if (!selectedBattle) return;
+        const validation = validateJudgeScoreForm(scoreForm);
+        if (!validation.ok || !validation.value) {
+            toast.error(validation.error ?? 'Enter valid scores and feedback');
+            return;
+        }
         setBusy(true);
         try {
-            await omsApi.submitScore(selectedBattle.id, {
-                scoreA: Number(scoreForm.scoreA),
-                scoreB: Number(scoreForm.scoreB),
-                feedback: scoreForm.feedback,
-            });
-            toast.success('Score saved');
+            const result = await omsApi.submitScore(selectedBattle.id, validation.value);
+            toast.success(
+                formatScoreSubmitToast(result, {
+                    memberAId: selectedBattle.memberAId,
+                    memberBId: selectedBattle.memberBId,
+                    memberAName: selectedBattle.memberA?.displayName ?? 'Member A',
+                    memberBName: selectedBattle.memberB?.displayName ?? 'Member B',
+                })
+            );
             await loadSeason(activeSeason?.id);
         } catch (err: any) {
             toast.error(err.message);
@@ -422,7 +697,15 @@ export default function OmsSeason() {
         setBusy(true);
         try {
             await omsApi.recordForfeit(selectedBattle.id, forfeitMemberId);
-            toast.success('Forfeit recorded');
+            const forfeitedName = getParticipantName(
+                forfeitMemberId,
+                selectedBattle.memberAId,
+                selectedBattle.memberBId,
+                selectedBattle.memberA?.displayName ?? 'Member A',
+                selectedBattle.memberB?.displayName ?? 'Member B'
+            );
+            setForfeitConfirmMemberId(null);
+            toast.success(`Forfeit recorded for ${forfeitedName}`);
             await loadSeason(activeSeason?.id);
         } catch (err: any) {
             toast.error(err.message);
@@ -435,14 +718,18 @@ export default function OmsSeason() {
         if (!activeSeason) return;
         setBusy(true);
         try {
-            await omsApi.recordEpisode(activeSeason.id, {
+            const saved = await omsApi.recordEpisode(activeSeason.id, {
                 memberAId: Number(episodeForm.memberAId),
                 memberBId: Number(episodeForm.memberBId),
                 title: episodeForm.title,
                 format: episodeForm.format,
                 recordingUrl: episodeForm.recordingUrl || undefined,
             });
-            toast.success('Episode recorded and +50 XP awarded to both members');
+            if (saved.deduplicated) {
+                toast.info('Episode already recorded — no duplicate XP was awarded');
+            } else {
+                toast.success('Episode recorded and +50 XP awarded to both members');
+            }
             setEpisodeForm({
                 memberAId: '',
                 memberBId: '',
@@ -466,7 +753,7 @@ export default function OmsSeason() {
                 key={battle.id}
                 type="button"
                 onClick={() => openBattleModal(battle)}
-                className="w-full text-left group rounded-xl border border-zinc-800/90 bg-zinc-950/70 hover:bg-zinc-900/70 hover:border-zinc-700 transition-colors p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
             >
                 <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -503,14 +790,38 @@ export default function OmsSeason() {
                             <div className="font-semibold text-white">
                                 {battle.memberAAvgScore?.toFixed(1)} – {battle.memberBAvgScore?.toFixed(1)}
                             </div>
-                            <div className="text-emerald-400">
+                            <div className={battle.winnerMemberId ? 'text-emerald-400' : 'text-zinc-400'}>
                                 {battle.winnerMemberId
                                     ? `${
                                           battle.winnerMemberId === battle.memberAId
                                               ? battle.memberA?.displayName
                                               : battle.memberB?.displayName
                                       } won`
-                                    : 'Tie'}
+                                    : 'Tie · no win bonus'}
+                            </div>
+                        </div>
+                    )}
+                    {battle.status === 'forfeit' && (
+                        <div className="text-right text-xs">
+                            <div className="text-red-300">
+                                {getParticipantName(
+                                    battle.forfeitedByMemberId,
+                                    battle.memberAId,
+                                    battle.memberBId,
+                                    battle.memberA?.displayName ?? 'Member A',
+                                    battle.memberB?.displayName ?? 'Member B'
+                                )}{' '}
+                                forfeited
+                            </div>
+                            <div className="text-emerald-400">
+                                {getParticipantName(
+                                    battle.winnerMemberId,
+                                    battle.memberAId,
+                                    battle.memberBId,
+                                    battle.memberA?.displayName ?? 'Member A',
+                                    battle.memberB?.displayName ?? 'Member B'
+                                )}{' '}
+                                won
                             </div>
                         </div>
                     )}
@@ -523,38 +834,74 @@ export default function OmsSeason() {
         );
     };
 
-    const modalIsPicker =
-        selectedBattle && (currentUser?.memberId === selectedBattle.topicPickerId || isAdmin);
-    const modalIsParticipant =
+    const modalIsParticipant = Boolean(
         selectedBattle &&
-        (currentUser?.memberId === selectedBattle.memberAId ||
-            currentUser?.memberId === selectedBattle.memberBId);
-    const modalIsJudge =
+            currentUser?.memberId !== null &&
+            currentUser?.memberId !== undefined &&
+            (currentUser.memberId === selectedBattle.memberAId ||
+                currentUser.memberId === selectedBattle.memberBId)
+    );
+    const modalIsPicker = Boolean(
+        selectedBattle && (currentUser?.memberId === selectedBattle.topicPickerId || isAdmin)
+    );
+    const modalIsJudge = Boolean(
         selectedBattle &&
-        selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId);
+            !modalIsParticipant &&
+            selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId)
+    );
+    const myBattleScore =
+        selectedBattle?.scores.find((s) => s.judgeMemberId === currentUser?.memberId) ?? null;
+
+    const forfeitTargetName = selectedBattle
+        ? getParticipantName(
+              forfeitConfirmMemberId,
+              selectedBattle.memberAId,
+              selectedBattle.memberBId,
+              selectedBattle.memberA?.displayName ?? 'Member A',
+              selectedBattle.memberB?.displayName ?? 'Member B'
+          )
+        : '';
+
+    const forfeitWinnerName = selectedBattle
+        ? getParticipantName(
+              forfeitConfirmMemberId === selectedBattle.memberAId
+                  ? selectedBattle.memberBId
+                  : selectedBattle.memberAId,
+              selectedBattle.memberAId,
+              selectedBattle.memberBId,
+              selectedBattle.memberA?.displayName ?? 'Member A',
+              selectedBattle.memberB?.displayName ?? 'Member B'
+          )
+        : '';
 
     return (
-        <div className="min-h-screen bg-[#07090b] text-zinc-100">
-            <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
-                <OmsNav />
+        <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
+            <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-6 pb-28 md:pb-16">
+                <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Season Header */}
-                <header className="flex flex-col gap-4 border-b border-zinc-800/80 pb-6 sm:flex-row sm:items-center sm:justify-between">
+                <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-3">
-                            <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+                            <h1 className="font-serif text-3xl font-bold tracking-tight text-white sm:text-4xl">
                                 {activeSeason ? activeSeason.name : 'Season Hub'}
                             </h1>
                             {activeSeason && (
                                 <Badge
                                     variant="outline"
                                     className={
-                                        activeSeason.lockedAt
+                                        activeSeason.status === 'completed'
+                                            ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
+                                            : activeSeason.lockedAt
                                             ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
                                             : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                                     }
                                 >
-                                    {activeSeason.lockedAt ? 'Locked & Drawn' : activeSeason.status}
+                                    {activeSeason.status === 'completed'
+                                        ? 'Completed'
+                                        : activeSeason.lockedAt
+                                        ? 'Locked & Drawn'
+                                        : activeSeason.status}
                                 </Badge>
                             )}
                         </div>
@@ -569,7 +916,7 @@ export default function OmsSeason() {
                                 value={activeSeason?.id ?? ''}
                                 onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
                                 aria-label="Select season"
-                                className="h-9 rounded-lg border border-zinc-800 bg-zinc-900 px-3 text-xs font-medium text-zinc-200"
+                                className="h-9 rounded-lg border border-primary/25 bg-black px-3 text-xs font-medium text-zinc-200"
                             >
                                 {data.seasons.map((s) => (
                                     <option key={s.id} value={s.id}>
@@ -584,7 +931,7 @@ export default function OmsSeason() {
                 {/* Season Phase Stepper & KPI Strip */}
                 {activeSeason && (
                     <section className="space-y-4">
-                        <div className="grid grid-cols-4 gap-2 rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-primary/25 bg-black p-2">
                             {[
                                 { step: 1, label: 'Roster' },
                                 { step: 2, label: 'Random Draw' },
@@ -600,7 +947,7 @@ export default function OmsSeason() {
                                             active
                                                 ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium'
                                                 : done
-                                                ? 'text-zinc-300 bg-zinc-900/60'
+                                                ? 'text-zinc-300 bg-black'
                                                 : 'text-zinc-500'
                                         }`}
                                     >
@@ -620,7 +967,7 @@ export default function OmsSeason() {
                         </div>
 
                         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span>Roster</span>
                                     <Users className="h-3.5 w-3.5 text-emerald-400" />
@@ -634,7 +981,7 @@ export default function OmsSeason() {
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span>Battles Progress</span>
                                     <Swords className="h-3.5 w-3.5 text-emerald-400" />
@@ -651,20 +998,22 @@ export default function OmsSeason() {
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
-                                    <span>Your XP & Rank</span>
+                                    <span>Your XP Balance &amp; Rank</span>
                                     <Award className="h-3.5 w-3.5 text-emerald-400" />
                                 </div>
                                 <div className="text-2xl font-bold tabular-nums text-white">
                                     {currentUser ? `${currentUser.xpBalance.toLocaleString()} XP` : 'Guest'}
                                 </div>
                                 <p className="text-[11px] text-zinc-500">
-                                    {seasonStats.myRank ? `Rank #${seasonStats.myRank} in season` : 'Sign in to track'}
+                                    {seasonStats.myRank
+                                        ? `Rank #${seasonStats.myRank} in season · includes carry-over`
+                                        : 'Balance includes XP carried over from previous seasons'}
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span>Category Diversity</span>
                                     <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
@@ -679,54 +1028,128 @@ export default function OmsSeason() {
                     </section>
                 )}
 
-                {loading ? (
-                    <div className="py-16 text-center text-sm text-zinc-500">Loading OMS Season...</div>
+                {loading && !data ? (
+                    <EvergreenersLoader />
                 ) : accessError === 'unauthenticated' ? (
-                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-10 text-center space-y-4">
-                        <Lock className="h-8 w-8 text-emerald-400 mx-auto" />
-                        <div className="space-y-1">
-                            <h2 className="text-lg font-semibold text-white">Sign in required</h2>
-                            <p className="text-sm text-zinc-400 max-w-md mx-auto">
-                                Open Minds Society seasons are private to assigned circle members. Sign in with your Evergreeners account to continue.
-                            </p>
+                    <div className="grid gap-8 lg:grid-cols-12 items-start pt-2">
+                        <div className="lg:col-span-7 space-y-6">
+                            <div className="space-y-3">
+                                <h2 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight text-white leading-tight">
+                                    A private circle for sharp arguments and honest craft.
+                                </h2>
+                                <p className="text-base text-zinc-300 leading-relaxed max-w-2xl">
+                                    Open Minds Society is a closed learning and challenge circle hosted under Evergreeners. Members compete in judged battles across six disciplines, record end-of-season episodes, and earn carry-over OMS XP.
+                                </p>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                {[
+                                    { title: '1. Locked Roster & Draw', desc: 'Admins lock the circle and draw randomized opponents, judges, and topic pickers.' },
+                                    { title: '2. Topic & Preparation', desc: 'Topic pickers propose a question across six disciplines for judge approval.' },
+                                    { title: '3. Independent Judging', desc: 'Two non-participating judges score each challenger out of 100 with feedback.' },
+                                    { title: '4. Finale & Swag XP', desc: 'Pairs record end-of-season episodes and redeem carry-over XP for OMS swag.' },
+                                ].map((step) => (
+                                    <div key={step.title} className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
+                                        <div className="text-sm font-bold text-white">{step.title}</div>
+                                        <p className="text-xs text-zinc-400 leading-relaxed">{step.desc}</p>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
-                        <Link to="/login">
-                            <Button className="bg-emerald-500 text-black hover:bg-emerald-400">
-                                Sign In to Evergreeners
-                            </Button>
-                        </Link>
+
+                        <div className="lg:col-span-5 rounded-2xl border border-primary/25 bg-black p-7 space-y-5">
+                            <div className="flex items-center gap-3">
+                                <div className="h-10 w-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center">
+                                    <Lock className="h-5 w-5 text-primary" />
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-bold text-white">Member Sign In</h3>
+                                    <p className="text-xs text-zinc-400">Use your existing Evergreeners account</p>
+                                </div>
+                            </div>
+                            <p className="text-sm text-zinc-300 leading-relaxed">
+                                There is no separate OMS signup. Sign in with your Evergreeners account to view your fixtures, judge assigned battles, or accept an email invitation.
+                            </p>
+                            <div className="flex flex-wrap items-center gap-3">
+                                <Link to={`/login?redirect=${encodeURIComponent('/oms')}`}>
+                                    <Button className="font-semibold">
+                                        Sign In with Evergreeners
+                                    </Button>
+                                </Link>
+                                <Link to="/oms/help">
+                                    <Button variant="outline" className="border-primary/25 font-semibold">
+                                        How OMS Works
+                                    </Button>
+                                </Link>
+                            </div>
+                        </div>
                     </div>
                 ) : accessError === 'forbidden' ? (
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-3">
-                        <Shield className="h-8 w-8 text-amber-400 mx-auto" />
-                        <div className="space-y-1">
-                            <h2 className="text-lg font-semibold text-white">OMS Access Restricted</h2>
-                            <p className="text-sm text-zinc-400 max-w-md mx-auto">
-                                You are signed in to Evergreeners, but OMS is a closed circle. An admin must assign you to an OMS Season before you can view fixtures, standings, or rewards.
-                            </p>
+                    <div className="rounded-2xl border border-amber-500/30 bg-black p-8 sm:p-10 space-y-4">
+                        <div className="flex items-center gap-3">
+                            <Shield className="h-7 w-7 text-amber-400 shrink-0" />
+                            <div>
+                                <h2 className="text-xl font-bold text-white">Invite-Only Circle</h2>
+                                <p className="text-sm text-zinc-400">
+                                    Your Evergreeners account is signed in, but an OMS admin must invite or assign you to a Season before you can view fixtures or swag.
+                                </p>
+                            </div>
                         </div>
+                        {myPendingInvites.length > 0 && (
+                            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4">
+                                <p className="text-sm font-medium text-white">
+                                    You have a pending OMS invitation
+                                    {myPendingInvites[0].seasonName
+                                        ? ` for ${myPendingInvites[0].seasonName}`
+                                        : ''}
+                                    .
+                                </p>
+                                <Button
+                                    disabled={busy}
+                                    onClick={() => handleAcceptPendingInvite(myPendingInvites[0].id)}
+                                    className="font-semibold"
+                                >
+                                    Accept OMS Invite & Link Account
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 ) : (
                     <Tabs defaultValue="workspace" className="space-y-6">
-                        <TabsList className="bg-zinc-900/90 border border-zinc-800 p-1 h-auto flex-wrap">
-                            <TabsTrigger value="workspace" className="gap-1.5">
+                        <TabsList className="bg-black border border-primary/25 p-1 h-auto w-full sm:w-auto grid grid-cols-2 sm:inline-flex gap-1">
+                            <TabsTrigger
+                                value="workspace"
+                                className="gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
                                 My Workspace
                                 {actionQueue.length > 0 && (
-                                    <span className="ml-1 rounded-full bg-emerald-500 px-1.5 py-0.2 text-[10px] font-bold text-black">
+                                    <span className="ml-1 rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
                                         {actionQueue.length}
                                     </span>
                                 )}
                             </TabsTrigger>
-                            <TabsTrigger value="fixtures">
+                            <TabsTrigger
+                                value="fixtures"
+                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
                                 All Fixtures ({data?.battles.length ?? 0})
                             </TabsTrigger>
-                            <TabsTrigger value="standings">Standings & Finale</TabsTrigger>
-                            {isAdmin && <TabsTrigger value="admin">Admin Control</TabsTrigger>}
+                            <TabsTrigger
+                                value="tree"
+                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
+                                Season Tree
+                            </TabsTrigger>
+                            <TabsTrigger
+                                value="standings"
+                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
+                                Standings & Finale
+                            </TabsTrigger>
                         </TabsList>
 
                         <TabsContent value="workspace" className="space-y-6">
                             {!currentUser ? (
-                                <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-8 text-center space-y-3">
+                                <div className="rounded-xl border border-primary/25 bg-black p-8 text-center space-y-3">
                                     <p className="text-sm text-zinc-300">
                                         Sign in to see your action queue, assigned battles, and judging duties.
                                     </p>
@@ -750,7 +1173,7 @@ export default function OmsSeason() {
                                                         key={battle.id}
                                                         type="button"
                                                         onClick={() => openBattleModal(battle)}
-                                                        className="flex items-center justify-between rounded-lg border border-emerald-500/20 bg-zinc-950/80 px-4 py-3 text-left hover:border-emerald-500/50 transition-colors"
+                                                        className="flex items-center justify-between rounded-lg border border-emerald-500/20 bg-black px-4 py-3 text-left hover:border-emerald-500/50 transition-colors"
                                                     >
                                                         <div className="min-w-0">
                                                             <div className="text-sm font-medium text-white truncate">
@@ -776,7 +1199,7 @@ export default function OmsSeason() {
                                                 Your Battles ({myBattles.length})
                                             </h2>
                                             {myBattles.length === 0 ? (
-                                                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/50 p-6 text-sm text-zinc-500">
+                                                <div className="rounded-xl border border-primary/25 bg-black p-6 text-sm text-zinc-500">
                                                     No battles assigned to you in this season yet.
                                                 </div>
                                             ) : (
@@ -790,7 +1213,7 @@ export default function OmsSeason() {
                                                 Judging Duties ({myJudging.length})
                                             </h2>
                                             {myJudging.length === 0 ? (
-                                                <div className="rounded-xl border border-zinc-800/80 bg-zinc-950/50 p-6 text-sm text-zinc-500">
+                                                <div className="rounded-xl border border-primary/25 bg-black p-6 text-sm text-zinc-500">
                                                     No judging assignments in this season yet.
                                                 </div>
                                             ) : (
@@ -798,6 +1221,16 @@ export default function OmsSeason() {
                                             )}
                                         </section>
                                     </div>
+
+                                    <OmsXpHistory
+                                        data={xpData}
+                                        loading={xpLoading}
+                                        error={xpError}
+                                        onRetry={loadXp}
+                                        battles={data?.battles ?? []}
+                                        episodes={data?.episodes ?? []}
+                                        onOpenBattle={openBattleModal}
+                                    />
                                 </>
                             )}
                         </TabsContent>
@@ -810,7 +1243,7 @@ export default function OmsSeason() {
                                         placeholder="Filter by member, topic, or category..."
                                         value={fixtureSearch}
                                         onChange={(e) => setFixtureSearch(e.target.value)}
-                                        className="pl-9 bg-zinc-950 border-zinc-800"
+                                        className="pl-9 bg-black border-primary/25"
                                     />
                                 </div>
                                 <div className="flex items-center gap-2 flex-wrap">
@@ -833,7 +1266,7 @@ export default function OmsSeason() {
                                             className={
                                                 statusFilter === val
                                                     ? 'bg-emerald-500 text-black hover:bg-emerald-400 h-8 text-xs'
-                                                    : 'border-zinc-800 bg-zinc-950 text-zinc-300 h-8 text-xs'
+                                                    : 'border-primary/25 bg-black text-zinc-300 h-8 text-xs'
                                             }
                                         >
                                             {label}
@@ -843,7 +1276,7 @@ export default function OmsSeason() {
                             </div>
 
                             {filteredBattles.length === 0 ? (
-                                <div className="rounded-xl border border-zinc-800 bg-zinc-950/60 p-10 text-center text-sm text-zinc-500">
+                                <div className="rounded-xl border border-primary/25 bg-black p-10 text-center text-sm text-zinc-500">
                                     No fixtures match your filter.
                                 </div>
                             ) : (
@@ -851,24 +1284,166 @@ export default function OmsSeason() {
                             )}
                         </TabsContent>
 
+                        <TabsContent value="tree" className="space-y-6">
+                            {data && (
+                                <OmsSeasonTree
+                                    data={data}
+                                    onSelectBattle={(id) => setSelectedBattleId(id)}
+                                />
+                            )}
+                        </TabsContent>
+
                         <TabsContent value="standings" className="space-y-6">
-                            <section className="rounded-xl border border-zinc-800 bg-zinc-950/70 overflow-hidden">
-                                <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
+                            {isSeasonCompleted && data?.awards && (
+                                <section className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-zinc-950 to-emerald-500/5 p-5 space-y-4">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <Crown className="h-5 w-5 text-amber-400" />
+                                            <div>
+                                                <h2 className="font-semibold text-white">
+                                                    {activeSeason?.name} Awards Summary
+                                                </h2>
+                                                <p className="text-xs text-zinc-400">
+                                                    Finalized season honors based on XP standings, judging, and finale episodes.
+                                                </p>
+                                            </div>
+                                        </div>
+                                        {activeSeason?.endsAt && (
+                                            <Badge
+                                                variant="outline"
+                                                className="border-amber-500/40 bg-amber-500/10 text-amber-300"
+                                            >
+                                                Completed {new Date(activeSeason.endsAt).toLocaleDateString()}
+                                            </Badge>
+                                        )}
+                                    </div>
+
+                                    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                                        <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 space-y-1">
+                                            <div className="flex items-center justify-between text-xs font-medium text-amber-300">
+                                                <span>Champion</span>
+                                                <Trophy className="h-4 w-4" />
+                                            </div>
+                                            <div className="text-lg font-bold text-white truncate">
+                                                {data.awards.champion?.name ?? 'TBD'}
+                                            </div>
+                                            {data.awards.champion && (
+                                                <div className="text-xs text-amber-200/80 tabular-nums">
+                                                    {data.awards.champion.totalXp.toLocaleString()} XP ·{' '}
+                                                    {data.awards.champion.wins} wins
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="rounded-lg border border-primary/30 bg-black p-4 space-y-1">
+                                            <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
+                                                <span>Runner-up</span>
+                                                <Award className="h-4 w-4 text-zinc-300" />
+                                            </div>
+                                            <div className="text-lg font-bold text-white truncate">
+                                                {data.awards.runnerUp?.name ?? 'TBD'}
+                                            </div>
+                                            {data.awards.runnerUp && (
+                                                <div className="text-xs text-zinc-400 tabular-nums">
+                                                    {data.awards.runnerUp.totalXp.toLocaleString()} XP ·{' '}
+                                                    {data.awards.runnerUp.wins} wins
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="rounded-lg border border-orange-500/30 bg-orange-500/5 p-4 space-y-1">
+                                            <div className="flex items-center justify-between text-xs font-medium text-orange-300">
+                                                <span>Third Place</span>
+                                                <Award className="h-4 w-4 text-orange-300" />
+                                            </div>
+                                            <div className="text-lg font-bold text-white truncate">
+                                                {data.awards.thirdPlace?.name ?? 'TBD'}
+                                            </div>
+                                            {data.awards.thirdPlace && (
+                                                <div className="text-xs text-zinc-400 tabular-nums">
+                                                    {data.awards.thirdPlace.totalXp.toLocaleString()} XP ·{' '}
+                                                    {data.awards.thirdPlace.wins} wins
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="grid gap-3 sm:grid-cols-2">
+                                        <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-1">
+                                            <div className="flex items-center justify-between text-xs font-medium text-emerald-300">
+                                                <span>Best Judge</span>
+                                                <Gavel className="h-4 w-4" />
+                                            </div>
+                                            <div className="text-base font-semibold text-white truncate">
+                                                {data.awards.bestJudge?.name ?? 'No judge scores recorded'}
+                                            </div>
+                                            {data.awards.bestJudge && (
+                                                <div className="text-xs text-zinc-400 tabular-nums">
+                                                    {data.awards.bestJudge.judgedCount} battles judged
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        <div className="rounded-lg border border-sky-500/30 bg-sky-500/5 p-4 space-y-1">
+                                            <div className="flex items-center justify-between text-xs font-medium text-sky-300">
+                                                <span>Best Episode</span>
+                                                <Mic className="h-4 w-4" />
+                                            </div>
+                                            {data.awards.bestEpisode ? (
+                                                <>
+                                                    <div className="text-base font-semibold text-white truncate">
+                                                        {data.awards.bestEpisode.title}
+                                                    </div>
+                                                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
+                                                        <span>
+                                                            {memberNameById.get(
+                                                                data.awards.bestEpisode.memberAId
+                                                            ) ?? 'Member A'}{' '}
+                                                            &amp;{' '}
+                                                            {memberNameById.get(
+                                                                data.awards.bestEpisode.memberBId
+                                                            ) ?? 'Member B'}
+                                                        </span>
+                                                        <span>· {data.awards.bestEpisode.format}</span>
+                                                        {data.awards.bestEpisode.recordingUrl && (
+                                                            <a
+                                                                href={data.awards.bestEpisode.recordingUrl}
+                                                                target="_blank"
+                                                                rel="noreferrer"
+                                                                className="text-sky-400 hover:underline"
+                                                            >
+                                                                Watch/Listen →
+                                                            </a>
+                                                        )}
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <div className="text-sm text-zinc-500">
+                                                    No finale episodes recorded this season.
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                </section>
+                            )}
+
+                            <section className="rounded-xl border border-primary/25 bg-black overflow-hidden">
+                                <div className="flex items-center justify-between border-b border-primary/25 px-5 py-4">
                                     <div className="flex items-center gap-2">
                                         <Trophy className="h-4 w-4 text-emerald-400" />
-                                        <h2 className="font-semibold text-white">Season XP Leaderboard</h2>
+                                        <h2 className="font-semibold text-white">XP Leaderboard</h2>
                                     </div>
                                     <span className="text-xs text-zinc-500">
-                                        Finish +40 · Win +100 · Judge +30 · Episode +50
+                                        Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over
                                     </span>
                                 </div>
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-sm">
-                                        <thead className="border-b border-zinc-800 text-xs uppercase text-zinc-500">
+                                        <thead className="border-b border-primary/25 text-xs uppercase text-zinc-500">
                                             <tr>
                                                 <th className="px-5 py-3">Rank</th>
                                                 <th className="px-5 py-3">Member</th>
-                                                <th className="px-5 py-3">Total XP</th>
+                                                <th className="px-5 py-3">XP Balance</th>
                                                 <th className="px-5 py-3">Wins</th>
                                                 <th className="px-5 py-3">Battles</th>
                                                 <th className="px-5 py-3">Judged</th>
@@ -877,11 +1452,14 @@ export default function OmsSeason() {
                                         </thead>
                                         <tbody className="divide-y divide-zinc-800/70">
                                             {(data?.leaderboard ?? []).map((row, idx) => (
-                                                <tr key={row.userId} className="hover:bg-zinc-900/40">
+                                                <tr key={row.userId} className="hover:bg-black">
                                                     <td className="px-5 py-3 font-mono text-zinc-400">#{idx + 1}</td>
                                                     <td className="px-5 py-3 font-medium text-white">{row.name}</td>
                                                     <td className="px-5 py-3 font-semibold text-emerald-400 tabular-nums">
-                                                        {row.totalXp.toLocaleString()}
+                                                        <div>{row.totalXp.toLocaleString()}</div>
+                                                        <div className="text-[11px] font-normal text-zinc-500">
+                                                            {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
+                                                        </div>
                                                     </td>
                                                     <td className="px-5 py-3 text-zinc-300 tabular-nums">{row.wins}</td>
                                                     <td className="px-5 py-3 text-zinc-300 tabular-nums">
@@ -896,7 +1474,7 @@ export default function OmsSeason() {
                                                             className={
                                                                 row.categoriesCovered.length >= 3
                                                                     ? 'border-emerald-500/40 text-emerald-300'
-                                                                    : 'border-zinc-700 text-zinc-400'
+                                                                    : 'border-primary/30 text-zinc-400'
                                                             }
                                                         >
                                                             {row.categoriesCovered.length}/3
@@ -910,7 +1488,7 @@ export default function OmsSeason() {
                             </section>
 
                             <div className="grid gap-6 lg:grid-cols-2">
-                                <section className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+                                <section className="rounded-xl border border-primary/25 bg-black p-5 space-y-3">
                                     <div className="flex items-center gap-2 font-semibold text-white">
                                         <Mic className="h-4 w-4 text-emerald-400" />
                                         <span>Finale Debates & Podcasts</span>
@@ -922,11 +1500,11 @@ export default function OmsSeason() {
                                             {data?.episodes.map((ep) => (
                                                 <div
                                                     key={ep.id}
-                                                    className="rounded-lg border border-zinc-800 bg-zinc-900/50 p-3.5 space-y-1"
+                                                    className="rounded-lg border border-primary/25 bg-black p-3.5 space-y-1"
                                                 >
                                                     <div className="flex items-center justify-between gap-2">
                                                         <span className="font-medium text-white text-sm">{ep.title}</span>
-                                                        <Badge variant="outline" className="border-zinc-700 text-zinc-300">
+                                                        <Badge variant="outline" className="border-primary/30 text-zinc-300">
                                                             {ep.format}
                                                         </Badge>
                                                     </div>
@@ -946,7 +1524,7 @@ export default function OmsSeason() {
                                     )}
                                 </section>
 
-                                <section className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
+                                <section className="rounded-xl border border-primary/25 bg-black p-5 space-y-3">
                                     <div className="flex items-center gap-2 font-semibold text-white">
                                         <Sparkles className="h-4 w-4 text-emerald-400" />
                                         <span>6 Battle Topic Headings</span>
@@ -958,7 +1536,7 @@ export default function OmsSeason() {
                                         {(data?.categories ?? []).map((cat) => (
                                             <div
                                                 key={cat.id}
-                                                className="rounded-lg border border-zinc-800/80 bg-zinc-900/40 px-3 py-2 text-xs text-zinc-300"
+                                                className="rounded-lg border border-primary/25 bg-black px-3 py-2 text-xs text-zinc-300"
                                             >
                                                 {cat.label}
                                             </div>
@@ -967,236 +1545,16 @@ export default function OmsSeason() {
                                 </section>
                             </div>
                         </TabsContent>
-
-                        {isAdmin && (
-                            <TabsContent value="admin" className="space-y-6">
-                                <div className="grid gap-6 lg:grid-cols-3">
-                                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
-                                        <div className="flex items-center gap-2 font-semibold text-white">
-                                            <Shield className="h-4 w-4 text-emerald-400" />
-                                            <span>1. Season Setup</span>
-                                        </div>
-                                        <p className="text-xs text-zinc-400">
-                                            Create a new season (S1, S2, S3, S4) in draft mode.
-                                        </p>
-                                        <div className="flex items-center gap-2">
-                                            <Input
-                                                type="number"
-                                                min={1}
-                                                value={newSeasonNum}
-                                                onChange={(e) => setNewSeasonNum(e.target.value)}
-                                                className="w-24 bg-zinc-900 border-zinc-800"
-                                            />
-                                            <Button
-                                                size="sm"
-                                                disabled={busy}
-                                                onClick={handleCreateSeason}
-                                                className="bg-emerald-500 text-black hover:bg-emerald-400"
-                                            >
-                                                <Plus className="h-3.5 w-3.5 mr-1" />
-                                                Create Season
-                                            </Button>
-                                        </div>
-                                    </div>
-
-                                    {activeSeason && (
-                                        <div className="lg:col-span-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-4">
-                                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                                <div className="flex items-center gap-2 font-semibold text-white">
-                                                    <Users className="h-4 w-4 text-emerald-400" />
-                                                    <span>2. Roster Slots ({data?.members.length ?? 0}/11)</span>
-                                                </div>
-                                                {!activeSeason.lockedAt && (
-                                                    <Button
-                                                        size="sm"
-                                                        disabled={
-                                                            busy ||
-                                                            ((data?.members.length ?? 0) !== 11 &&
-                                                                (data?.members.length ?? 0) !== 10)
-                                                        }
-                                                        onClick={handleLockAndDraw}
-                                                        className="bg-amber-500 text-black hover:bg-amber-400"
-                                                    >
-                                                        <Lock className="h-3.5 w-3.5 mr-1.5" />
-                                                        Lock Roster & Run Draw
-                                                    </Button>
-                                                )}
-                                            </div>
-
-                                            <div className="grid gap-2 sm:grid-cols-2">
-                                                {Array.from({ length: 11 }, (_, idx) => {
-                                                    const m = data?.members[idx];
-                                                    return (
-                                                        <div
-                                                            key={m ? m.id : `empty-${idx}`}
-                                                            className={`flex items-center justify-between rounded-lg border px-3 py-2 text-xs ${
-                                                                m
-                                                                    ? 'border-zinc-800 bg-zinc-900/60 text-zinc-200'
-                                                                    : 'border-dashed border-zinc-800/80 text-zinc-600'
-                                                            }`}
-                                                        >
-                                                            <span className="truncate">
-                                                                <span className="font-mono text-zinc-500 mr-2">
-                                                                    {String(idx + 1).padStart(2, '0')}
-                                                                </span>
-                                                                {m
-                                                                    ? `${m.displayName}${m.username ? ` (@${m.username})` : ''}`
-                                                                    : 'Empty slot'}
-                                                            </span>
-                                                            {m && !activeSeason.lockedAt && (
-                                                                <Button
-                                                                    size="icon"
-                                                                    variant="ghost"
-                                                                    disabled={busy}
-                                                                    onClick={() => handleRemoveMember(m.userId)}
-                                                                    className="h-6 w-6 text-red-400"
-                                                                >
-                                                                    <Trash2 className="h-3 w-3" />
-                                                                </Button>
-                                                            )}
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
-
-                                            {!activeSeason.lockedAt && (
-                                                <div className="space-y-2 border-t border-zinc-800 pt-3">
-                                                    <div className="flex gap-2">
-                                                        <Input
-                                                            placeholder="Search Evergreeners users by name, email, or username..."
-                                                            value={userQuery}
-                                                            onChange={(e) => setUserQuery(e.target.value)}
-                                                            className="bg-zinc-900 border-zinc-800"
-                                                        />
-                                                        <Button
-                                                            variant="outline"
-                                                            onClick={handleSearchUsers}
-                                                            className="border-zinc-800"
-                                                        >
-                                                            Search
-                                                        </Button>
-                                                    </div>
-                                                    {searchResults.length > 0 && (
-                                                        <div className="grid gap-1.5 max-h-48 overflow-y-auto">
-                                                            {searchResults.map((u) => (
-                                                                <div
-                                                                    key={u.id}
-                                                                    className="flex items-center justify-between rounded border border-zinc-800/70 px-3 py-1.5 text-xs"
-                                                                >
-                                                                    <span>
-                                                                        {u.name} ({u.email})
-                                                                    </span>
-                                                                    <Button
-                                                                        size="sm"
-                                                                        variant="ghost"
-                                                                        disabled={busy}
-                                                                        onClick={() => handleAddMember(u.id)}
-                                                                        className="h-7 text-emerald-400"
-                                                                    >
-                                                                        + Add
-                                                                    </Button>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-
-                                {activeSeason && (
-                                    <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-5 space-y-3">
-                                        <div className="flex items-center gap-2 font-semibold text-white">
-                                            <Mic className="h-4 w-4 text-emerald-400" />
-                                            <span>3. Record Finale Episode (+50 XP each)</span>
-                                        </div>
-                                        <div className="grid gap-2 sm:grid-cols-2">
-                                            <select
-                                                value={episodeForm.memberAId}
-                                                onChange={(e) =>
-                                                    setEpisodeForm((p) => ({ ...p, memberAId: e.target.value }))
-                                                }
-                                                className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm"
-                                            >
-                                                <option value="">Select Member A</option>
-                                                {(data?.members ?? []).map((m) => (
-                                                    <option key={m.id} value={m.id}>
-                                                        {m.displayName}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                            <select
-                                                value={episodeForm.memberBId}
-                                                onChange={(e) =>
-                                                    setEpisodeForm((p) => ({ ...p, memberBId: e.target.value }))
-                                                }
-                                                className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm"
-                                            >
-                                                <option value="">Select Member B</option>
-                                                {(data?.members ?? []).map((m) => (
-                                                    <option key={m.id} value={m.id}>
-                                                        {m.displayName}
-                                                    </option>
-                                                ))}
-                                            </select>
-                                        </div>
-                                        <div className="grid gap-2 sm:grid-cols-2">
-                                            <Input
-                                                placeholder="Episode title / shared topic"
-                                                value={episodeForm.title}
-                                                onChange={(e) =>
-                                                    setEpisodeForm((p) => ({ ...p, title: e.target.value }))
-                                                }
-                                                className="bg-zinc-900 border-zinc-800"
-                                            />
-                                            <select
-                                                value={episodeForm.format}
-                                                onChange={(e) =>
-                                                    setEpisodeForm((p) => ({
-                                                        ...p,
-                                                        format: e.target.value as 'debate' | 'podcast',
-                                                    }))
-                                                }
-                                                className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm"
-                                            >
-                                                <option value="podcast">Podcast</option>
-                                                <option value="debate">Debate</option>
-                                            </select>
-                                        </div>
-                                        <div className="flex flex-wrap gap-2">
-                                            <Input
-                                                placeholder="Recording URL (optional)"
-                                                value={episodeForm.recordingUrl}
-                                                onChange={(e) =>
-                                                    setEpisodeForm((p) => ({ ...p, recordingUrl: e.target.value }))
-                                                }
-                                                className="bg-zinc-900 border-zinc-800 flex-1 min-w-[220px]"
-                                            />
-                                            <Button
-                                                size="sm"
-                                                disabled={busy}
-                                                onClick={handleRecordEpisode}
-                                                className="bg-emerald-500 text-black hover:bg-emerald-400"
-                                            >
-                                                Save Episode
-                                            </Button>
-                                        </div>
-                                    </div>
-                                )}
-                            </TabsContent>
-                        )}
                     </Tabs>
                 )}
             </div>
-
-            <Dialog
+             <Dialog
                 open={selectedBattle !== null}
                 onOpenChange={(open) => {
                     if (!open) setSelectedBattleId(null);
                 }}
             >
-                <DialogContent className="bg-zinc-950 border-zinc-800 text-zinc-100 max-w-xl max-h-[90vh] overflow-y-auto">
+                <DialogContent className="bg-black border-primary/25 text-zinc-100 max-w-xl max-h-[90vh] overflow-y-auto">
                     {selectedBattle && (
                         <>
                             <DialogHeader>
@@ -1208,7 +1566,7 @@ export default function OmsSeason() {
                                         {getBattleDisplayStatus(selectedBattle).label}
                                     </Badge>
                                     {selectedBattle.category && (
-                                        <Badge variant="outline" className="border-zinc-700 text-zinc-300">
+                                        <Badge variant="outline" className="border-primary/30 text-zinc-300">
                                             {categoryLabelMap.get(selectedBattle.category) ??
                                                 selectedBattle.category}
                                         </Badge>
@@ -1227,7 +1585,7 @@ export default function OmsSeason() {
 
                             <div className="space-y-4 pt-2">
                                 {selectedBattle.topic && (
-                                    <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 p-3 text-sm">
+                                    <div className="rounded-lg border border-primary/25 bg-black p-3 text-sm">
                                         <div className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1">
                                             Battle Topic
                                         </div>
@@ -1252,13 +1610,16 @@ export default function OmsSeason() {
                                                               ? selectedBattle.memberA?.displayName
                                                               : selectedBattle.memberB?.displayName
                                                       }`
-                                                    : 'Tie'}
+                                                    : 'Tie — no win bonus'}
                                             </span>
+                                        </div>
+                                        <div className="text-[11px] text-zinc-500">
+                                            Judge scores submitted: {selectedBattle.scores.length}/2
                                         </div>
                                         {selectedBattle.scores.map((s) => (
                                             <div
                                                 key={s.id}
-                                                className="border-t border-zinc-800/70 pt-2 text-xs text-zinc-400"
+                                                className="border-t border-primary/20 pt-2 text-xs text-zinc-400"
                                             >
                                                 <span className="font-medium text-zinc-200">{s.judgeName}</span>{' '}
                                                 ({s.memberAScore} / {s.memberBScore}): {s.feedback}
@@ -1268,29 +1629,157 @@ export default function OmsSeason() {
                                 )}
 
                                 {selectedBattle.status === 'forfeit' && (
-                                    <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">
-                                        Forfeit recorded. Winner:{' '}
-                                        {selectedBattle.winnerMemberId === selectedBattle.memberAId
-                                            ? selectedBattle.memberA?.displayName
-                                            : selectedBattle.memberB?.displayName}
+                                    <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300 space-y-1">
+                                        <div className="font-semibold text-red-200">
+                                            Forfeit recorded
+                                        </div>
+                                        <div>
+                                            Forfeited by:{' '}
+                                            {getParticipantName(
+                                                selectedBattle.forfeitedByMemberId,
+                                                selectedBattle.memberAId,
+                                                selectedBattle.memberBId,
+                                                selectedBattle.memberA?.displayName ?? 'Member A',
+                                                selectedBattle.memberB?.displayName ?? 'Member B'
+                                            )}
+                                        </div>
+                                        <div>
+                                            Winner:{' '}
+                                            {getParticipantName(
+                                                selectedBattle.winnerMemberId,
+                                                selectedBattle.memberAId,
+                                                selectedBattle.memberBId,
+                                                selectedBattle.memberA?.displayName ?? 'Member A',
+                                                selectedBattle.memberB?.displayName ?? 'Member B'
+                                            )}
+                                        </div>
                                     </div>
                                 )}
 
-                                {modalIsPicker &&
+                                {isSeasonCompleted && (
+                                    <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200 flex items-center gap-2">
+                                        <Lock className="h-3.5 w-3.5 shrink-0" />
+                                        <span>
+                                            This season is completed. Topics, scheduling, scoring, and forfeits are locked.
+                                        </span>
+                                    </div>
+                                )}
+
+                                {!isSeasonCompleted &&
+                                    modalIsPicker &&
                                     selectedBattle.status !== 'completed' &&
                                     selectedBattle.status !== 'forfeit' &&
                                     selectedBattle.topicStatus !== 'approved' && (
-                                        <div className="space-y-2.5 border-t border-zinc-800 pt-3">
-                                            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                                Submit Topic & Category
-                                            </h3>
+                                        <div className="space-y-3 border-t border-primary/25 pt-3">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                                    Submit Topic & Category
+                                                </h3>
+                                                {topicGuardrail && (
+                                                    <Badge
+                                                        variant="outline"
+                                                        className={
+                                                            topicGuardrail.level === 'met'
+                                                                ? 'border-emerald-500/40 text-emerald-300'
+                                                                : topicGuardrail.level === 'critical'
+                                                                ? 'border-amber-500/50 bg-amber-500/10 text-amber-300'
+                                                                : 'border-primary/30 text-zinc-300'
+                                                        }
+                                                    >
+                                                        {topicGuardrail.coveredCount}/
+                                                        {topicGuardrail.minRequired} categories covered
+                                                    </Badge>
+                                                )}
+                                            </div>
+
+                                            {topicGuardrail && topicGuardrail.warningMessage && (
+                                                <div
+                                                    className={`rounded-lg border p-3 text-xs flex items-start gap-2 ${
+                                                        topicGuardrail.level === 'critical'
+                                                            ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+                                                            : 'border-sky-500/30 bg-sky-500/10 text-sky-200'
+                                                    }`}
+                                                >
+                                                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                                                    <span>{topicGuardrail.warningMessage}</span>
+                                                </div>
+                                            )}
+
+                                            {topicGuardrail && (
+                                                <div className="space-y-1.5">
+                                                    <div className="text-[11px] text-zinc-400">
+                                                        Category coverage for{' '}
+                                                        <strong className="text-zinc-200">
+                                                            {selectedBattle.topicPicker?.displayName ??
+                                                                'Topic Picker'}
+                                                        </strong>{' '}
+                                                        — click an uncovered heading (highlighted) to select:
+                                                    </div>
+                                                    <div className="grid gap-1.5 sm:grid-cols-2">
+                                                        {(data?.categories ?? []).map((cat) => {
+                                                            const isCovered =
+                                                                topicGuardrail.coveredCategoryIds.includes(
+                                                                    cat.id
+                                                                );
+                                                            const isSelected =
+                                                                topicForm.category === cat.id;
+                                                            return (
+                                                                <button
+                                                                    key={cat.id}
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setTopicForm((p) => ({
+                                                                            ...p,
+                                                                            category: cat.id,
+                                                                        }))
+                                                                    }
+                                                                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
+                                                                        isSelected
+                                                                            ? 'border-emerald-400 bg-emerald-500/20 text-white'
+                                                                            : !isCovered
+                                                                            ? 'border-emerald-500/30 bg-emerald-500/5 text-emerald-100 hover:border-emerald-400/60'
+                                                                            : 'border-primary/25 bg-black text-zinc-500 hover:border-primary/30'
+                                                                    }`}
+                                                                >
+                                                                    <span className="truncate">
+                                                                        {cat.label}
+                                                                    </span>
+                                                                    <span
+                                                                        className={`shrink-0 text-[10px] font-medium ${
+                                                                            isCovered
+                                                                                ? 'text-zinc-500'
+                                                                                : 'text-emerald-300'
+                                                                        }`}
+                                                                    >
+                                                                        {isCovered
+                                                                            ? 'Covered'
+                                                                            : 'Uncovered'}
+                                                                    </span>
+                                                                </button>
+                                                            );
+                                                        })}
+                                                    </div>
+                                                </div>
+                                            )}
+
+                                            {topicGuardrail &&
+                                                topicGuardrail.categoriesNeeded > 0 &&
+                                                topicForm.category &&
+                                                topicGuardrail.coveredCategoryIds.includes(
+                                                    topicForm.category
+                                                ) && (
+                                                    <p className="text-[11px] text-amber-300">
+                                                        Note: you have already covered this category. Pick one of the highlighted uncovered categories to count toward the 3-category requirement.
+                                                    </p>
+                                                )}
+
                                             <Input
                                                 placeholder="Enter battle topic..."
                                                 value={topicForm.topic}
                                                 onChange={(e) =>
                                                     setTopicForm((p) => ({ ...p, topic: e.target.value }))
                                                 }
-                                                className="bg-zinc-900 border-zinc-800"
+                                                className="bg-black border-primary/25"
                                             />
                                             <div className="grid gap-2 sm:grid-cols-2">
                                                 <select
@@ -1298,13 +1787,20 @@ export default function OmsSeason() {
                                                     onChange={(e) =>
                                                         setTopicForm((p) => ({ ...p, category: e.target.value }))
                                                     }
-                                                    className="h-10 rounded-md border border-zinc-800 bg-zinc-900 px-3 text-sm text-zinc-200"
+                                                    className="h-10 rounded-md border border-primary/25 bg-black px-3 text-sm text-zinc-200"
                                                 >
-                                                    {(data?.categories ?? []).map((cat) => (
-                                                        <option key={cat.id} value={cat.id}>
-                                                            {cat.label}
-                                                        </option>
-                                                    ))}
+                                                    {(data?.categories ?? []).map((cat) => {
+                                                        const isCovered =
+                                                            topicGuardrail?.coveredCategoryIds.includes(
+                                                                cat.id
+                                                            ) ?? false;
+                                                        return (
+                                                            <option key={cat.id} value={cat.id}>
+                                                                {cat.label} (
+                                                                {isCovered ? 'Covered' : 'Uncovered'})
+                                                            </option>
+                                                        );
+                                                    })}
                                                 </select>
                                                 <Input
                                                     type="datetime-local"
@@ -1315,7 +1811,7 @@ export default function OmsSeason() {
                                                             scheduledAt: e.target.value,
                                                         }))
                                                     }
-                                                    className="bg-zinc-900 border-zinc-800 text-xs"
+                                                    className="bg-black border-primary/25 text-xs"
                                                 />
                                             </div>
                                             <Button
@@ -1329,10 +1825,11 @@ export default function OmsSeason() {
                                         </div>
                                     )}
 
-                                {(modalIsJudge || isAdmin) &&
+                                {!isSeasonCompleted &&
+                                    (modalIsJudge || isAdmin) &&
                                     selectedBattle.status !== 'completed' &&
                                     selectedBattle.status !== 'forfeit' && (
-                                        <div className="space-y-3 border-t border-zinc-800 pt-3">
+                                        <div className="space-y-3 border-t border-primary/25 pt-3">
                                             {selectedBattle.topicStatus === 'submitted' && (
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <Button
@@ -1362,6 +1859,22 @@ export default function OmsSeason() {
                                                     <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                                                         Judge Scoring (0–100)
                                                     </h3>
+                                                    {selectedBattle.scores.length > 0 && (
+                                                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-black px-3 py-2 text-xs text-zinc-400">
+                                                            <span>
+                                                                Judge scores submitted:{' '}
+                                                                {selectedBattle.scores.length}/2
+                                                            </span>
+                                                            {myBattleScore && (
+                                                                <span className="text-emerald-400">
+                                                                    Your score is saved
+                                                                    {selectedBattle.scores.length < 2
+                                                                        ? ' — waiting for the other judge'
+                                                                        : ''}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )}
                                                     <div className="grid gap-2 sm:grid-cols-2">
                                                         <Input
                                                             type="number"
@@ -1375,7 +1888,7 @@ export default function OmsSeason() {
                                                                     scoreA: e.target.value,
                                                                 }))
                                                             }
-                                                            className="bg-zinc-900 border-zinc-800"
+                                                            className="bg-black border-primary/25"
                                                         />
                                                         <Input
                                                             type="number"
@@ -1389,11 +1902,11 @@ export default function OmsSeason() {
                                                                     scoreB: e.target.value,
                                                                 }))
                                                             }
-                                                            className="bg-zinc-900 border-zinc-800"
+                                                            className="bg-black border-primary/25"
                                                         />
                                                     </div>
                                                     <Textarea
-                                                        placeholder="Short feedback for both challengers..."
+                                                        placeholder="Short feedback for both challengers (challenge the idea, not the person)..."
                                                         value={scoreForm.feedback}
                                                         onChange={(e) =>
                                                             setScoreForm((p) => ({
@@ -1401,7 +1914,7 @@ export default function OmsSeason() {
                                                                 feedback: e.target.value,
                                                             }))
                                                         }
-                                                        className="bg-zinc-900 border-zinc-800 min-h-[80px]"
+                                                        className="bg-black border-primary/25 min-h-[80px]"
                                                     />
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <Button
@@ -1411,35 +1924,106 @@ export default function OmsSeason() {
                                                             className="bg-emerald-500 text-black hover:bg-emerald-400"
                                                         >
                                                             <Gavel className="h-3.5 w-3.5 mr-1.5" />
-                                                            Save Judge Score
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            disabled={busy}
-                                                            onClick={() => handleForfeit(selectedBattle.memberAId)}
-                                                            className="text-xs text-red-400 hover:text-red-300"
-                                                        >
-                                                            Forfeit: {selectedBattle.memberA?.displayName}
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="ghost"
-                                                            disabled={busy}
-                                                            onClick={() => handleForfeit(selectedBattle.memberBId)}
-                                                            className="text-xs text-red-400 hover:text-red-300"
-                                                        >
-                                                            Forfeit: {selectedBattle.memberB?.displayName}
+                                                            {myBattleScore
+                                                                ? 'Update Judge Score'
+                                                                : 'Save Judge Score'}
                                                         </Button>
                                                     </div>
                                                 </div>
                                             )}
+
+                                            {(modalIsJudge || isAdmin) && (
+                                                <div className="space-y-2 border-t border-primary/20 pt-2.5">
+                                                    <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                                                        Record Forfeit
+                                                    </div>
+                                                    {forfeitConfirmMemberId === null ? (
+                                                        <div className="space-y-1.5">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        setForfeitConfirmMemberId(
+                                                                            selectedBattle.memberAId
+                                                                        )
+                                                                    }
+                                                                    className="text-xs text-red-400 hover:text-red-300"
+                                                                >
+                                                                    Forfeit:{' '}
+                                                                    {selectedBattle.memberA?.displayName ??
+                                                                        'Member A'}
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="ghost"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        setForfeitConfirmMemberId(
+                                                                            selectedBattle.memberBId
+                                                                        )
+                                                                    }
+                                                                    className="text-xs text-red-400 hover:text-red-300"
+                                                                >
+                                                                    Forfeit:{' '}
+                                                                    {selectedBattle.memberB?.displayName ??
+                                                                        'Member B'}
+                                                                </Button>
+                                                            </div>
+                                                            <p className="text-[11px] text-zinc-500">
+                                                                Admin/judge override for real emergencies
+                                                                (e.g. a challenger misses their rescheduled
+                                                                date).
+                                                            </p>
+                                                        </div>
+                                                    ) : (
+                                                        <div className="space-y-2 rounded-lg border border-red-500/30 bg-red-500/5 p-3">
+                                                            <p className="text-xs text-red-200">
+                                                                Record a forfeit for{' '}
+                                                                <strong>{forfeitTargetName}</strong>?{' '}
+                                                                {forfeitWinnerName} will be marked winner;
+                                                                {forfeitTargetName} will receive no XP.
+                                                                Only use this after a missed rescheduled
+                                                                date, or as an admin/judge override for a
+                                                                real emergency.
+                                                            </p>
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <Button
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        setForfeitConfirmMemberId(null)
+                                                                    }
+                                                                    className="border-primary/30 text-zinc-300"
+                                                                >
+                                                                    Cancel
+                                                                </Button>
+                                                                <Button
+                                                                    size="sm"
+                                                                    disabled={busy}
+                                                                    onClick={() =>
+                                                                        handleForfeit(
+                                                                            forfeitConfirmMemberId
+                                                                        )
+                                                                    }
+                                                                    className="bg-red-500 text-black hover:bg-red-400"
+                                                                >
+                                                                    Confirm Forfeit
+                                                                </Button>
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     )}
-                                {(modalIsParticipant || modalIsJudge || isAdmin) &&
+                                {!isSeasonCompleted &&
+                                    (modalIsParticipant || modalIsJudge || isAdmin) &&
                                     selectedBattle.status !== 'completed' &&
                                     selectedBattle.status !== 'forfeit' && (
-                                        <div className="space-y-2 border-t border-zinc-800 pt-3">
+                                        <div className="space-y-2 border-t border-primary/25 pt-3">
                                             <div className="flex items-center justify-between text-xs text-zinc-400">
                                                 <span className="font-semibold uppercase tracking-wider">
                                                     Schedule & Early Reschedule
@@ -1453,7 +2037,7 @@ export default function OmsSeason() {
                                                     type="datetime-local"
                                                     value={scheduleInput}
                                                     onChange={(e) => setScheduleInput(e.target.value)}
-                                                    className="bg-zinc-900 border-zinc-800 w-auto text-xs"
+                                                    className="bg-black border-primary/25 w-auto text-xs"
                                                 />
                                                 <Button
                                                     size="sm"
@@ -1465,7 +2049,7 @@ export default function OmsSeason() {
                                                             !isAdmin)
                                                     }
                                                     onClick={handleUpdateSchedule}
-                                                    className="border-zinc-700 text-zinc-200"
+                                                    className="border-primary/30 text-zinc-200"
                                                 >
                                                     <Calendar className="h-3.5 w-3.5 mr-1.5" />
                                                     {selectedBattle.scheduledAt

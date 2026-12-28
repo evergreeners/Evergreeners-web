@@ -1,0 +1,221 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+    createOmsNotifier,
+    type OmsNotifiableUser,
+} from './oms-notifications.js';
+import type { NotificationInput } from './notifications.js';
+
+function createTestNotifier(options?: {
+    users?: OmsNotifiableUser[];
+    failEmail?: boolean;
+    failUserLookup?: boolean;
+}) {
+    const inApp: Array<{ userId: string; input: NotificationInput }> = [];
+    const emailsSent: Array<{ kind: string; payload: Record<string, unknown> }> = [];
+
+    const users: OmsNotifiableUser[] = options?.users ?? [
+        {
+            id: 'u1',
+            name: 'Alice Dev',
+            username: 'alice',
+            email: 'alice@evergreeners.dev',
+            emailNotifications: true,
+        },
+        {
+            id: 'u2',
+            name: 'Bob Dev',
+            username: 'bob',
+            email: 'bob@evergreeners.dev',
+            emailNotifications: false,
+        },
+        {
+            id: 'u3',
+            name: 'Carol Judge',
+            username: 'carol',
+            email: 'carol@evergreeners.dev',
+            emailNotifications: true,
+        },
+    ];
+
+    const recordEmail = (kind: string) => async (payload: unknown) => {
+        if (options?.failEmail) {
+            throw new Error('Resend API outage');
+        }
+        emailsSent.push({ kind, payload: payload as Record<string, unknown> });
+    };
+
+    const notifier = createOmsNotifier({
+        appUrl: 'https://evergreeners.dev',
+        createNotification: async (userId, input) => {
+            inApp.push({ userId, input });
+        },
+        loadUsersByIds: async (ids) => {
+            if (options?.failUserLookup) {
+                throw new Error('Database timeout');
+            }
+            return users.filter((u) => ids.includes(u.id));
+        },
+        emails: {
+            sendSeasonDrawn: recordEmail('season_drawn'),
+            sendTopicSubmitted: recordEmail('topic_submitted'),
+            sendTopicReviewed: recordEmail('topic_reviewed'),
+            sendBattleResult: recordEmail('battle_result'),
+            sendRedemptionReviewed: recordEmail('redemption_reviewed'),
+        },
+    });
+
+    return { notifier, inApp, emailsSent };
+}
+
+describe('OMS in-app and email notifications', () => {
+    it('notifies all roster members on season draw and only emails opted-in users', async () => {
+        const { notifier, inApp, emailsSent } = createTestNotifier();
+
+        await notifier.notifySeasonDrawn({
+            seasonName: 'Season 1',
+            pairingsCount: 25,
+            memberUserIds: ['u1', 'u2', 'u1'],
+        });
+
+        assert.equal(inApp.length, 2);
+        assert.deepEqual(
+            inApp.map((n) => n.userId),
+            ['u1', 'u2']
+        );
+        assert.equal(inApp[0].input.type, 'oms');
+        assert.equal(inApp[0].input.link, '/oms/season');
+        assert.match(inApp[0].input.message, /25 OMS battle fixtures/);
+
+        // Only u1 opted in (emailNotifications === true).
+        assert.equal(emailsSent.length, 1);
+        assert.equal(emailsSent[0].kind, 'season_drawn');
+        assert.equal(emailsSent[0].payload.to, 'alice@evergreeners.dev');
+    });
+
+    it('notifies assigned judges when a topic is submitted and participants when reviewed', async () => {
+        const { notifier, inApp, emailsSent } = createTestNotifier();
+
+        await notifier.notifyTopicSubmitted({
+            topic: 'Should AI agents replace code review?',
+            category: 'tech_innovation',
+            submittedByName: 'Alice Dev',
+            judgeUserIds: ['u2', 'u3'],
+        });
+
+        assert.deepEqual(
+            inApp.map((n) => n.userId),
+            ['u2', 'u3']
+        );
+        assert.match(inApp[0].input.message, /Should AI agents replace code review/);
+        assert.equal(emailsSent.length, 1);
+        assert.equal(emailsSent[0].kind, 'topic_submitted');
+        assert.equal(emailsSent[0].payload.to, 'carol@evergreeners.dev');
+
+        inApp.length = 0;
+        emailsSent.length = 0;
+
+        await notifier.notifyTopicReviewed({
+            topic: 'Should AI agents replace code review?',
+            decision: 'changes_requested',
+            reviewerName: 'Carol Judge',
+            participantUserIds: ['u1', 'u2'],
+        });
+
+        assert.deepEqual(
+            inApp.map((n) => n.userId),
+            ['u1', 'u2']
+        );
+        assert.match(inApp[0].input.title, /revisions requested/i);
+        assert.equal(emailsSent.length, 1);
+        assert.equal(emailsSent[0].kind, 'topic_reviewed');
+        assert.equal(emailsSent[0].payload.decision, 'changes_requested');
+    });
+
+    it('notifies both participants with final average and feedback on battle scored and forfeit', async () => {
+        const { notifier, inApp, emailsSent } = createTestNotifier();
+
+        await notifier.notifyBattleScored({
+            topic: 'Monoliths vs Microservices',
+            memberAName: 'Alice Dev',
+            memberBName: 'Bob Dev',
+            memberAAvgScore: 88.5,
+            memberBAvgScore: 81.0,
+            winnerName: 'Alice Dev',
+            isTie: false,
+            feedbackItems: [
+                { judgeName: 'Carol Judge', feedback: 'Clear architecture tradeoffs.' },
+            ],
+            participantUserIds: ['u1', 'u2'],
+        });
+
+        assert.equal(inApp.length, 2);
+        assert.match(inApp[0].input.message, /88\.5/);
+        assert.match(inApp[0].input.message, /81\.0/);
+        assert.match(inApp[0].input.message, /Clear architecture tradeoffs/);
+        assert.equal(emailsSent.length, 1);
+        assert.equal(emailsSent[0].kind, 'battle_result');
+        assert.equal(emailsSent[0].payload.outcome, 'scored');
+
+        inApp.length = 0;
+        emailsSent.length = 0;
+
+        await notifier.notifyBattleForfeit({
+            topic: 'Monoliths vs Microservices',
+            memberAName: 'Alice Dev',
+            memberBName: 'Bob Dev',
+            winnerName: 'Alice Dev',
+            forfeitedByName: 'Bob Dev',
+            participantUserIds: ['u1', 'u2'],
+        });
+
+        assert.equal(inApp.length, 2);
+        assert.match(inApp[0].input.message, /wins by forfeit/i);
+        assert.equal(emailsSent.length, 1);
+        assert.equal(emailsSent[0].payload.outcome, 'forfeit');
+    });
+
+    it('notifies requesting member on redemption approval and rejection', async () => {
+        const { notifier, inApp, emailsSent } = createTestNotifier();
+
+        await notifier.notifyRedemptionReviewed({
+            userId: 'u1',
+            rewardName: 'OMS Classic Hoodie',
+            xpCost: 300,
+            decision: 'approved',
+            note: 'Ready for pickup',
+        });
+
+        assert.equal(inApp.length, 1);
+        assert.equal(inApp[0].userId, 'u1');
+        assert.equal(inApp[0].input.link, '/oms/rewards');
+        assert.match(inApp[0].input.message, /-300 OMS XP/);
+        assert.equal(emailsSent.length, 1);
+        assert.equal(emailsSent[0].kind, 'redemption_reviewed');
+        assert.equal(emailsSent[0].payload.decision, 'approved');
+    });
+
+    it('swallows email delivery and user lookup errors without throwing', async () => {
+        const failingEmail = createTestNotifier({ failEmail: true });
+        await assert.doesNotReject(async () => {
+            await failingEmail.notifier.notifyRedemptionReviewed({
+                userId: 'u1',
+                rewardName: 'OMS Hoodie',
+                xpCost: 300,
+                decision: 'rejected',
+            });
+        });
+        assert.equal(failingEmail.inApp.length, 1);
+        assert.equal(failingEmail.emailsSent.length, 0);
+
+        const failingLookup = createTestNotifier({ failUserLookup: true });
+        await assert.doesNotReject(async () => {
+            await failingLookup.notifier.notifySeasonDrawn({
+                seasonName: 'Season 2',
+                pairingsCount: 20,
+                memberUserIds: ['u1'],
+            });
+        });
+        assert.equal(failingLookup.inApp.length, 1);
+    });
+});

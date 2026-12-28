@@ -2831,4 +2831,461 @@ export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
     }
 }
 
+// ─── OMS (Open Minds Society) Lifecycle Emails ────────────────────────────────
+
+function escapeOmsHtml(value: string): string {
+    return value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+interface OmsEmailBaseOptions {
+    to: string;
+    name: string;
+    badge: string;
+    subject: string;
+    heading: string;
+    introHtml: string;
+    detailHtml?: string;
+    ctaLabel: string;
+    ctaUrl: string;
+    logLabel: string;
+}
+
+async function sendOmsEmailBase(opts: OmsEmailBaseOptions) {
+    const body = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td style="padding-bottom:12px;">
+            <span style="display:inline-block;padding:4px 10px;border-radius:12px;background-color:#ecfdf5;font-family:ui-monospace,'SF Mono',monospace;font-size:11px;font-weight:600;color:#059669;letter-spacing:0.05em;text-transform:uppercase;">
+              ${escapeOmsHtml(opts.badge)}
+            </span>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding-bottom:12px;">
+            <h1 class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:22px;font-weight:700;color:#09090b;letter-spacing:-0.4px;line-height:1.3;">
+              ${escapeOmsHtml(opts.heading)}
+            </h1>
+          </td>
+        </tr>
+        <tr>
+          <td style="padding-bottom:4px;">
+            <p class="text-body" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;color:#52525b;line-height:1.7;">
+              ${opts.introHtml}
+            </p>
+          </td>
+        </tr>
+        ${opts.detailHtml ? `${divider}<tr><td style="padding-bottom:24px;">${opts.detailHtml}</td></tr>` : divider}
+        <tr>
+          <td>
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+              <tr>
+                <td style="background-color:#10b981;border-radius:7px;">
+                  <a href="${escapeOmsHtml(opts.ctaUrl)}" style="display:inline-block;padding:11px 22px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:600;color:#ffffff;text-decoration:none;letter-spacing:-0.1px;">
+                    ${escapeOmsHtml(opts.ctaLabel)}
+                  </a>
+                </td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+      </table>`;
+
+    try {
+        const result = await getResend().emails.send({
+            from: FROM_EMAIL,
+            to: opts.to,
+            subject: opts.subject,
+            html: emailShell(body),
+        });
+        console.log(`OMS ${opts.logLabel} email sent to ${opts.to}:`, result.data?.id);
+        return result;
+    } catch (err) {
+        console.error(`Failed to send OMS ${opts.logLabel} email to ${opts.to}:`, err);
+        throw err;
+    }
+}
+
+export interface OmsInviteEmailOptions {
+    to: string;
+    name: string;
+    invitedByName: string;
+    seasonName?: string | null;
+    inviteUrl: string;
+}
+
+export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
+    const firstName = escapeOmsHtml(opts.name?.split(' ')[0] || 'there');
+    const inviter = escapeOmsHtml(opts.invitedByName);
+    const seasonLine = opts.seasonName
+        ? `for <strong style="color:#09090b;">${escapeOmsHtml(opts.seasonName)}</strong>`
+        : 'to join the current circle';
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>You're invited to Open Minds Society</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap" rel="stylesheet" />
+</head>
+<body style="margin:0;padding:0;background-color:#ffffff;color:#09090b;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e4e7;">
+          <tr>
+            <td style="padding:36px 32px 32px;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                <!-- Handwritten Wordmark -->
+                <tr>
+                  <td align="center" style="padding-bottom:16px;">
+                    <span style="font-family:'Caveat','Segoe Script','Apple Chancery','Brush Script MT',cursive;font-size:34px;font-weight:700;color:#09090b;line-height:1.1;">
+                      Open Minds <span style="color:#10b981;">Society</span>
+                    </span>
+                  </td>
+                </tr>
+                <!-- Pill Badge -->
+                <tr>
+                  <td align="center" style="padding-bottom:20px;">
+                    <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:#ecfdf5;border:1px solid #a7f3d0;font-family:ui-monospace,'SF Mono',Menlo,monospace;font-size:11px;font-weight:700;color:#059669;letter-spacing:0.08em;text-transform:uppercase;">
+                      Evergreeners Circle &middot; Invitation
+                    </span>
+                  </td>
+                </tr>
+                <!-- Headline -->
+                <tr>
+                  <td align="center" style="padding-bottom:12px;">
+                    <h1 style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:26px;font-weight:700;color:#09090b;line-height:1.25;letter-spacing:-0.025em;">
+                      You&apos;re invited, ${firstName}.
+                    </h1>
+                  </td>
+                </tr>
+                <!-- Body Copy (No ID badge shown in email) -->
+                <tr>
+                  <td align="center" style="padding-bottom:28px;">
+                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#52525b;max-width:410px;">
+                      <strong style="color:#09090b;">${inviter}</strong> invited your Evergreeners account ${seasonLine}. Open your invitation below to link your account and claim your member pass.
+                    </p>
+                  </td>
+                </tr>
+                <!-- Evergreeners Green CTA -->
+                <tr>
+                  <td align="center" style="padding-bottom:24px;">
+                    <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                      <tr>
+                        <td style="background-color:#10b981;border-radius:10px;">
+                          <a href="${escapeOmsHtml(opts.inviteUrl)}" style="display:inline-block;padding:13px 28px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;color:#ffffff;text-decoration:none;letter-spacing:-0.01em;">
+                            Open Your Invitation &rarr;
+                          </a>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+                <!-- Footer Note -->
+                <tr>
+                  <td align="center" style="border-top:1px solid #f4f4f5;padding-top:20px;">
+                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#71717a;line-height:1.5;">
+                      Sign in with your existing Evergreeners account &mdash; no separate signup needed.
+                    </p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    try {
+        const result = await getResend().emails.send({
+            from: FROM_EMAIL,
+            to: opts.to,
+            subject: `You're invited to Open Minds Society`,
+            html,
+        });
+        console.log(`OMS member invite email sent to ${opts.to}:`, result.data?.id);
+        return result;
+    } catch (err) {
+        console.error(`Failed to send OMS member invite email to ${opts.to}:`, err);
+        throw err;
+    }
+}
+
+export interface OmsSeasonDrawnEmailOptions {
+    to: string;
+    name: string;
+    seasonName: string;
+    pairingsCount: number;
+    seasonUrl?: string;
+}
+
+export async function sendOmsSeasonDrawnEmail(opts: OmsSeasonDrawnEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'OMS Season Draw',
+        subject: `${opts.seasonName} fixtures are live`,
+        heading: `${opts.seasonName} is drawn, ${firstName}!`,
+        introHtml: `The roster is locked and <strong>${opts.pairingsCount} battle fixtures</strong> are now live. Check your matchups, topic-picking assignments, and judging duties.`,
+        ctaLabel: 'View OMS Fixtures →',
+        ctaUrl: seasonUrl,
+        logLabel: 'season drawn',
+    });
+}
+
+export interface OmsTopicSubmittedEmailOptions {
+    to: string;
+    name: string;
+    topic: string;
+    categoryLabel: string;
+    submittedBy: string;
+    seasonUrl?: string;
+}
+
+export async function sendOmsTopicSubmittedEmail(opts: OmsTopicSubmittedEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              ${escapeOmsHtml(opts.categoryLabel)}
+            </p>
+            <p class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#09090b;line-height:1.5;">
+              &ldquo;${escapeOmsHtml(opts.topic)}&rdquo;
+            </p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'OMS Judge Review',
+        subject: `Topic ready for your review: ${opts.topic}`,
+        heading: `Topic awaiting review, ${firstName}`,
+        introHtml: `<strong>${escapeOmsHtml(opts.submittedBy)}</strong> submitted a battle topic for a fixture you are assigned to judge. Please approve it or request revisions.`,
+        detailHtml,
+        ctaLabel: 'Review Topic →',
+        ctaUrl: seasonUrl,
+        logLabel: 'topic submitted',
+    });
+}
+
+export interface OmsTopicReviewedEmailOptions {
+    to: string;
+    name: string;
+    topic: string;
+    decision: 'approved' | 'changes_requested';
+    reviewerName: string;
+    seasonUrl?: string;
+}
+
+export async function sendOmsTopicReviewedEmail(opts: OmsTopicReviewedEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const approved = opts.decision === 'approved';
+
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              ${approved ? 'Approved Topic' : 'Revision Requested'}
+            </p>
+            <p class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#09090b;line-height:1.5;">
+              &ldquo;${escapeOmsHtml(opts.topic)}&rdquo;
+            </p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: approved ? 'OMS Topic Approved' : 'OMS Topic Revision',
+        subject: approved
+            ? `OMS topic approved: ${opts.topic}`
+            : `Revisions requested on OMS topic: ${opts.topic}`,
+        heading: approved
+            ? `Your battle topic is approved, ${firstName}`
+            : `Topic revisions requested, ${firstName}`,
+        introHtml: approved
+            ? `<strong>${escapeOmsHtml(opts.reviewerName)}</strong> approved your battle topic. You're all set to schedule and debate.`
+            : `<strong>${escapeOmsHtml(opts.reviewerName)}</strong> requested revisions on your battle topic. Update and resubmit it on the OMS season board.`,
+        detailHtml,
+        ctaLabel: 'Open OMS Season →',
+        ctaUrl: seasonUrl,
+        logLabel: approved ? 'topic approved' : 'topic revision requested',
+    });
+}
+
+export interface OmsBattleResultEmailOptions {
+    to: string;
+    name: string;
+    topic?: string | null;
+    outcome: 'scored' | 'forfeit';
+    memberAName: string;
+    memberBName: string;
+    memberAAvgScore?: number;
+    memberBAvgScore?: number;
+    winnerName?: string | null;
+    isTie?: boolean;
+    forfeitedByName?: string | null;
+    feedbackItems?: Array<{ judgeName: string; feedback: string }>;
+    seasonUrl?: string;
+}
+
+export async function sendOmsBattleResultEmail(opts: OmsBattleResultEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+
+    if (opts.outcome === 'forfeit') {
+        const winnerText = opts.winnerName
+            ? `<strong>${escapeOmsHtml(opts.winnerName)}</strong> wins by forfeit.`
+            : 'The battle was recorded as a forfeit.';
+        const forfeitNote = opts.forfeitedByName
+            ? `${escapeOmsHtml(opts.forfeitedByName)} forfeited the match. `
+            : '';
+
+        return sendOmsEmailBase({
+            to: opts.to,
+            name: opts.name,
+            badge: 'OMS Battle Forfeit',
+            subject: `OMS battle result: ${opts.memberAName} vs ${opts.memberBName} (Forfeit)`,
+            heading: `Battle result recorded, ${firstName}`,
+            introHtml: `${forfeitNote}${winnerText}${opts.topic ? ` Topic: &ldquo;${escapeOmsHtml(opts.topic)}&rdquo;.` : ''}`,
+            ctaLabel: 'View OMS Season →',
+            ctaUrl: seasonUrl,
+            logLabel: 'battle forfeit',
+        });
+    }
+
+    const scoreA = opts.memberAAvgScore ?? 0;
+    const scoreB = opts.memberBAvgScore ?? 0;
+    const verdict = opts.isTie
+        ? 'The battle ended in a tie — both participants earned finish XP.'
+        : opts.winnerName
+        ? `<strong>${escapeOmsHtml(opts.winnerName)}</strong> won the battle.`
+        : 'Final judge scores are in.';
+
+    const feedbackBlock =
+        opts.feedbackItems && opts.feedbackItems.length > 0
+            ? opts.feedbackItems
+                  .map(
+                      (item) => `
+                  <div style="margin-top:10px;padding-top:10px;border-top:1px solid #e4e4e7;">
+                    <p class="stat-label" style="margin:0 0 4px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:#a1a1aa;">
+                      ${escapeOmsHtml(item.judgeName)}
+                    </p>
+                    <p class="text-body" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;color:#52525b;line-height:1.6;">
+                      ${escapeOmsHtml(item.feedback)}
+                    </p>
+                  </div>`
+                  )
+                  .join('')
+            : '';
+
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 8px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              Final Average Scores
+            </p>
+            <p class="text-heading" style="margin:0;font-family:ui-monospace,'SF Mono','Fira Code',monospace;font-size:16px;font-weight:700;color:#09090b;">
+              ${escapeOmsHtml(opts.memberAName)}: <span style="color:#10b981;">${scoreA.toFixed(1)}</span>
+              &nbsp;&middot;&nbsp;
+              ${escapeOmsHtml(opts.memberBName)}: <span style="color:#10b981;">${scoreB.toFixed(1)}</span>
+            </p>
+            ${feedbackBlock}
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'OMS Battle Scored',
+        subject: `OMS battle scored: ${opts.memberAName} (${scoreA.toFixed(1)}) vs ${opts.memberBName} (${scoreB.toFixed(1)})`,
+        heading: `Your OMS battle has been scored, ${firstName}`,
+        introHtml: `${verdict}${opts.topic ? ` Topic: &ldquo;${escapeOmsHtml(opts.topic)}&rdquo;.` : ''}`,
+        detailHtml,
+        ctaLabel: 'View Full Breakdown →',
+        ctaUrl: seasonUrl,
+        logLabel: 'battle scored',
+    });
+}
+
+export interface OmsRedemptionReviewedEmailOptions {
+    to: string;
+    name: string;
+    rewardName: string;
+    xpCost: number;
+    decision: 'approved' | 'rejected';
+    note?: string | null;
+    rewardsUrl?: string;
+}
+
+export async function sendOmsRedemptionReviewedEmail(opts: OmsRedemptionReviewedEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const rewardsUrl = opts.rewardsUrl || `${APP_URL}/oms/rewards`;
+    const approved = opts.decision === 'approved';
+
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              ${approved ? `Approved (-${opts.xpCost} OMS XP)` : 'Request Rejected (XP Untouched)'}
+            </p>
+            <p class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#09090b;">
+              ${escapeOmsHtml(opts.rewardName)}
+            </p>
+            ${
+                opts.note
+                    ? `<p class="text-body" style="margin:8px 0 0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;color:#52525b;line-height:1.6;">Note: ${escapeOmsHtml(opts.note)}</p>`
+                    : ''
+            }
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: approved ? 'OMS Reward Approved' : 'OMS Reward Update',
+        subject: approved
+            ? `OMS reward approved: ${opts.rewardName}`
+            : `OMS reward request rejected: ${opts.rewardName}`,
+        heading: approved
+            ? `Reward approved, ${firstName}!`
+            : `Reward request update, ${firstName}`,
+        introHtml: approved
+            ? `Your redemption request for <strong>${escapeOmsHtml(opts.rewardName)}</strong> was approved and <strong>${opts.xpCost} OMS XP</strong> has been deducted from your balance.`
+            : `Your redemption request for <strong>${escapeOmsHtml(opts.rewardName)}</strong> was rejected. Your OMS XP balance was not deducted.`,
+        detailHtml,
+        ctaLabel: 'View OMS Rewards →',
+        ctaUrl: rewardsUrl,
+        logLabel: approved ? 'redemption approved' : 'redemption rejected',
+    });
+}
+
+
 

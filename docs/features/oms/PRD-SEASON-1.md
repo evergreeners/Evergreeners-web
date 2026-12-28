@@ -7,7 +7,7 @@
 
 ## 1. What we are building
 
-Just enough to run Season 1 at `evergreeners.dev/oms`:
+Just enough to run Season 1 at `oms.evergreeners.dev`:
 
 - A locked Season roster managed by admins
 - A fair random draw for pairings, judges, and topic pickers
@@ -69,10 +69,10 @@ _Depends on #142._ An admin adds members to a Season and locks the roster.
 _Depends on #143._ Generate random opponents, non-participating judges, and topic pickers for a locked Season.
 
 - **Done when:**
-  - With 10 members, Season 1 has 25 pairs and everyone has 5 opponents.
-  - Every pair has 2 judges who are not in it, and everyone judges 5 battles.
-  - Season 2 uses only the 20 pairs left over.
-  - Each member picks the topic 2 or 3 times in Season 1.
+  - With 11 members, Season 1 has 33 pairs and everyone has 6 opponents.
+  - Every pair has 2 judges who are not in it, and everyone judges 6 battles.
+  - Season 2 uses only the 22 pairs left over (4 opponents and 4 judge duties per member).
+  - Each member picks the topic 3 times in Season 1 and 2 times in Season 2.
 
 ### 4. Fixtures and topics — [#145](https://github.com/evergreeners/Evergreeners-web/issues/145)
 
@@ -113,4 +113,4 @@ Open product decisions to resolve with the circle before locking Season 1 or unl
 
 1. **Monthly dues:** Are we happy with ₦5,000 a month for 4 months?
 2. **XP prices:** Which XP price sheet do we use? The current code (`src/data/omsRewards.ts`) lists `1,500` for the OMS Hoodie, while the original framework lists `1,000`.
-3. **Roster size on lock day:** What happens if the roster is not exactly 10 members on lock day?
+3. **Roster size on lock day:** What happens if the roster is not exactly 11 members on lock day?

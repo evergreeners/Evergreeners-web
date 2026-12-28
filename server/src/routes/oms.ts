@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
+import * as schema from '../db/schema.js';
+import { getAuthenticatedUser } from '../lib/session.js';
 import { omsSeasonRoutes } from './oms-season.js';
 
 export interface OmsSnowmanRow {
@@ -14,16 +16,37 @@ export interface OmsSnowmanRow {
     scarfColor: string;
     hat: 'none' | 'tophat' | 'beanie';
     cheers: number;
-    deviceId: string | null;
     createdAt: string;
 }
 
 const MAX_SNOWMEN_PER_DEVICE = 2;
+const MAX_SSE_CLIENTS = 100;
+const CHEER_WINDOW_MS = 60_000;
+const MAX_CHEERS_PER_WINDOW = 20;
 const SCARF_COLORS = ['#22c55e', '#f59e0b', '#ef4444', '#38bdf8'] as const;
 const HATS = ['beanie', 'tophat', 'none'] as const;
 
 const sseClients = new Set<FastifyReply>();
+const cheerRateBuckets = new Map<string, { count: number; resetAt: number }>();
 let tableReady = false;
+let settingsReady = false;
+
+async function ensureOmsSettingsTable(): Promise<void> {
+    if (settingsReady) return;
+    await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS evergreeners.oms_settings (
+            key TEXT PRIMARY KEY,
+            bool_value BOOLEAN NOT NULL DEFAULT FALSE,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `);
+    await db.execute(sql`
+        INSERT INTO evergreeners.oms_settings (key, bool_value)
+        VALUES ('holiday_enabled', FALSE)
+        ON CONFLICT (key) DO NOTHING
+    `);
+    settingsReady = true;
+}
 
 async function ensureOmsSnowmenTable(): Promise<void> {
     if (tableReady) return;
@@ -74,7 +97,6 @@ function mapRow(r: any): OmsSnowmanRow {
         scarfColor: String(r.scarf_color),
         hat: (r.hat === 'tophat' || r.hat === 'beanie' ? r.hat : 'none') as OmsSnowmanRow['hat'],
         cheers: Number(r.cheers),
-        deviceId: r.device_id ? String(r.device_id) : null,
         createdAt: r.created_at ? new Date(r.created_at).toISOString() : new Date().toISOString(),
     };
 }
@@ -92,6 +114,48 @@ function broadcastEvent(event: string, payload: unknown): void {
 
 export async function omsRoutes(instance: FastifyInstance): Promise<void> {
     await omsSeasonRoutes(instance);
+
+    instance.get('/api/oms/holiday', async (_req, reply) => {
+        await ensureOmsSettingsTable();
+        const rows = await db.execute(sql`
+            SELECT bool_value
+            FROM evergreeners.oms_settings
+            WHERE key = 'holiday_enabled'
+            LIMIT 1
+        `);
+        const holidayEnabled = Boolean((rows as any[])?.[0]?.bool_value ?? false);
+        return reply.send({ holidayEnabled });
+    });
+
+    instance.patch('/api/oms/holiday', async (req, reply) => {
+        const user = await getAuthenticatedUser(req);
+        if (!user) {
+            return reply.code(401).send({ error: 'Authentication required' });
+        }
+        let isAdmin = user.role === 'admin';
+        if (!isAdmin) {
+            const [omsAdmin] = await db
+                .select({ userId: schema.omsAdmins.userId })
+                .from(schema.omsAdmins)
+                .where(eq(schema.omsAdmins.userId, user.id))
+                .limit(1);
+            isAdmin = Boolean(omsAdmin);
+        }
+        if (!isAdmin) {
+            return reply.code(403).send({ error: 'Admin access required' });
+        }
+
+        await ensureOmsSettingsTable();
+        const body = (req.body || {}) as { holidayEnabled?: unknown };
+        const holidayEnabled = Boolean(body.holidayEnabled);
+        await db.execute(sql`
+            INSERT INTO evergreeners.oms_settings (key, bool_value, updated_at)
+            VALUES ('holiday_enabled', ${holidayEnabled}, NOW())
+            ON CONFLICT (key) DO UPDATE
+            SET bool_value = ${holidayEnabled}, updated_at = NOW()
+        `);
+        return reply.send({ holidayEnabled });
+    });
     instance.get('/api/oms/snowmen', async (_req, reply) => {
         await ensureOmsSnowmenTable();
         const rows = await db.execute(sql`
@@ -105,12 +169,20 @@ export async function omsRoutes(instance: FastifyInstance): Promise<void> {
     });
 
     instance.get('/api/oms/snowmen/stream', async (req, reply) => {
-        reply.raw.writeHead(200, {
+        if (sseClients.size >= MAX_SSE_CLIENTS) {
+            return reply.code(503).send({ error: 'Too many active stream connections.' });
+        }
+
+        const headers: Record<string, string> = {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache, no-transform',
             Connection: 'keep-alive',
-            'Access-Control-Allow-Origin': req.headers.origin || '*',
-        });
+        };
+        if (req.headers.origin) {
+            headers['Access-Control-Allow-Origin'] = req.headers.origin;
+            headers['Vary'] = 'Origin';
+        }
+        reply.raw.writeHead(200, headers);
         reply.raw.write(`event: connected\ndata: {"ok":true}\n\n`);
         sseClients.add(reply);
 
@@ -143,12 +215,16 @@ export async function omsRoutes(instance: FastifyInstance): Promise<void> {
 
         const host = req.hostname || '';
         const isLocal = host === 'localhost' || host === '127.0.0.1';
+        const effectiveDeviceId = deviceId || (req.ip ? `ip:${req.ip}` : null);
 
-        if (!isLocal && deviceId) {
+        if (!isLocal) {
+            if (!effectiveDeviceId) {
+                return reply.code(400).send({ error: 'Device identifier is required.' });
+            }
             const cntRes = await db.execute(sql`
                 SELECT COUNT(*)::int AS cnt
                 FROM evergreeners.oms_snowmen
-                WHERE device_id = ${deviceId}
+                WHERE device_id = ${effectiveDeviceId}
             `);
             const count = Number((cntRes as any)?.[0]?.cnt ?? 0);
             if (count >= MAX_SNOWMEN_PER_DEVICE) {
@@ -168,8 +244,8 @@ export async function omsRoutes(instance: FastifyInstance): Promise<void> {
             INSERT INTO evergreeners.oms_snowmen
                 (text, x_pct, vx_pct, min_x_pct, max_x_pct, scale, scarf_color, hat, cheers, device_id)
             VALUES
-                (${text}, ${xPct}, ${vxPct}, ${minXPct}, ${maxXPct}, ${scale}, ${scarfColor}, ${hat}, 1, ${deviceId})
-            RETURNING id, text, x_pct, vx_pct, min_x_pct, max_x_pct, scale, scarf_color, hat, cheers, device_id, created_at
+                (${text}, ${xPct}, ${vxPct}, ${minXPct}, ${maxXPct}, ${scale}, ${scarfColor}, ${hat}, 1, ${effectiveDeviceId})
+            RETURNING id, text, x_pct, vx_pct, min_x_pct, max_x_pct, scale, scarf_color, hat, cheers, created_at
         `);
 
         const snowman = mapRow((inserted as any[])[0]);
@@ -182,6 +258,17 @@ export async function omsRoutes(instance: FastifyInstance): Promise<void> {
         const id = Number((req.params as { id?: string })?.id);
         if (!Number.isInteger(id) || id <= 0) {
             return reply.code(400).send({ error: 'Invalid snowman id.' });
+        }
+
+        const bucketKey = req.ip || 'unknown';
+        const now = Date.now();
+        const bucket = cheerRateBuckets.get(bucketKey);
+        if (!bucket || now >= bucket.resetAt) {
+            cheerRateBuckets.set(bucketKey, { count: 1, resetAt: now + CHEER_WINDOW_MS });
+        } else if (bucket.count >= MAX_CHEERS_PER_WINDOW) {
+            return reply.code(429).send({ error: 'Too many cheers. Please slow down.' });
+        } else {
+            bucket.count += 1;
         }
 
         const updated = await db.execute(sql`

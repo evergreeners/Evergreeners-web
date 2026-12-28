@@ -1,18 +1,32 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
-import { Award, CheckCircle2, Lock, Moon, RotateCcw, Sun } from "lucide-react";
-import { omsApi } from "@/lib/omsApi";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Link } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { omsKeys, useOmsRealtimeSync } from "@/lib/omsQuery";
+import { Award, CheckCircle2, Lock, Moon, Plus, RefreshCw, Sun } from "lucide-react";
+import {
+  omsApi,
+  type OmsAdminRedemptionDto,
+  type OmsMyRedemptionDto,
+  type OmsRewardItemDto,
+} from "@/lib/omsApi";
 import { useSession } from "@/lib/auth-client";
 import { OmsNav } from "@/components/oms/OmsNav";
+import { EvergreenersLoader } from "@/components/oms/EvergreenersLoader";
+import { setCachedOmsIdentity } from "@/lib/omsSessionCache";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
-import { HolidaySnowOverlay } from "@/components/oms/HolidaySnowOverlay";
-import { getOmsHolidayEnabled } from "@/lib/omsHoliday";
+import { RewardEditorDialog } from "@/components/oms/RewardEditorDialog";
+import { getOmsHolidayEnabled, setOmsHolidayEnabled } from "@/lib/omsHoliday";
+
+const OmsHolidayBackdrop = lazy(() =>
+  import("@/components/oms/OmsHolidayBackdrop").then((m) => ({
+    default: m.OmsHolidayBackdrop,
+  }))
+);
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  OMS_REWARDS_CONFIG,
   REWARD_CATEGORIES,
-  loadRewardsCatalogue,
   type OmsRewardItem,
   type RewardCategoryId,
 } from "@/data/omsRewards";
@@ -35,9 +49,17 @@ const LIGHT_THEME_VARS: CSSProperties = {
   ["--primary-foreground" as string]: "0 0% 100%",
 };
 
+const REDEMPTION_STATUS_STYLES: Record<string, string> = {
+  pending: "border-amber-500/40 bg-amber-500/10 text-amber-400",
+  approved: "border-emerald-500/40 bg-emerald-500/10 text-emerald-400",
+  rejected: "border-zinc-500/40 bg-zinc-500/10 text-muted-foreground",
+};
+
 export default function OmsRewards() {
   const { data: authSession } = useSession();
-  const [catalogue, setCatalogue] = useState<OmsRewardItem[]>(() => loadRewardsCatalogue());
+  const [catalogue, setCatalogue] = useState<OmsRewardItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] =
     useState<RewardCategoryId>("all");
   const [onlyAffordable, setOnlyAffordable] = useState(false);
@@ -47,52 +69,159 @@ export default function OmsRewards() {
       ? "light"
       : "dark";
   });
-  const [userPoints, setUserPoints] = useState<number>(
-    OMS_REWARDS_CONFIG.defaultSamplePointsBalance
-  );
   const [liveUser, setLiveUser] = useState<{
     id: string;
     name: string;
     role: string | null;
     xpBalance: number;
+    pendingXp: number;
     availableXp: number;
   } | null>(null);
-  const [myRedemptions, setMyRedemptions] = useState<any[]>([]);
-  const [adminRedemptions, setAdminRedemptions] = useState<any[]>([]);
-  const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
-  const [redeemedIds, setRedeemedIds] = useState<string[]>([]);
+  const [myRedemptions, setMyRedemptions] = useState<OmsMyRedemptionDto[]>([]);
+  const [adminRedemptions, setAdminRedemptions] = useState<OmsAdminRedemptionDto[]>([]);
+  const [accessError, setAccessError] = useState<"unauthenticated" | "forbidden" | null>(null);
   const [activeItem, setActiveItem] = useState<OmsRewardItem | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [holidayEnabled] = useState(() => getOmsHolidayEnabled());
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<OmsRewardItemDto | null>(null);
+  const [submittingRedemption, setSubmittingRedemption] = useState(false);
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
 
-  const loadLiveRewards = useCallback(async () => {
+  const queryClient = useQueryClient();
+  const cachedRewards = queryClient.getQueryData<Awaited<ReturnType<typeof omsApi.getRewards>>>(omsKeys.rewards());
+  const loadLiveRewards = useCallback(async (background = false) => {
+    const existing = queryClient.getQueryData<Awaited<ReturnType<typeof omsApi.getRewards>>>(omsKeys.rewards());
+    if (!existing && !background) {
+      setLoading(true);
+    }
+    setLoadError(null);
     try {
       const res = await omsApi.getRewards();
+      queryClient.setQueryData(omsKeys.rewards(), res);
       setAccessError(null);
-      if (Array.isArray(res.items) && res.items.length > 0) {
-        setCatalogue(res.items);
-      }
+      setCatalogue(
+        (res.items ?? []).map((item) => ({
+          id: item.id,
+          name: item.name,
+          description: item.description,
+          category: item.category,
+          categoryLabel: item.categoryLabel,
+          pointsCost: item.pointsCost,
+          availability: item.availability,
+          image: item.image,
+          featured: Boolean(item.featured),
+          spec: item.spec ?? undefined,
+        }))
+      );
       if (res.currentUser) {
-        setLiveUser(res.currentUser);
-        setUserPoints(res.currentUser.availableXp);
+        const xpBalance = res.currentUser.xpBalance ?? 0;
+        const availableXp = res.currentUser.availableXp ?? xpBalance;
+        const pendingXp =
+          res.currentUser.pendingXp ?? Math.max(0, xpBalance - availableXp);
+        setLiveUser({
+          id: res.currentUser.id,
+          name: res.currentUser.name,
+          role: res.currentUser.role,
+          xpBalance,
+          pendingXp,
+          availableXp,
+        });
+        setCachedOmsIdentity({
+          xpBalance: availableXp,
+          isAdmin: Boolean(res.currentUser.isOmsAdmin || res.currentUser.role === "admin"),
+        });
+      } else {
+        setLiveUser(null);
       }
       setMyRedemptions(res.myRedemptions ?? []);
       setAdminRedemptions(res.adminRedemptions ?? []);
-    } catch (err: any) {
-      if (err?.status === 401) {
+    } catch (err: unknown) {
+      const apiErr = err as { status?: number; message?: string };
+      if (apiErr?.status === 401) {
         setAccessError("unauthenticated");
-      } else if (err?.status === 403) {
+      } else if (apiErr?.status === 403) {
         setAccessError("forbidden");
+      } else {
+        setLoadError(apiErr?.message || "Failed to load OMS rewards from server.");
       }
+    } finally {
+      setLoading(false);
     }
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
-    loadLiveRewards();
+    if (cachedRewards) {
+      setCatalogue(
+        (cachedRewards.items ?? []).map((item) => ({
+          id: item.id,
+          name: item.name,
+          description: item.description,
+          category: item.category,
+          categoryLabel: item.categoryLabel,
+          pointsCost: item.pointsCost,
+          availability: item.availability,
+          image: item.image,
+          featured: Boolean(item.featured),
+          spec: item.spec ?? undefined,
+        }))
+      );
+      setMyRedemptions(cachedRewards.myRedemptions ?? []);
+      setAdminRedemptions(cachedRewards.adminRedemptions ?? []);
+      setLoading(false);
+    }
+    loadLiveRewards(Boolean(cachedRewards));
+    omsApi
+      .getHolidayMode()
+      .then((res) => {
+        setHolidayEnabled(res.holidayEnabled);
+        setOmsHolidayEnabled(res.holidayEnabled);
+      })
+      .catch(() => {});
   }, [loadLiveRewards, authSession?.session?.token]);
 
+  const syncRewards = useCallback(() => {
+    void loadLiveRewards(true);
+  }, [loadLiveRewards]);
+
+  useOmsRealtimeSync(!accessError && Boolean(liveUser), syncRewards);
+
   const isLight = theme === "light";
-  const redemptionsOpen = liveUser !== null || OMS_REWARDS_CONFIG.redemptionsOpen;
+  const isAdmin = Boolean(liveUser?.isOmsAdmin || liveUser?.role === "admin");
+  const userPoints = liveUser?.availableXp ?? 0;
+  const redemptionsOpen = liveUser !== null;
+
+  const openAdminCreate = () => {
+    setEditingItem(null);
+    setEditorOpen(true);
+  };
+
+  const openAdminEdit = (item: OmsRewardItem) => {
+    setEditingItem({
+      id: item.id,
+      name: item.name,
+      description: item.description,
+      category: item.category,
+      categoryLabel: item.categoryLabel,
+      pointsCost: item.pointsCost,
+      availability: item.availability,
+      image: item.image,
+      featured: Boolean(item.featured),
+      spec: item.spec ?? null,
+      sortOrder: 0,
+    });
+    setEditorOpen(true);
+  };
+
+  const pendingRewardIds = useMemo(
+    () =>
+      new Set(
+        myRedemptions
+          .filter((r) => r.status === "pending")
+          .map((r) => r.rewardId)
+      ),
+    [myRedemptions]
+  );
 
   const toggleTheme = () => {
     const next = isLight ? "dark" : "light";
@@ -155,57 +284,66 @@ export default function OmsRewards() {
     setDialogOpen(true);
   };
 
-  const handleConfirmRedeem = async (item: OmsRewardItem) => {
-    if (liveUser) {
-      try {
-        await omsApi.redeemReward(item.id);
-        toast.success(`Redemption requested: ${item.name}`, {
-          description: "XP will be deducted once an admin approves your request.",
-        });
-        await loadLiveRewards();
-      } catch (err: any) {
-        toast.error(err.message || "Failed to request redemption");
-      }
-      return;
+  const handleConfirmRedeem = async (
+    item: OmsRewardItem,
+    note?: string
+  ): Promise<boolean> => {
+    if (!liveUser) return false;
+    setSubmittingRedemption(true);
+    try {
+      await omsApi.redeemReward(item.id, note);
+      toast.success(`Redemption requested: ${item.name}`, {
+        description: "Your OMS XP will be deducted once an admin approves your request.",
+      });
+      await loadLiveRewards();
+      return true;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to request redemption";
+      toast.error(msg);
+      return false;
+    } finally {
+      setSubmittingRedemption(false);
     }
-
-    if (userPoints < item.pointsCost || redeemedIds.includes(item.id)) return;
-    setUserPoints((prev) => prev - item.pointsCost);
-    setRedeemedIds((prev) => [...prev, item.id]);
-    toast.success(`Preview redeemed: ${item.name}`, {
-      description: `${item.pointsCost.toLocaleString()} sample pts deducted locally.`,
-    });
   };
 
-  const handleReviewRedemption = async (redemptionId: number, action: "approve" | "reject") => {
+  const handleReviewRedemption = async (
+    redemptionId: number,
+    action: "approve" | "reject"
+  ) => {
+    setReviewingId(redemptionId);
     try {
       await omsApi.reviewRedemption(redemptionId, action);
-      toast.success(`Redemption ${action === "approve" ? "approved" : "rejected"}`);
+      toast.success(
+        action === "approve"
+          ? "Redemption approved and OMS XP deducted."
+          : "Redemption rejected."
+      );
       await loadLiveRewards();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to update redemption");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Failed to update redemption";
+      toast.error(msg);
+    } finally {
+      setReviewingId(null);
     }
-  };
-
-  const handleResetPreview = () => {
-    setUserPoints(OMS_REWARDS_CONFIG.defaultSamplePointsBalance);
-    setRedeemedIds([]);
-    toast.info("Preview balance reset to 1,250 pts.");
   };
 
   return (
     <div
       style={isLight ? LIGHT_THEME_VARS : undefined}
       className={cn(
-        "relative min-h-screen bg-background text-foreground pb-28 md:pb-16 transition-colors duration-200"
+        "font-oms relative min-h-screen pb-28 md:pb-16 transition-colors duration-200",
+        isLight ? "bg-background text-foreground" : "bg-black text-zinc-100"
       )}
     >
-      {holidayEnabled && <HolidaySnowOverlay isLight={isLight} />}
-
-      <main className="relative z-20 container max-w-6xl mx-auto px-4 pt-8 md:pt-10 space-y-8">
-        <OmsNav isLight={isLight} />
+      {holidayEnabled && (
+        <Suspense fallback={null}>
+          <OmsHolidayBackdrop isLight={isLight} />
+        </Suspense>
+      )}
+      <main className="relative z-20 w-full max-w-[1440px] mx-auto px-4 sm:px-8 lg:px-10 pt-8 md:pt-10 space-y-8">
+        <OmsNav isLight={isLight} xpBalance={liveUser?.availableXp ?? null} isAdmin={isAdmin} />
         {accessError === "unauthenticated" ? (
-          <div className="rounded-2xl border border-zinc-800 bg-card/70 p-10 text-center space-y-4">
+          <div className="rounded-2xl border border-primary/25 bg-black p-10 text-center space-y-4">
             <Lock className="w-8 h-8 text-primary mx-auto" />
             <div className="space-y-1">
               <h2 className="text-lg font-semibold">Sign in required</h2>
@@ -213,9 +351,9 @@ export default function OmsRewards() {
                 OMS Rewards are private to assigned circle members. Sign in with your Evergreeners account to continue.
               </p>
             </div>
-            <a href="/login">
+            <Link to="/login?redirect=%2Foms%2Frewards">
               <Button>Sign In to Evergreeners</Button>
-            </a>
+            </Link>
           </div>
         ) : accessError === "forbidden" ? (
           <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-10 text-center space-y-3">
@@ -227,9 +365,19 @@ export default function OmsRewards() {
               </p>
             </div>
           </div>
+        ) : loading && catalogue.length === 0 ? (
+          <EvergreenersLoader label="Loading OMS rewards" />
+        ) : loadError && catalogue.length === 0 ? (
+          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-10 text-center space-y-4">
+            <p className="text-sm text-muted-foreground">{loadError}</p>
+            <Button variant="outline" size="sm" onClick={loadLiveRewards} className="gap-1.5">
+              <RefreshCw className="w-3.5 h-3.5" />
+              Retry
+            </Button>
+          </div>
         ) : (
         <>
-        {/* Editorial Intro + Points Summary */}
+        {/* Editorial Intro + XP Summary */}
         <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="space-y-3 max-w-xl">
             <div className="flex items-center gap-2.5 flex-wrap">
@@ -254,7 +402,7 @@ export default function OmsRewards() {
                   "rounded-xl h-7 px-2.5 text-xs gap-1.5",
                   isLight
                     ? "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-100"
-                    : "border-white/15 bg-secondary/40 text-muted-foreground hover:text-foreground"
+                    : "border-primary/25 bg-secondary/40 text-muted-foreground hover:text-foreground"
                 )}
               >
                 {isLight ? (
@@ -269,18 +417,29 @@ export default function OmsRewards() {
                   </>
                 )}
               </Button>
+              {isAdmin && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={openAdminCreate}
+                  className="rounded-xl h-7 px-2.5 text-xs gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Swag
+                </Button>
+              )}
             </div>
 
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight">
               Your effort. <span className="text-primary">Your rewards.</span>
             </h1>
             <p className="text-sm sm:text-base text-muted-foreground leading-relaxed">
-              Earn points from monthly OMS challenges and trade them for
+              Earn OMS XP from battles, judging, and finale episodes, then request
               hardware, apparel, and member credentials.
             </p>
           </div>
 
-          {/* Member Points Card */}
+          {/* Member OMS XP Card */}
           <div
             data-snow-cap
             className={cn(
@@ -293,10 +452,10 @@ export default function OmsRewards() {
             <div className="flex items-center justify-between gap-4">
               <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                 <Award className="w-3.5 h-3.5 text-primary" />
-                Available Points
+                Available OMS XP
               </span>
-              <span className="text-[11px] text-muted-foreground">
-                {liveUser ? `${liveUser.xpBalance.toLocaleString()} total XP` : "Sample Preview"}
+              <span className="text-[11px] text-muted-foreground tabular-nums">
+                {(liveUser?.xpBalance ?? 0).toLocaleString()} total XP
               </span>
             </div>
 
@@ -304,52 +463,33 @@ export default function OmsRewards() {
               <div className="text-3xl font-bold tracking-tight tabular-nums">
                 {userPoints.toLocaleString()}{" "}
                 <span className="text-sm font-normal text-muted-foreground">
-                  pts
+                  XP
                 </span>
               </div>
-              {redeemedIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleResetPreview}
-                  className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  Reset
-                </button>
+              {liveUser && liveUser.pendingXp > 0 && (
+                <span className="text-xs text-amber-500 tabular-nums">
+                  {liveUser.pendingXp.toLocaleString()} XP pending
+                </span>
               )}
             </div>
 
             <div
               className={cn(
                 "pt-2 border-t flex items-center justify-between text-xs text-muted-foreground gap-3",
-                isLight ? "border-zinc-200" : "border-white/10"
+                isLight ? "border-zinc-200" : "border-primary/20"
               )}
             >
-              {!redemptionsOpen ? (
-                <>
-                  <span className="flex items-center gap-1.5">
-                    <Lock className="w-3.5 h-3.5" />
-                    Redemptions locked
-                  </span>
-                  <span className="truncate">
-                    {affordableCount} within sample balance
-                  </span>
-                </>
+              <span className="flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
+                {affordableCount} affordable now
+              </span>
+              {nextUnlockable ? (
+                <span className="truncate">
+                  {(nextUnlockable.pointsCost - userPoints).toLocaleString()}{" "}
+                  XP to {nextUnlockable.name}
+                </span>
               ) : (
-                <>
-                  <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-primary" />
-                    {affordableCount} affordable now
-                  </span>
-                  {nextUnlockable ? (
-                    <span className="truncate">
-                      {(nextUnlockable.pointsCost - userPoints).toLocaleString()}{" "}
-                      pts to {nextUnlockable.name}
-                    </span>
-                  ) : (
-                    <span className="text-primary">All open rewards unlocked</span>
-                  )}
-                </>
+                <span className="text-primary">All open rewards unlocked</span>
               )}
             </div>
           </div>
@@ -360,7 +500,7 @@ export default function OmsRewards() {
           aria-label="Reward categories"
           className={cn(
             "flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-3 border-b",
-            isLight ? "border-zinc-200" : "border-white/10"
+            isLight ? "border-zinc-200" : "border-primary/20"
           )}
         >
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
@@ -415,7 +555,7 @@ export default function OmsRewards() {
                   : "border-primary/40 bg-primary/15 text-primary hover:bg-primary/20"
                 : isLight
                   ? "border-zinc-300 text-zinc-700 hover:bg-zinc-100"
-                  : "border-white/10 text-muted-foreground hover:text-foreground"
+                  : "border-primary/20 text-muted-foreground hover:text-foreground"
             )}
           >
             Affordable only
@@ -427,7 +567,7 @@ export default function OmsRewards() {
           <div
             className={cn(
               "rounded-2xl border p-12 text-center space-y-3",
-              isLight ? "bg-white border-zinc-200" : "bg-card/70 border-white/10"
+              isLight ? "bg-white border-zinc-200" : "bg-black border-primary/20"
             )}
           >
             <p className="text-base font-medium">
@@ -455,13 +595,14 @@ export default function OmsRewards() {
                 key={item.id}
                 item={item}
                 userPoints={userPoints}
-                isRedeemed={redeemedIds.includes(item.id)}
+                isRedeemed={pendingRewardIds.has(item.id)}
                 redemptionsOpen={redemptionsOpen}
                 isLight={isLight}
                 holidayEnabled={holidayEnabled}
                 hasSnowCap={idx < 3}
                 bulbIndex={idx}
                 onSelect={handleSelectReward}
+                onAdminEdit={isAdmin ? openAdminEdit : undefined}
               />
             ))}
           </section>
@@ -476,16 +617,24 @@ export default function OmsRewards() {
                   key={r.id}
                   className={cn(
                     "rounded-xl border p-4 flex items-center justify-between gap-3 text-sm",
-                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-white/10"
+                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-primary/20"
                   )}
                 >
-                  <div>
-                    <div className="font-medium">{r.rewardName}</div>
+                  <div className="min-w-0">
+                    <div className="font-medium truncate">{r.rewardName}</div>
                     <div className="text-xs text-muted-foreground">
                       {r.xpCost.toLocaleString()} XP · {new Date(r.createdAt).toLocaleDateString()}
                     </div>
+                    {r.note && (
+                      <div className="text-xs text-muted-foreground mt-1 truncate">
+                        Note: {r.note}
+                      </div>
+                    )}
                   </div>
-                  <Badge variant="outline" className="capitalize">
+                  <Badge
+                    variant="outline"
+                    className={cn("capitalize shrink-0", REDEMPTION_STATUS_STYLES[r.status])}
+                  >
                     {r.status}
                   </Badge>
                 </div>
@@ -494,7 +643,7 @@ export default function OmsRewards() {
           </section>
         )}
 
-        {liveUser?.role === "admin" && adminRedemptions.length > 0 && (
+        {isAdmin && adminRedemptions.length > 0 && (
           <section className="space-y-3">
             <h2 className="text-lg font-semibold">Admin: Redemption Approvals</h2>
             <div className="grid gap-2">
@@ -503,34 +652,46 @@ export default function OmsRewards() {
                   key={r.id}
                   className={cn(
                     "rounded-xl border p-4 flex flex-wrap items-center justify-between gap-3 text-sm",
-                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-white/10"
+                    isLight ? "bg-white border-zinc-200" : "bg-card/60 border-primary/20"
                   )}
                 >
-                  <div>
+                  <div className="space-y-0.5">
                     <div className="font-medium">
                       {r.userName} requested {r.rewardName} ({r.xpCost.toLocaleString()} XP)
                     </div>
                     <div className="text-xs text-muted-foreground">
                       Status: <span className="capitalize">{r.status}</span>
+                      {" · "}
+                      {new Date(r.createdAt).toLocaleDateString()}
+                      {r.note ? ` · Note: ${r.note}` : ""}
                     </div>
                   </div>
-                  {r.status === "pending" && (
+                  {r.status === "pending" ? (
                     <div className="flex items-center gap-2">
                       <Button
                         size="sm"
+                        disabled={reviewingId === r.id}
                         onClick={() => handleReviewRedemption(r.id, "approve")}
                         className="bg-emerald-500 text-black hover:bg-emerald-400"
                       >
-                        Approve & Deduct XP
+                        {reviewingId === r.id ? "Processing..." : "Approve & Deduct XP"}
                       </Button>
                       <Button
                         size="sm"
                         variant="outline"
+                        disabled={reviewingId === r.id}
                         onClick={() => handleReviewRedemption(r.id, "reject")}
                       >
                         Reject
                       </Button>
                     </div>
+                  ) : (
+                    <Badge
+                      variant="outline"
+                      className={cn("capitalize", REDEMPTION_STATUS_STYLES[r.status])}
+                    >
+                      {r.status}
+                    </Badge>
                   )}
                 </div>
               ))}
@@ -545,7 +706,9 @@ export default function OmsRewards() {
             isLight ? "border-zinc-200" : "border-white/5"
           )}
         >
-          <span>{OMS_REWARDS_CONFIG.samplePricingNote}</span>
+          <span>
+            OMS XP is non-monetary and non-transferable. XP is deducted only when an admin approves your request.
+          </span>
           <span>Open Minds Society / Evergreeners</span>
         </footer>
         </>
@@ -557,11 +720,27 @@ export default function OmsRewards() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         userPoints={userPoints}
-        isRedeemed={activeItem ? redeemedIds.includes(activeItem.id) : false}
+        isRedeemed={activeItem ? pendingRewardIds.has(activeItem.id) : false}
         redemptionsOpen={redemptionsOpen}
         isLight={isLight}
+        submitting={submittingRedemption}
         onConfirmRedeem={handleConfirmRedeem}
       />
+
+      {isAdmin && (
+        <RewardEditorDialog
+          open={editorOpen}
+          onOpenChange={setEditorOpen}
+          item={editingItem}
+          isLight={isLight}
+          onSaved={() => {
+            loadLiveRewards();
+          }}
+          onDeleted={() => {
+            loadLiveRewards();
+          }}
+        />
+      )}
     </div>
   );
 }
