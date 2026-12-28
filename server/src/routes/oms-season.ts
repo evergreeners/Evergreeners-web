@@ -854,6 +854,64 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
     );
 
+    instance.get('/api/oms/me', { preHandler: requireAuth }, async (req, reply) => {
+        const user = getAuthUser(req);
+        const now = new Date();
+        const [memberRow, acceptedInviteRow, xpBalance, pendingInvites] = await Promise.all([
+            db
+                .select({ id: schema.omsMembers.id })
+                .from(schema.omsMembers)
+                .where(eq(schema.omsMembers.userId, user.id))
+                .limit(1)
+                .then((r) => r[0] ?? null),
+            db
+                .select({ id: schema.omsInvites.id })
+                .from(schema.omsInvites)
+                .where(
+                    and(
+                        eq(schema.omsInvites.userId, user.id),
+                        eq(schema.omsInvites.status, 'accepted')
+                    )
+                )
+                .limit(1)
+                .then((r) => r[0] ?? null),
+            getUserXpBalance(user.id),
+            db
+                .select({
+                    id: schema.omsInvites.id,
+                    seasonId: schema.omsInvites.seasonId,
+                    expiresAt: schema.omsInvites.expiresAt,
+                    createdAt: schema.omsInvites.createdAt,
+                    seasonName: schema.omsSeasons.name,
+                })
+                .from(schema.omsInvites)
+                .leftJoin(schema.omsSeasons, eq(schema.omsInvites.seasonId, schema.omsSeasons.id))
+                .where(
+                    and(
+                        eq(schema.omsInvites.userId, user.id),
+                        eq(schema.omsInvites.status, 'pending'),
+                        gt(schema.omsInvites.expiresAt, now)
+                    )
+                )
+                .orderBy(desc(schema.omsInvites.createdAt))
+                .limit(5),
+        ]);
+
+        const isAdmin = Boolean(user.isOmsAdmin);
+        const isMember = Boolean(memberRow);
+        const hasAcceptedInvite = Boolean(acceptedInviteRow);
+        const hasAccess = isAdmin || isMember || hasAcceptedInvite;
+
+        return reply.send({
+            hasAccess,
+            isAdmin,
+            isMember,
+            hasAcceptedInvite,
+            xpBalance,
+            pendingInvites,
+        });
+    });
+
     instance.get('/api/oms/invites/mine', { preHandler: requireAuth }, async (req, reply) => {
         const user = getAuthUser(req);
         const now = new Date();

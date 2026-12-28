@@ -469,6 +469,16 @@ export const omsApi = {
             method: 'DELETE',
         }),
 
+    getMe: () =>
+        omsFetch<{
+            hasAccess: boolean;
+            isAdmin: boolean;
+            isMember: boolean;
+            hasAcceptedInvite: boolean;
+            xpBalance: number;
+            pendingInvites: OmsMyInviteDto[];
+        }>('/api/oms/me'),
+
     getMyInvites: () => omsFetch<{ invites: OmsMyInviteDto[] }>('/api/oms/invites/mine'),
 
     acceptInvite: (payload: { token?: string; inviteId?: number }) =>
