@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { getApiUrl } from "@/lib/api-config";
+import { safeHttpUrl } from "@/lib/url";
 import NotFound from "./NotFound";
 import { useSession, signIn, authClient } from "@/lib/auth-client";
 import { Logo } from "@/components/Logo";
@@ -461,15 +462,15 @@ export default function Profile() {
                     <MapPin className="w-4 h-4" /> {profile.location}
                   </span>
                 )}
-                {profile.website && (
+                {safeHttpUrl(profile.website) && (
                   <a
-                    href={profile.website}
+                    href={safeHttpUrl(profile.website)!}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-1.5 hover:text-primary transition-colors"
                   >
                     <LinkIcon className="w-4 h-4" />
-                    {profile.website.replace("https://", "").replace("http://", "")}
+                    {safeHttpUrl(profile.website)!.replace("https://", "").replace("http://", "")}
                   </a>
                 )}
                 <span className="flex items-center gap-1.5">

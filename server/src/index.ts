@@ -2,6 +2,7 @@ import './env.js'; // Trigger restart
 import fastify, { FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
+import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { randomUUID } from 'crypto';
@@ -18,6 +19,12 @@ import { db } from './db/index.js';
 import * as schema from './db/schema.js';
 import { eq, and, desc, gt, sql, ne, isNotNull, isNull, inArray } from 'drizzle-orm';
 import { getGithubContributions, checkQuestProgress } from './lib/github.js';
+import {
+    registerRawJsonBodyParser,
+    verifyGitHubWebhookSignature,
+    type RawBodyRequest,
+} from './lib/github-webhook.js';
+import { validateGitHubProxyRequest } from './lib/github-proxy.js';
 import { setupCronJobs } from './cron.js';
 import { updateUserGoals, notifyGoalCompletion } from './lib/goals.js';
 import { sendWelcomeEmail, sendAcademyWaitlistConfirmationEmail, sendAcademyGraduationEmail, sendQuestCompletedEmail, sendQuestSolvedEmail } from './lib/email.js';
@@ -29,7 +36,21 @@ import { reviewPullRequest } from './lib/academy-review.js';
 import { BADGES, getBadgeById } from './badges/badge-definitions.js';
 import { wrappedRoutes } from './routes/wrapped.js';
 import { omsRoutes } from './routes/oms.js';
-import { getSessionFromRequest } from './lib/session.js';
+import { getSessionFromRequest, requireAdmin } from './lib/session.js';
+import {
+    QUEST_POINTS_BY_DIFFICULTY,
+    validateGithubRepoUrl,
+    validateHttpUrl,
+} from './lib/url-validation.js';
+import { buildAllowedOrigins, isOriginAllowed as checkOriginAllowed } from './lib/cors-origins.js';
+import {
+    MAX_COMMUNITY_UPLOAD_BYTES,
+    validateCommunityImageUpload,
+} from './lib/upload-validation.js';
+import {
+    buildTrustedHostAllowlist,
+    resolveTrustedHost,
+} from './lib/request-security.js';
 import {
     getOrgMembershipStatus,
     inviteUserToOrg,
@@ -47,7 +68,13 @@ import {
 
 
 const server = fastify({
-    logger: true,
+    logger: {
+        redact: [
+            'req.headers.authorization',
+            'req.headers.cookie',
+            'res.headers["set-cookie"]',
+        ],
+    },
     trustProxy: true,
     bodyLimit: 5 * 1024 * 1024 // 5MB limit for Base64 image uploads
 });
@@ -60,32 +87,14 @@ const getBaseURL = (url: string | undefined) => {
 };
 
 const finalBaseURL = getBaseURL(process.env.BETTER_AUTH_URL);
-const allowedOrigins = [
-    "https://www.evergreeners.dev",
-    "https://evergreeners.dev",
-    "https://oms.evergreeners.dev",
-    "https://evergreeners.vercel.app",
-    "http://localhost:5173",
-    "http://localhost:8080",
-    "http://127.0.0.1:5173",
-    "http://127.0.0.1:8080",
-    ...(finalBaseURL ? [finalBaseURL] : []),
-    ...(process.env.ALLOWED_ORIGINS
-        ? process.env.ALLOWED_ORIGINS.split(",").map(o => o.trim().replace(/["']/g, ""))
-        : [])
-].filter(Boolean);
+const allowedOrigins = buildAllowedOrigins({
+    finalBaseURL,
+    allowedOriginsEnv: process.env.ALLOWED_ORIGINS,
+});
 
-const isOriginAllowed = (origin: string) => {
-    if (!origin) return false;
-    const lowerOrigin = origin.toLowerCase();
-    // Check exact list
-    if (allowedOrigins.some(o => o.toLowerCase() === lowerOrigin)) return true;
-    // Check regex patterns for evergreeners and vercel
-    if (lowerOrigin.match(/^https?:\/\/(.*\.)?evergreeners\.dev$/)) return true;
-    if (lowerOrigin.match(/^https?:\/\/.*\.vercel\.app$/)) return true;
-    if (lowerOrigin.match(/^https?:\/\/localhost(:\d+)?$/)) return true;
-    return false;
-};
+const trustedHosts = buildTrustedHostAllowlist(allowedOrigins);
+
+const isOriginAllowed = (origin?: string) => checkOriginAllowed(origin, allowedOrigins);
 
 server.register(cors, {
     origin: allowedOrigins,
@@ -102,6 +111,30 @@ server.register(rateLimit, {
     allowList: (req) => req.method === 'OPTIONS' || req.url === '/api/health',
 });
 
+server.register(helmet, {
+    contentSecurityPolicy: {
+        directives: {
+            defaultSrc: ["'self'"],
+            scriptSrc: ["'self'", "'unsafe-inline'"],
+            styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+            fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+            imgSrc: ["'self'", "data:", "blob:", "https:"],
+            frameAncestors: ["'none'"],
+            objectSrc: ["'none'"],
+            baseUri: ["'self'"],
+        },
+    },
+    frameguard: { action: 'deny' },
+    noSniff: true,
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+    hsts: {
+        maxAge: 63072000,
+        includeSubDomains: true,
+        preload: true,
+    },
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+});
+
 // ─── Academy launch gate ─────────────────────────────────────────────────────
 const ACADEMY_LAUNCH_DATE = process.env.ACADEMY_LAUNCH_DATE || '2026-08-31T00:00:00Z';
 const ACADEMY_LAUNCH_DATE_LABEL = new Date(ACADEMY_LAUNCH_DATE).toLocaleDateString('en-US', {
@@ -112,39 +145,38 @@ const ACADEMY_LAUNCH_DATE_LABEL = new Date(ACADEMY_LAUNCH_DATE).toLocaleDateStri
 });
 const isAcademyOpen = () => Date.now() >= +new Date(ACADEMY_LAUNCH_DATE);
 
-// Extremely crucial for Vercel Rewrites & cross-origin authentication
-// This ensures that for ALL requests, better-auth and session handlers see the public host (e.g. evergreeners.dev)
-// and NOT the internal Railway host. This fixes 401s during sync and OAuth redirect issues.
-server.addHook('onRequest', async (req, reply) => {
-    // Comprehensive debug logging for ALL incoming requests to help diagnose proxy issues
-    console.log(`[RAW REQUEST] ${req.method} ${req.url} (Host: ${req.headers.host})`);
-    if (req.url.includes('callback') || req.url.includes('gh-')) {
-        console.log(`[OAUTH DEBUG] Full Params: ${JSON.stringify(req.query)}`);
-        console.log(`[OAUTH DEBUG] Detailed Headers: ${JSON.stringify(req.headers)}`);
-    }
-
-    const forwardedHost = req.headers['x-forwarded-host'] || req.headers['host'];
-    
-    // Proactively override host if it's from Vercel to ensure Better Auth matches its baseURL
-    if (req.headers['x-vercel-id']) {
-        const publicHost = 'evergreeners.dev';
-        req.headers.host = publicHost;
-        req.raw.headers.host = publicHost;
-        req.headers['x-forwarded-host'] = publicHost;
-        req.raw.headers['x-forwarded-host'] = publicHost;
-    } else if (typeof forwardedHost === 'string' && forwardedHost && !forwardedHost.includes('railway')) {
-        req.headers.host = forwardedHost;
-        req.raw.headers.host = forwardedHost;
+// Normalize forwarded host strictly against an explicit allowlist so Better Auth
+// sees the trusted public host (e.g. evergreeners.dev) behind reverse proxies
+// without allowing arbitrary Host / x-forwarded-host spoofing.
+server.addHook('onRequest', async (req) => {
+    const trustedForwardedHost = resolveTrustedHost(req.headers['x-forwarded-host'], trustedHosts);
+    if (trustedForwardedHost) {
+        req.headers.host = trustedForwardedHost;
+        req.raw.headers.host = trustedForwardedHost;
+        req.headers['x-forwarded-host'] = trustedForwardedHost;
+        req.raw.headers['x-forwarded-host'] = trustedForwardedHost;
+    } else if (req.headers['x-forwarded-host']) {
+        // Drop untrusted/spoofed x-forwarded-host headers before downstream auth handlers read them
+        delete req.headers['x-forwarded-host'];
+        delete req.raw.headers['x-forwarded-host'];
     }
 });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-server.register(multipart);
+server.register(multipart, {
+    limits: {
+        fileSize: MAX_COMMUNITY_UPLOAD_BYTES,
+        files: 1,
+    },
+});
 server.register(fastifyStatic, {
     root: path.join(__dirname, '../public'),
     prefix: '/public/', // optional: default '/'
+    setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+    },
 });
 
 // Serve the LearnGitBranching study app so Academy lessons can embed it.
@@ -197,10 +229,6 @@ server.register(async (instance) => {
         '/api/auth/callback/github',
         { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
         async (req, reply) => {
-        console.log(`[CALLBACK DEBUG] Hit! Method: ${req.method}, URL: ${req.url}`);
-        console.log(`[CALLBACK DEBUG] Queries: ${JSON.stringify(req.query)}`);
-        console.log(`[CALLBACK DEBUG] Headers: ${JSON.stringify(req.headers)}`);
-        
         // Pass to better-auth manually
         return await toNodeHandler(auth)(req.raw, reply.raw);
     });
@@ -215,12 +243,11 @@ server.register(async (instance) => {
         reply.raw.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
         reply.raw.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Cookie");
 
-        // Set origin header if allowed
+        // Set origin header only if explicitly allowed (never fall back to '*')
         if (requestOrigin && isOriginAllowed(requestOrigin)) {
             reply.raw.setHeader("Access-Control-Allow-Origin", requestOrigin);
             reply.raw.setHeader("Access-Control-Allow-Credentials", "true");
-        } else if (!requestOrigin) {
-            reply.raw.setHeader("Access-Control-Allow-Origin", "*");
+            reply.raw.setHeader("Vary", "Origin");
         }
 
         // Handle preflight request
@@ -235,14 +262,30 @@ server.register(async (instance) => {
 // API Routes Scope (Standard JSON Parsing)
 server.register(async (instance) => {
     // GitHub Webhook Endpoint for real-time updates (commits, org membership, academy events)
-    instance.post('/api/webhooks/github', async (req, reply) => {
-        const event = (req.headers['x-github-event'] as string) || 'push';
-        const payload = req.body as any;
+    // Registered in a scoped plugin so raw body bytes are captured for HMAC-SHA256 verification.
+    instance.register(async (webhookInstance) => {
+        registerRawJsonBodyParser(webhookInstance);
 
-        // 1. Handle GitHub ping event
-        if (event === 'ping') {
-            return reply.status(200).send({ message: "pong", zen: payload?.zen });
-        }
+        webhookInstance.post('/api/webhooks/github', async (req, reply) => {
+            const webhookSecret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
+            if (!webhookSecret) {
+                console.error('[GitHub Webhook] GITHUB_WEBHOOK_SECRET is not configured; rejecting request.');
+                return reply.status(503).send({ message: 'Webhook verification not configured' });
+            }
+
+            const rawBody = (req as RawBodyRequest).rawBody;
+            const signature = req.headers['x-hub-signature-256'];
+            if (!verifyGitHubWebhookSignature(rawBody, signature, webhookSecret)) {
+                return reply.status(401).send({ message: 'Invalid webhook signature' });
+            }
+
+            const event = (req.headers['x-github-event'] as string) || 'push';
+            const payload = req.body as any;
+
+            // 1. Handle GitHub ping event
+            if (event === 'ping') {
+                return reply.status(200).send({ message: "pong", zen: payload?.zen });
+            }
 
         // 2. Handle organization and membership events (e.g. user accepts invitation)
         if (event === 'organization' || event === 'membership') {
@@ -434,6 +477,7 @@ server.register(async (instance) => {
             console.error("Webhook processing error:", error);
             return reply.status(500).send({ message: "Internal server error" });
         }
+        });
     });
 
     // Custom route to force-sync GitHub data
@@ -441,8 +485,6 @@ server.register(async (instance) => {
         '/api/user/sync-github',
         { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
         async (req, reply) => {
-        console.log(`Sync-Github called. Headers: ${JSON.stringify(req.headers)}`);
-
         // Use the unified session helper that works with both cookies and Bearer tokens
         const session = await getSessionFromRequest(req);
 
@@ -841,8 +883,10 @@ server.register(async (instance) => {
 
         return reply.send({
             success: true,
-            isPublicMember: isPublic || true,
-            message: "Organization membership confirmed as public."
+            isPublicMember: isPublic,
+            message: isPublic
+                ? "Organization membership confirmed as public."
+                : "Organization membership is still private."
         });
     });
 
@@ -927,23 +971,59 @@ server.register(async (instance) => {
         const body = req.body as any;
 
         try {
+            const existingRows = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+            if (!existingRows.length) {
+                return reply.status(404).send({ message: "User not found" });
+            }
+            const existingUser = existingRows[0];
+
             const updateData: any = {
                 updatedAt: new Date()
             };
 
             if (body.name !== undefined) updateData.name = body.name;
-            if (body.username !== undefined) updateData.username = body.username;
+            if (body.username !== undefined && body.username !== existingUser.username) {
+                if (existingUser.isGithubConnected || existingUser.username) {
+                    return reply.status(403).send({
+                        message: "Username is locked and cannot be changed manually. Re-connect GitHub to update it."
+                    });
+                }
+                const trimmedUsername = typeof body.username === 'string' ? body.username.trim() : '';
+                if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(trimmedUsername)) {
+                    return reply.status(400).send({ message: "Invalid username format." });
+                }
+                updateData.username = trimmedUsername;
+            }
             if (body.bio !== undefined) updateData.bio = body.bio;
             if (body.location !== undefined) updateData.location = body.location;
-            if (body.website !== undefined) updateData.website = body.website;
-            if (body.image !== undefined) updateData.image = body.image;
+            if (body.website !== undefined) {
+                if (body.website === null || String(body.website).trim() === '') {
+                    updateData.website = '';
+                } else {
+                    const safeWebsite = validateHttpUrl(body.website);
+                    if (!safeWebsite) {
+                        return reply.status(400).send({ message: "Invalid website URL. Must use http:// or https://." });
+                    }
+                    updateData.website = safeWebsite;
+                }
+            }
+            if (body.image !== undefined) {
+                if (body.image === null || String(body.image).trim() === '') {
+                    updateData.image = null;
+                } else {
+                    const safeImage = validateHttpUrl(body.image);
+                    if (!safeImage) {
+                        return reply.status(400).send({ message: "Invalid image URL. Must use http:// or https://." });
+                    }
+                    updateData.image = safeImage;
+                }
+            }
             if (body.isPublic !== undefined) updateData.isPublic = body.isPublic;
 
             if (body.anonymousName !== undefined) updateData.anonymousName = body.anonymousName;
 
             if (body.isPublic === false) {
-                const currentUser = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
-                if (currentUser.length && !currentUser[0].anonymousName && !body.anonymousName) {
+                if (!existingUser.anonymousName && !body.anonymousName) {
                     const adjectives = ["Hidden", "Secret", "Silent", "Quiet", "Mysterious"];
                     const nouns = ["Tree", "Leaf", "Sprout", "Root", "Seed"];
                     const randomAdj = adjectives[Math.floor(Math.random() * adjectives.length)];
@@ -964,7 +1044,7 @@ server.register(async (instance) => {
             };
         } catch (error) {
             console.error("Profile update error:", error);
-            return reply.status(500).send({ message: "Failed to update profile", error: String(error) });
+            return reply.status(500).send({ message: "Failed to update profile" });
         }
     });
 
@@ -1206,7 +1286,7 @@ server.register(async (instance) => {
             return { success: true, message: "Account deleted successfully" };
         } catch (error) {
             console.error("Account deletion error:", error);
-            return reply.status(500).send({ message: "Failed to delete account", error: String(error) });
+            return reply.status(500).send({ message: "Failed to delete account" });
         }
     });
 
@@ -1702,18 +1782,24 @@ server.register(async (instance) => {
             return reply.status(400).send({ message: "Missing required fields" });
         }
 
-        if (!body.repoUrl.startsWith("https://github.com/")) {
-            return reply.status(400).send({ message: "Invalid GitHub URL" });
+        const safeRepoUrl = validateGithubRepoUrl(body.repoUrl);
+        if (!safeRepoUrl) {
+            return reply.status(400).send({ message: "Invalid GitHub URL. Must be https://github.com/<owner>/<repo>." });
+        }
+
+        const serverPoints = QUEST_POINTS_BY_DIFFICULTY[body.difficulty];
+        if (!serverPoints) {
+            return reply.status(400).send({ message: "Invalid difficulty. Must be Easy, Medium, or Hard." });
         }
 
         try {
             const newQuest = await db.insert(schema.quests).values({
                 title: body.title,
                 description: body.description,
-                repoUrl: body.repoUrl,
+                repoUrl: safeRepoUrl,
                 difficulty: body.difficulty,
                 tags: body.tags || [],
-                points: body.points || 10,
+                points: serverPoints,
                 isOpenQuest: body.isOpenQuest || false,
                 createdBy: userId,
             }).returning();
@@ -1824,10 +1910,20 @@ server.register(async (instance) => {
             const updates: Record<string, any> = {};
             if (body.title !== undefined) updates.title = body.title;
             if (body.description !== undefined) updates.description = body.description;
-            if (body.repoUrl !== undefined) updates.repoUrl = body.repoUrl;
+            if (body.repoUrl !== undefined) {
+                const safeRepoUrl = validateGithubRepoUrl(body.repoUrl);
+                if (!safeRepoUrl) {
+                    return reply.status(400).send({ message: "Invalid GitHub URL. Must be https://github.com/<owner>/<repo>." });
+                }
+                updates.repoUrl = safeRepoUrl;
+            }
             if (body.difficulty !== undefined) {
+                const serverPoints = QUEST_POINTS_BY_DIFFICULTY[body.difficulty];
+                if (!serverPoints) {
+                    return reply.status(400).send({ message: "Invalid difficulty. Must be Easy, Medium, or Hard." });
+                }
                 updates.difficulty = body.difficulty;
-                updates.points = body.difficulty === 'Easy' ? 10 : body.difficulty === 'Medium' ? 30 : 50;
+                updates.points = serverPoints;
             }
             if (body.tags !== undefined) updates.tags = body.tags;
             if (body.isOpenQuest !== undefined) updates.isOpenQuest = body.isOpenQuest;
@@ -1929,19 +2025,34 @@ server.register(async (instance) => {
             return reply.status(400).send({ message: "GitHub not connected" });
         }
 
-        const { path, method, body } = req.body as any;
-        const url = `https://api.github.com${path}`;
+        const { path: proxyPath, method, body } = (req.body || {}) as {
+            path?: unknown;
+            method?: unknown;
+            body?: unknown;
+        };
+
+        const validated = validateGitHubProxyRequest(proxyPath, method);
+        if (!validated.ok) {
+            return reply.status(validated.status).send({ message: validated.error });
+        }
 
         try {
-            const res = await fetch(url, {
-                method: method || 'GET',
+            const sendBody = validated.method !== 'GET' && body !== undefined;
+            const res = await fetch(validated.url, {
+                method: validated.method,
+                redirect: 'manual',
                 headers: {
                     Authorization: `Bearer ${account[0].accessToken}`,
                     Accept: 'application/vnd.github.v3+json',
-                    ...(body ? { 'Content-Type': 'application/json' } : {})
+                    ...(sendBody ? { 'Content-Type': 'application/json' } : {})
                 },
-                body: body ? JSON.stringify(body) : undefined
+                body: sendBody ? JSON.stringify(body) : undefined
             });
+
+            // Reject redirects so Authorization headers can never be forwarded off api.github.com
+            if (res.status >= 300 && res.status < 400) {
+                return reply.status(502).send({ message: "Unexpected redirect from GitHub API" });
+            }
 
             // GitHub sometimes returns 204 No Content for DELETE
             if (res.status === 204) return { success: true };
@@ -2502,369 +2613,316 @@ server.get('/', async (request, reply) => {
 //   Override stats manually:
 //   GET http://localhost:3000/api/dev/test-streak?to=you@gmail.com&committed=true&streak=14
 //
-if (process.env.NODE_ENV !== 'production') {
-    // Test welcome email
-    server.get('/api/dev/test-welcome', async (req, reply) => {
-        const { to, name } = req.query as { to?: string; name?: string };
+const programmersDayApprovedYears = new Set<number>();
 
-        if (!to) {
-            return reply.status(400).send({
-                error: 'Missing ?to= query param',
-                example: '/api/dev/test-welcome?to=you@gmail.com&name=Adam'
-            });
+// 1-Click Admin Approval route for Programmer's Day Broadcast (signed HMAC token)
+server.get('/api/admin/approve-programmers-day', async (req, reply) => {
+    const query = req.query as { token?: string; year?: string };
+    const year = query.year ? parseInt(query.year, 10) : new Date().getFullYear();
+    const { verifyProgrammersDayToken, sendProgrammersDayEmail } = await import('./lib/email.js');
+
+    if (!verifyProgrammersDayToken(year, query.token)) {
+        return reply.status(403).type('text/html').send(`
+            <!DOCTYPE html>
+            <html>
+            <head><title>Unauthorized · Evergreeners</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #f4f4f5; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px;">
+                <div style="background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 32px; max-width: 480px; width: 100%; text-align: center;">
+                    <h2 style="color: #ef4444; margin-top: 0;">Invalid or Expired Approval Token</h2>
+                    <p style="color: #a1a1aa; font-size: 14px; line-height: 1.6;">This approval link is invalid or has expired. Please check your admin dashboard.</p>
+                    <a href="${process.env.APP_URL || 'https://evergreeners.dev'}/admin" style="display: inline-block; background: #27272a; color: #fff; padding: 10px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 16px;">Open Admin Dashboard</a>
+                </div>
+            </body>
+            </html>
+        `);
+    }
+
+    if (programmersDayApprovedYears.has(year)) {
+        return reply.type('text/html').send(`
+            <!DOCTYPE html>
+            <html>
+            <head><title>Already Approved · Evergreeners</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #f4f4f5; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px;">
+                <div style="background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 32px; max-width: 480px; width: 100%; text-align: center;">
+                    <div style="font-size: 40px; margin-bottom: 12px;">✅</div>
+                    <h2 style="color: #39d353; margin-top: 0;">Already Broadcasted for ${year}</h2>
+                    <p style="color: #a1a1aa; font-size: 14px; line-height: 1.6;">The Programmer's Day celebration broadcast for ${year} has already been approved and sent to all users.</p>
+                    <a href="${process.env.APP_URL || 'https://evergreeners.dev'}/admin" style="display: inline-block; background: #39d353; color: #000; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: 700; margin-top: 16px;">Return to Admin Dashboard</a>
+                </div>
+            </body>
+            </html>
+        `);
+    }
+
+    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+    try {
+        const allUsers = await db.select().from(schema.users)
+            .where(isNotNull(schema.users.email));
+
+        let sent = 0;
+        let failed = 0;
+
+        for (const u of allUsers) {
+            if (!u.email) continue;
+            try {
+                await sendProgrammersDayEmail({
+                    to: u.email,
+                    name: u.name || u.username || 'Dev',
+                    username: u.username || '',
+                    streak: u.streak || 0,
+                    todayCommits: u.todayCommits || 0,
+                    totalCommits: u.totalCommits || 0,
+                    weeklyCommits: u.weeklyCommits || 0,
+                    isGithubConnected: u.isGithubConnected || false,
+                });
+                sent++;
+            } catch (e: any) {
+                console.error(`Failed to send Programmer's Day email to ${u.email}:`, e);
+                failed++;
+            }
+            await sleep(600);
         }
 
-        try {
-            // Try to find the real user name from DB
-            const userRow = await db.select().from(schema.users)
-                .where(eq(schema.users.email, to)).limit(1);
-            const displayName = name || userRow[0]?.name || userRow[0]?.username || 'there';
+        programmersDayApprovedYears.add(year);
 
-            const result = await sendWelcomeEmail(to, displayName);
-            return {
-                success: true,
-                message: `Welcome email sent to ${to}`,
-                resendId: (result as any)?.data?.id
+        return reply.type('text/html').send(`
+            <!DOCTYPE html>
+            <html>
+            <head><title>Broadcast Approved · Evergreeners</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #f4f4f5; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px;">
+                <div style="background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 36px; max-width: 520px; width: 100%; text-align: center;">
+                    <div style="font-size: 48px; margin-bottom: 12px;">🎉</div>
+                    <h2 style="color: #39d353; margin: 0 0 12px; font-size: 24px;">Programmer's Day Broadcast Sent!</h2>
+                    <p style="color: #a1a1aa; font-size: 15px; line-height: 1.6; margin: 0 0 20px;">
+                        You successfully approved and sent the Day 256 celebration email to developers on Evergreeners.
+                    </p>
+                    <div style="background: #27272a; border-radius: 10px; padding: 16px; margin-bottom: 24px; text-align: left;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px;">
+                            <span style="color: #a1a1aa;">Successfully Sent:</span>
+                            <strong style="color: #39d353;">${sent}</strong>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; font-size: 14px;">
+                            <span style="color: #a1a1aa;">Failed:</span>
+                            <strong style="color: ${failed > 0 ? '#ef4444' : '#a1a1aa'};">${failed}</strong>
+                        </div>
+                    </div>
+                    <a href="${process.env.APP_URL || 'https://evergreeners.dev'}/admin" style="display: inline-block; background: #39d353; color: #000; padding: 14px 28px; border-radius: 9999px; text-decoration: none; font-weight: 700; font-size: 14px;">
+                        Back to Admin Dashboard
+                    </a>
+                </div>
+            </body>
+            </html>
+        `);
+    } catch (err: any) {
+        console.error("Programmer's Day broadcast approval error:", err);
+        return reply.status(500).type('text/html').send(`
+            <h2>Error during broadcast</h2>
+            <p>An unexpected error occurred while processing the broadcast. Check server logs for details.</p>
+        `);
+    }
+});
+
+if (process.env.NODE_ENV === 'development') {
+    server.register(async (devInstance) => {
+        devInstance.addHook('preHandler', requireAdmin);
+
+        // Test welcome email
+        devInstance.get('/api/dev/test-welcome', async (req, reply) => {
+            const { to, name } = req.query as { to?: string; name?: string };
+
+            if (!to) {
+                return reply.status(400).send({
+                    error: 'Missing ?to= query param',
+                    example: '/api/dev/test-welcome?to=you@gmail.com&name=Adam'
+                });
+            }
+
+            try {
+                // Try to find the real user name from DB
+                const userRow = await db.select().from(schema.users)
+                    .where(eq(schema.users.email, to)).limit(1);
+                const displayName = name || userRow[0]?.name || userRow[0]?.username || 'there';
+
+                const result = await sendWelcomeEmail(to, displayName);
+                return {
+                    success: true,
+                    message: `Welcome email sent to ${to}`,
+                    resendId: (result as any)?.data?.id
+                };
+            } catch (err: any) {
+                return reply.status(500).send({ success: false, error: err.message });
+            }
+        });
+
+        // Test daily digest — pulls REAL stats from DB when the email matches a user
+        devInstance.get('/api/dev/test-streak', async (req, reply) => {
+            const query = req.query as {
+                to?: string;
+                committed?: string;   // 'true' to simulate a committed day
+                streak?: string;      // override streak count
             };
-        } catch (err: any) {
-            return reply.status(500).send({ success: false, error: err.message });
-        }
-    });
 
-    // Test daily digest — pulls REAL stats from DB when the email matches a user
-    server.get('/api/dev/test-streak', async (req, reply) => {
-        const query = req.query as {
-            to?: string;
-            committed?: string;   // 'true' to simulate a committed day
-            streak?: string;      // override streak count
-        };
+            if (!query.to) {
+                return reply.status(400).send({
+                    error: 'Missing ?to= query param',
+                    example: '/api/dev/test-streak?to=you@gmail.com'
+                });
+            }
 
-        if (!query.to) {
-            return reply.status(400).send({
-                error: 'Missing ?to= query param',
-                example: '/api/dev/test-streak?to=you@gmail.com'
-            });
-        }
+            const { sendDailyDigestEmail } = await import('./lib/email.js');
 
-        const { sendDailyDigestEmail } = await import('./lib/email.js');
+            try {
+                // Look up actual user stats from DB by email
+                const userRow = await db.select().from(schema.users)
+                    .where(eq(schema.users.email, query.to)).limit(1);
 
-        try {
-            // Look up actual user stats from DB by email
-            const userRow = await db.select().from(schema.users)
-                .where(eq(schema.users.email, query.to)).limit(1);
+                const user = userRow[0];
 
-            const user = userRow[0];
+                // Use real DB stats if found, fall back to test defaults if not
+                const realStreak = user?.streak ?? 0;
+                const realToday = user?.todayCommits ?? 0;
+                const realTotal = user?.totalCommits ?? 0;
+                const realWeekly = user?.weeklyCommits ?? 0;
+                const realName = user?.name || user?.username || 'Dev';
+                const realUsername = user?.username || 'github-user';
 
-            // Use real DB stats if found, fall back to test defaults if not
-            const realStreak = user?.streak ?? 0;
-            const realToday = user?.todayCommits ?? 0;
-            const realTotal = user?.totalCommits ?? 0;
-            const realWeekly = user?.weeklyCommits ?? 0;
-            const realName = user?.name || user?.username || 'Dev';
-            const realUsername = user?.username || 'github-user';
+                // Allow manual overrides via query params
+                const overrideCommitted = query.committed === 'true';
+                const overrideStreak = query.streak ? parseInt(query.streak) : null;
 
-            // Allow manual overrides via query params
-            const overrideCommitted = query.committed === 'true';
-            const overrideStreak = query.streak ? parseInt(query.streak) : null;
+                const finalStreak = overrideStreak ?? realStreak;
+                // If ?committed=true override is passed, simulate 5 commits today
+                const finalToday = query.committed !== undefined
+                    ? (overrideCommitted ? 5 : 0)
+                    : realToday;
 
-            const finalStreak = overrideStreak ?? realStreak;
-            // If ?committed=true override is passed, simulate 5 commits today
-            const finalToday = query.committed !== undefined
-                ? (overrideCommitted ? 5 : 0)
-                : realToday;
+                // If user exists, dynamically get or generate their competitive AI insight to preview
+                const realEyeInsight = user ? await getOrGenerateEyeInsight(user.id) : null;
 
-            // If user exists, dynamically get or generate their competitive AI insight to preview
-            const realEyeInsight = user ? await getOrGenerateEyeInsight(user.id) : null;
-
-            const result = await sendDailyDigestEmail({
-                to: query.to,
-                name: realName,
-                username: realUsername,
-                streak: finalStreak,
-                todayCommits: finalToday,
-                totalCommits: realTotal,
-                weeklyCommits: realWeekly,
-                eyeInsight: realEyeInsight,
-            });
-
-            return {
-                success: true,
-                message: `Daily digest sent to ${query.to}`,
-                stats: {
-                    source: user ? 'database (real stats)' : 'defaults (no user found for this email)',
-                    streak: finalStreak,
-                    todayCommits: finalToday,
-                    totalCommits: realTotal,
-                    weeklyCommits: realWeekly,
-                    mode: finalToday > 0 ? 'committed — celebration email' : 'no commits — warning email'
-                },
-                resendId: (result as any)?.data?.id
-            };
-        } catch (err: any) {
-            return reply.status(500).send({ success: false, error: err.message });
-        }
-    });
-
-    // Test Programmer's Day email (Day 256)
-    server.get('/api/dev/test-programmers-day', async (req, reply) => {
-        const query = req.query as {
-            to?: string;
-            name?: string;
-            streak?: string;
-            todayCommits?: string;
-        };
-
-        const targetEmail = query.to || 'muhammadadamualiyu33@gmail.com';
-
-        const { sendProgrammersDayEmail } = await import('./lib/email.js');
-
-        try {
-            const userRow = await db.select().from(schema.users)
-                .where(eq(schema.users.email, targetEmail)).limit(1);
-            const user = userRow[0];
-
-            const realStreak = user?.streak ?? 0;
-            const realToday = user?.todayCommits ?? 0;
-            const realTotal = user?.totalCommits ?? 0;
-            const realName = query.name || user?.name || user?.username || 'Dev';
-            const realUsername = user?.username || '';
-
-            const finalStreak = query.streak ? parseInt(query.streak) : realStreak;
-            const finalToday = query.todayCommits ? parseInt(query.todayCommits) : realToday;
-
-            const result = await sendProgrammersDayEmail({
-                to: targetEmail,
-                name: realName,
-                username: realUsername,
-                streak: finalStreak,
-                todayCommits: finalToday,
-                totalCommits: realTotal,
-                isGithubConnected: user?.isGithubConnected ?? false,
-            });
-
-            return {
-                success: true,
-                message: `Programmer's Day email sent to ${targetEmail}`,
-                resendId: (result as any)?.data?.id,
-                stats: {
+                const result = await sendDailyDigestEmail({
+                    to: query.to,
                     name: realName,
                     username: realUsername,
                     streak: finalStreak,
                     todayCommits: finalToday,
                     totalCommits: realTotal,
-                }
-            };
-        } catch (err: any) {
-            return reply.status(500).send({ success: false, error: err.message });
-        }
-    });
+                    weeklyCommits: realWeekly,
+                    eyeInsight: realEyeInsight,
+                });
 
-    const programmersDayApprovedYears = new Set<number>();
-
-    // 1-Click Admin Approval route for Programmer's Day Broadcast
-    server.get('/api/admin/approve-programmers-day', async (req, reply) => {
-        const query = req.query as { token?: string; year?: string };
-        const year = query.year ? parseInt(query.year, 10) : new Date().getFullYear();
-        const { getProgrammersDayToken, sendProgrammersDayEmail } = await import('./lib/email.js');
-        const expectedToken = getProgrammersDayToken(year);
-
-        if (!query.token || query.token !== expectedToken) {
-            return reply.status(403).type('text/html').send(`
-                <!DOCTYPE html>
-                <html>
-                <head><title>Unauthorized · Evergreeners</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-                <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #f4f4f5; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px;">
-                    <div style="background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 32px; max-width: 480px; width: 100%; text-align: center;">
-                        <h2 style="color: #ef4444; margin-top: 0;">Invalid or Expired Approval Token</h2>
-                        <p style="color: #a1a1aa; font-size: 14px; line-height: 1.6;">This approval link is invalid or has expired. Please check your admin dashboard.</p>
-                        <a href="${process.env.APP_URL || 'https://evergreeners.dev'}/admin" style="display: inline-block; background: #27272a; color: #fff; padding: 10px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; margin-top: 16px;">Open Admin Dashboard</a>
-                    </div>
-                </body>
-                </html>
-            `);
-        }
-
-        if (programmersDayApprovedYears.has(year)) {
-            return reply.type('text/html').send(`
-                <!DOCTYPE html>
-                <html>
-                <head><title>Already Approved · Evergreeners</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-                <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #f4f4f5; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px;">
-                    <div style="background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 32px; max-width: 480px; width: 100%; text-align: center;">
-                        <div style="font-size: 40px; margin-bottom: 12px;">✅</div>
-                        <h2 style="color: #39d353; margin-top: 0;">Already Broadcasted for ${year}</h2>
-                        <p style="color: #a1a1aa; font-size: 14px; line-height: 1.6;">The Programmer's Day celebration broadcast for ${year} has already been approved and sent to all users.</p>
-                        <a href="${process.env.APP_URL || 'https://evergreeners.dev'}/admin" style="display: inline-block; background: #39d353; color: #000; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: 700; margin-top: 16px;">Return to Admin Dashboard</a>
-                    </div>
-                </body>
-                </html>
-            `);
-        }
-
-        const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-        try {
-            const allUsers = await db.select().from(schema.users)
-                .where(isNotNull(schema.users.email));
-
-            let sent = 0;
-            let failed = 0;
-
-            for (const u of allUsers) {
-                if (!u.email) continue;
-                try {
-                    await sendProgrammersDayEmail({
-                        to: u.email,
-                        name: u.name || u.username || 'Dev',
-                        username: u.username || '',
-                        streak: u.streak || 0,
-                        todayCommits: u.todayCommits || 0,
-                        totalCommits: u.totalCommits || 0,
-                        weeklyCommits: u.weeklyCommits || 0,
-                        isGithubConnected: u.isGithubConnected || false,
-                    });
-                    sent++;
-                } catch (e: any) {
-                    console.error(`Failed to send Programmer's Day email to ${u.email}:`, e);
-                    failed++;
-                }
-                await sleep(600);
+                return {
+                    success: true,
+                    message: `Daily digest sent to ${query.to}`,
+                    stats: {
+                        source: user ? 'database (real stats)' : 'defaults (no user found for this email)',
+                        streak: finalStreak,
+                        todayCommits: finalToday,
+                        totalCommits: realTotal,
+                        weeklyCommits: realWeekly,
+                        mode: finalToday > 0 ? 'committed — celebration email' : 'no commits — warning email'
+                    },
+                    resendId: (result as any)?.data?.id
+                };
+            } catch (err: any) {
+                return reply.status(500).send({ success: false, error: err.message });
             }
+        });
 
-            programmersDayApprovedYears.add(year);
+        // Test Programmer's Day email (Day 256)
+        devInstance.get('/api/dev/test-programmers-day', async (req, reply) => {
+            const query = req.query as {
+                to?: string;
+                name?: string;
+                streak?: string;
+                todayCommits?: string;
+            };
 
-            return reply.type('text/html').send(`
-                <!DOCTYPE html>
-                <html>
-                <head><title>Broadcast Approved · Evergreeners</title><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-                <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #09090b; color: #f4f4f5; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; padding: 20px;">
-                    <div style="background: #18181b; border: 1px solid #27272a; border-radius: 16px; padding: 36px; max-width: 520px; width: 100%; text-align: center;">
-                        <div style="font-size: 48px; margin-bottom: 12px;">🎉</div>
-                        <h2 style="color: #39d353; margin: 0 0 12px; font-size: 24px;">Programmer's Day Broadcast Sent!</h2>
-                        <p style="color: #a1a1aa; font-size: 15px; line-height: 1.6; margin: 0 0 20px;">
-                            You successfully approved and sent the Day 256 celebration email to developers on Evergreeners.
-                        </p>
-                        <div style="background: #27272a; border-radius: 10px; padding: 16px; margin-bottom: 24px; text-align: left;">
-                            <div style="display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px;">
-                                <span style="color: #a1a1aa;">Successfully Sent:</span>
-                                <strong style="color: #39d353;">${sent}</strong>
-                            </div>
-                            <div style="display: flex; justify-content: space-between; font-size: 14px;">
-                                <span style="color: #a1a1aa;">Failed:</span>
-                                <strong style="color: ${failed > 0 ? '#ef4444' : '#a1a1aa'};">${failed}</strong>
-                            </div>
-                        </div>
-                        <a href="${process.env.APP_URL || 'https://evergreeners.dev'}/admin" style="display: inline-block; background: #39d353; color: #000; padding: 14px 28px; border-radius: 9999px; text-decoration: none; font-weight: 700; font-size: 14px;">
-                            Back to Admin Dashboard
-                        </a>
-                    </div>
-                </body>
-                </html>
-            `);
-        } catch (err: any) {
-            console.error("Programmer's Day broadcast approval error:", err);
-            return reply.status(500).type('text/html').send(`
-                <h2>Error during broadcast</h2>
-                <p>${err.message}</p>
-            `);
-        }
-    });
+            const targetEmail = query.to || 'muhammadadamualiyu33@gmail.com';
 
-    // Broadcast Programmer's Day email to all users with an account
-    server.post('/api/admin/broadcast-programmers-day', async (req, reply) => {
-        const { sendProgrammersDayEmail } = await import('./lib/email.js');
-        const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+            const { sendProgrammersDayEmail } = await import('./lib/email.js');
 
-        try {
-            const allUsers = await db.select().from(schema.users)
-                .where(isNotNull(schema.users.email));
+            try {
+                const userRow = await db.select().from(schema.users)
+                    .where(eq(schema.users.email, targetEmail)).limit(1);
+                const user = userRow[0];
 
-            let sent = 0;
-            let failed = 0;
-            const results: { email: string; success: boolean; resendId?: string; error?: string }[] = [];
+                const realStreak = user?.streak ?? 0;
+                const realToday = user?.todayCommits ?? 0;
+                const realTotal = user?.totalCommits ?? 0;
+                const realName = query.name || user?.name || user?.username || 'Dev';
+                const realUsername = user?.username || '';
 
-            for (const u of allUsers) {
-                if (!u.email) continue;
-                try {
-                    const res = await sendProgrammersDayEmail({
-                        to: u.email,
-                        name: u.name || u.username || 'Dev',
-                        username: u.username || '',
-                        streak: u.streak || 0,
-                        todayCommits: u.todayCommits || 0,
-                        totalCommits: u.totalCommits || 0,
-                        weeklyCommits: u.weeklyCommits || 0,
-                        isGithubConnected: u.isGithubConnected || false,
-                    });
-                    sent++;
-                    results.push({ email: u.email, success: true, resendId: (res as any)?.data?.id });
-                } catch (e: any) {
-                    failed++;
-                    results.push({ email: u.email, success: false, error: e.message });
-                }
-                await sleep(600);
+                const finalStreak = query.streak ? parseInt(query.streak) : realStreak;
+                const finalToday = query.todayCommits ? parseInt(query.todayCommits) : realToday;
+
+                const result = await sendProgrammersDayEmail({
+                    to: targetEmail,
+                    name: realName,
+                    username: realUsername,
+                    streak: finalStreak,
+                    todayCommits: finalToday,
+                    totalCommits: realTotal,
+                    isGithubConnected: user?.isGithubConnected ?? false,
+                });
+
+                return {
+                    success: true,
+                    message: `Programmer's Day email sent to ${targetEmail}`,
+                    resendId: (result as any)?.data?.id,
+                    stats: {
+                        name: realName,
+                        username: realUsername,
+                        streak: finalStreak,
+                        todayCommits: finalToday,
+                        totalCommits: realTotal,
+                    }
+                };
+            } catch (err: any) {
+                return reply.status(500).send({ success: false, error: err.message });
             }
+        });
 
-            programmersDayApprovedYears.add(new Date().getFullYear());
+        // Test route: send Programmer's Day admin approval notification email to verify template & links
+        devInstance.get('/api/dev/test-programmers-day-admin-approval', async (req, reply) => {
+            const query = req.query as { to?: string };
+            const targetEmail = query.to || 'muhammadadamualiyu33@gmail.com';
+            const { sendProgrammersDayAdminApprovalEmail, getProgrammersDayToken } = await import('./lib/email.js');
 
-            return {
-                success: true,
-                message: `Broadcast complete. Sent: ${sent}, Failed: ${failed}`,
-                total: allUsers.length,
-                results,
-            };
-        } catch (err: any) {
-            return reply.status(500).send({ success: false, error: err.message });
-        }
+            const year = new Date().getFullYear();
+            const token = getProgrammersDayToken(year);
+            const appUrl = process.env.APP_URL || 'https://evergreeners.dev';
+            const approvalUrl = `${appUrl}/api/admin/approve-programmers-day?token=${token}&year=${year}`;
+            const adminDashboardUrl = `${appUrl}/admin`;
+
+            const allAccountsCount = (await db.select({ count: sql<number>`count(*)::int` })
+                .from(schema.users)
+                .where(isNotNull(schema.users.email)))[0]?.count || 0;
+
+            try {
+                const res = await sendProgrammersDayAdminApprovalEmail({
+                    to: targetEmail,
+                    year,
+                    totalEligibleUsers: allAccountsCount,
+                    approvalUrl,
+                    adminDashboardUrl,
+                    dateLabel: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Africa/Lagos' }),
+                });
+
+                return {
+                    success: true,
+                    message: `Programmer's Day admin approval email sent to ${targetEmail}`,
+                    resendId: (res as any)?.data?.id,
+                    approvalUrl,
+                    totalEligibleUsers: allAccountsCount,
+                };
+            } catch (err: any) {
+                return reply.status(500).send({ success: false, error: err.message });
+            }
+        });
     });
 
-    // Test route: send Programmer's Day admin approval notification email to verify template & links
-    server.get('/api/dev/test-programmers-day-admin-approval', async (req, reply) => {
-        const query = req.query as { to?: string };
-        const targetEmail = query.to || 'muhammadadamualiyu33@gmail.com';
-        const { sendProgrammersDayAdminApprovalEmail, getProgrammersDayToken } = await import('./lib/email.js');
-
-        const year = new Date().getFullYear();
-        const token = getProgrammersDayToken(year);
-        const appUrl = process.env.APP_URL || 'https://evergreeners.dev';
-        const approvalUrl = `${appUrl}/api/admin/approve-programmers-day?token=${token}&year=${year}`;
-        const adminDashboardUrl = `${appUrl}/admin`;
-
-        const allAccountsCount = (await db.select({ count: sql<number>`count(*)::int` })
-            .from(schema.users)
-            .where(isNotNull(schema.users.email)))[0]?.count || 0;
-
-        try {
-            const res = await sendProgrammersDayAdminApprovalEmail({
-                to: targetEmail,
-                year,
-                totalEligibleUsers: allAccountsCount,
-                approvalUrl,
-                adminDashboardUrl,
-                dateLabel: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Africa/Lagos' }),
-            });
-
-            return {
-                success: true,
-                message: `Programmer's Day admin approval email sent to ${targetEmail}`,
-                resendId: (res as any)?.data?.id,
-                approvalUrl,
-                totalEligibleUsers: allAccountsCount,
-            };
-        } catch (err: any) {
-            return reply.status(500).send({ success: false, error: err.message });
-        }
-    });
-
-    console.log('📧 Dev email test routes active:');
-    console.log('   GET /api/dev/test-welcome?to=you@email.com');
-    console.log('   GET /api/dev/test-streak?to=you@email.com             ← uses your real stats');
-    console.log('   GET /api/dev/test-streak?to=you@email.com&committed=true  ← simulate committed day');
-    console.log('   GET /api/dev/test-streak?to=you@email.com&committed=false ← simulate no commits');
-    console.log('   GET /api/dev/test-programmers-day?to=you@email.com   ← Day 256 special edition');
-    console.log('   GET /api/dev/test-programmers-day-admin-approval?to=you@email.com ← Day 256 admin approval preview');
-    console.log('   GET /api/admin/approve-programmers-day?token=...     ← 1-click admin approval link');
-    console.log('   POST /api/admin/broadcast-programmers-day            ← broadcast to all accounts');
+    console.log('📧 Dev email test routes active (admin-authenticated, NODE_ENV=development only)');
 }
 
 // ── COMMUNITY ENDPOINTS ──
@@ -2906,20 +2964,13 @@ server.register(async (instance) => {
 
         try {
             const session = await getSessionFromRequest(req);
-            let userId = session?.session.userId;
+            const userId = session?.session.userId;
             let email = body.email;
             let image = body.image;
 
-            // If not logged in but email provided, try to find user to link
-            if (!userId && email) {
-                const [user] = await db.select().from(schema.users).where(eq(schema.users.email, email)).limit(1);
-                if (user) {
-                    userId = user.id;
-                    if (!image) image = user.image;
-                }
-            } else if (session) {
-                // If logged in, get email from session if not provided
-                const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId as string)).limit(1);
+            // Only link userId when authenticated via session (never trust unverified body.email)
+            if (session && userId) {
+                const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
                 if (user) {
                     email = email || user.email;
                     if (!image) image = user.image;
@@ -3332,6 +3383,54 @@ server.register(async (instance) => {
             } catch (error: any) {
                 console.error("[Admin Webhook Setup] Error:", error);
                 return reply.status(500).send({ message: error.message || "Failed to setup org webhook" });
+            }
+        });
+
+        // POST /api/admin/broadcast-programmers-day: admin-only broadcast of Programmer's Day email
+        adminInstance.post('/api/admin/broadcast-programmers-day', async (_req, reply) => {
+            const { sendProgrammersDayEmail } = await import('./lib/email.js');
+            const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+            try {
+                const allUsers = await db.select().from(schema.users)
+                    .where(isNotNull(schema.users.email));
+
+                let sent = 0;
+                let failed = 0;
+                const results: { email: string; success: boolean; resendId?: string; error?: string }[] = [];
+
+                for (const u of allUsers) {
+                    if (!u.email) continue;
+                    try {
+                        const res = await sendProgrammersDayEmail({
+                            to: u.email,
+                            name: u.name || u.username || 'Dev',
+                            username: u.username || '',
+                            streak: u.streak || 0,
+                            todayCommits: u.todayCommits || 0,
+                            totalCommits: u.totalCommits || 0,
+                            weeklyCommits: u.weeklyCommits || 0,
+                            isGithubConnected: u.isGithubConnected || false,
+                        });
+                        sent++;
+                        results.push({ email: u.email, success: true, resendId: (res as any)?.data?.id });
+                    } catch (e: any) {
+                        failed++;
+                        results.push({ email: u.email, success: false, error: e.message });
+                    }
+                    await sleep(600);
+                }
+
+                programmersDayApprovedYears.add(new Date().getFullYear());
+
+                return {
+                    success: true,
+                    message: `Broadcast complete. Sent: ${sent}, Failed: ${failed}`,
+                    total: allUsers.length,
+                    results,
+                };
+            } catch (err: any) {
+                return reply.status(500).send({ success: false, error: err.message });
             }
         });
 
@@ -3912,12 +4011,22 @@ Return valid JSON matching this exact schema:
 
     // POST /api/community/upload
     instance.post('/api/community/upload', async (req, reply) => {
+        const session = await getSessionFromRequest(req);
+        if (!session) {
+            return reply.status(401).send({ message: "Unauthorized" });
+        }
+
         try {
             const data = await req.file();
             if (!data) return reply.status(400).send({ message: "No file uploaded" });
 
-            const ext = path.extname(data.filename);
-            const filename = `${Date.now()}-${Math.round(Math.random() * 1E9)}${ext}`;
+            const buffer = await data.toBuffer();
+            const validated = validateCommunityImageUpload(buffer);
+            if (!validated.ok) {
+                return reply.status(validated.status).send({ message: validated.error });
+            }
+
+            const { filename, image } = validated;
 
             const supabaseUrl = process.env.SUPABASE_URL;
             const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -3926,7 +4035,7 @@ Return valid JSON matching this exact schema:
                 console.warn("Supabase Storage configuration missing (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY). Falling back to local disk upload.");
                 const uploadPath = path.join(__dirname, '../public/uploads', filename);
                 await fs.mkdir(path.dirname(uploadPath), { recursive: true });
-                await fs.writeFile(uploadPath, await data.toBuffer());
+                await fs.writeFile(uploadPath, buffer);
 
                 const isLocal = req.hostname.includes('localhost') || req.hostname.includes('127.0.0.1');
                 const baseUrl = isLocal ? `http://${req.hostname}:3000` : '';
@@ -3937,13 +4046,12 @@ Return valid JSON matching this exact schema:
             }
 
             const supabase = createClient(supabaseUrl, supabaseServiceKey);
-            const buffer = await data.toBuffer();
 
-            const { data: uploadData, error: uploadError } = await supabase.storage
+            const { error: uploadError } = await supabase.storage
                 .from('community-images')
                 .upload(filename, buffer, {
-                    contentType: data.mimetype,
-                    upsert: true
+                    contentType: image.mimeType,
+                    upsert: false
                 });
 
             if (uploadError) {
@@ -3960,7 +4068,10 @@ Return valid JSON matching this exact schema:
             return {
                 url: publicUrl
             };
-        } catch (error) {
+        } catch (error: any) {
+            if (error?.code === 'FST_REQ_FILE_TOO_LARGE') {
+                return reply.status(413).send({ message: "Uploaded image exceeds the 5 MB size limit." });
+            }
             console.error("Upload error:", error);
             return reply.status(500).send({ message: "Upload failed" });
         }
@@ -4386,6 +4497,46 @@ Keep the total response under 300 words. Be like a hype coach mixed with a ruthl
         }
     });
 
+    // POST /api/repo/generate-docs — Server-side doc template generation
+    instance.post('/api/repo/generate-docs', async (req, reply) => {
+        const session = await getSessionFromRequest(req);
+        if (!session) return reply.status(401).send({ message: "Unauthorized" });
+
+        const body = (req.body || {}) as {
+            name?: string;
+            description?: string;
+            language?: string;
+            manifestContent?: string;
+            type?: 'readme' | 'contributing' | 'issue_template';
+        };
+        const type = body.type;
+        if (type !== 'readme' && type !== 'contributing' && type !== 'issue_template') {
+            return reply.status(400).send({ message: "Invalid documentation type" });
+        }
+
+        const geminiKey = process.env.GEMINI_API_KEY;
+        if (!geminiKey) {
+            return reply.send({ content: null });
+        }
+
+        try {
+            const { GoogleGenerativeAI } = await import('@google/generative-ai');
+            const genAI = new GoogleGenerativeAI(geminiKey);
+            const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
+            const typePrompts = {
+                readme: 'a highly tailored README.md file',
+                contributing: 'a CONTRIBUTING.md file detailing contribution guidelines',
+                issue_template: 'a bug report and feature request issue template'
+            };
+            const prompt = `Write ${typePrompts[type]} for repository "${body.name || 'project'}". Description: ${body.description || 'N/A'}. Language: ${body.language || 'Unknown'}. Manifest:\n${(body.manifestContent || '').slice(0, 4000)}\nReturn ONLY markdown.`;
+            const result = await model.generateContent(prompt);
+            return reply.send({ content: result.response.text() });
+        } catch (err) {
+            console.error("Server doc generation failed:", err);
+            return reply.send({ content: null });
+        }
+    });
+
     // POST /api/repo/analyze — AI deep codebase audit
     instance.post(
         '/api/repo/analyze',
@@ -4752,10 +4903,23 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
         };
     });
 
-    // 1.5. GET /api/academy/lessons (Authenticated — curriculum from DB)
+    // 1.5. GET /api/academy/lessons (Authenticated — curriculum from DB, gated by launch + enrollment)
     instance.get('/api/academy/lessons', async (req, reply) => {
         const session = await getSessionFromRequest(req);
         if (!session) return reply.status(401).send({ message: "Unauthorized" });
+
+        const [user] = await db.select({
+            role: schema.users.role,
+            academyStatus: schema.users.academyStatus,
+        }).from(schema.users).where(eq(schema.users.id, session.session.userId)).limit(1);
+
+        const isAdmin = user?.role === 'admin';
+        if (!isAdmin && !isAcademyOpen()) {
+            return reply.status(403).send({ message: "Evergreen Academy has not launched yet." });
+        }
+        if (!isAdmin && (!user?.academyStatus || user.academyStatus === 'none')) {
+            return reply.status(403).send({ message: "Enrollment required to access lessons." });
+        }
 
         const rows = await db.select({
             id: schema.academyLessons.id,
@@ -5081,7 +5245,7 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
         } catch (err: any) {
             console.error("Profile audit error:", err);
-            return reply.status(500).send({ message: "Failed to perform profile audit: " + err.message });
+            return reply.status(500).send({ message: "Failed to perform profile audit" });
         }
     });
 
@@ -5244,7 +5408,7 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
         } catch (err: any) {
             console.error("PR Verification Error:", err);
-            return reply.status(400).send({ message: "Verification failed: Could not fetch PR details. Ensure the URL is correct and public. Error: " + err.message });
+            return reply.status(400).send({ message: "Verification failed: Could not fetch PR details. Ensure the URL is correct and public." });
         }
     });
 

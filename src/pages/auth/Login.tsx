@@ -8,6 +8,7 @@ import logo from "@/assets/logo.png";
 import { useState } from "react";
 import { signIn } from "@/lib/auth-client";
 import { getApiUrl } from "@/lib/api-config";
+import { safeRelativeRedirect } from "@/lib/url";
 import { Loader } from "@/components/ui/loader";
 import { Logo } from "@/components/Logo";
 import "@/pages/auth/auth-animations.css";
@@ -16,7 +17,7 @@ export default function Login() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const rawNext = searchParams.get("next") || "";
-    const targetPath = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/dashboard";
+    const targetPath = safeRelativeRedirect(rawNext, "/dashboard");
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [loading, setLoading] = useState(false);
