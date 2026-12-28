@@ -93,6 +93,9 @@ const STATIONERY_CSS = `
 .li-opening[data-li-ready="false"] .li-stage > *{visibility:hidden}
 .li-opening[data-li-theme="light"]{--li-stage-center:#faf9f0;--li-stage-edge:#f5f3e8;background:#f5f3e8;color:#343430}
 .li-opening[data-li-theme="light"] .li-stage-footer{color:#756e5e}
+.li-opening[data-li-mode="click"],.li-opening[data-li-mode="auto"]{height:100%;min-height:520px;overflow:hidden}
+.li-opening[data-li-mode="click"] .li-stage,.li-opening[data-li-mode="auto"] .li-stage{position:relative;height:100%;min-height:520px}
+.li-opening[data-li-mode="click"] .li-stage-heading,.li-opening[data-li-mode="auto"] .li-stage-heading,.li-opening[data-li-mode="click"] .li-stage-footer,.li-opening[data-li-mode="auto"] .li-stage-footer{display:none}
 `;
 
 const PAPER_SVG_TEMPLATE = "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"2048\" height=\"1201\" viewBox=\"0 0 2048 1201\"><defs><filter id=\"grain\" color-interpolation-filters=\"sRGB\"><feComponentTransfer><feFuncR type=\"linear\" slope=\"2.4\" intercept=\"-1.37\"/><feFuncG type=\"linear\" slope=\"2.4\" intercept=\"-1.37\"/><feFuncB type=\"linear\" slope=\"2.4\" intercept=\"-1.37\"/></feComponentTransfer></filter></defs><image width=\"2048\" height=\"1201\" filter=\"url(#grain)\" xlink:href=\"__PAPER_JPEG__\"/></svg>";
@@ -1120,7 +1123,15 @@ roughnessFactor=.34+.14*texture2D(roughnessMap,vRoughnessMapUv).g;
 
 // motion.js
 const { mountEnvelope } = (() => {
-  function mountEnvelope(section, vellumWordmark, vellumSubtitle) {
+  function mountEnvelope(
+    section,
+    vellumWordmark,
+    vellumSubtitle,
+    opts = { mode: "scroll", durationMs: 2200, onUnwrapped: undefined },
+  ) {
+    const mode = opts?.mode || "scroll";
+    const durationMs = opts?.durationMs || 2200;
+    const onUnwrapped = opts?.onUnwrapped;
     const stage = section.querySelector('.li-stage');
     const layers = [...section.querySelectorAll('.li-envelope')];
     const flapLayer = section.querySelector('.li-flap-layer');
@@ -1139,13 +1150,43 @@ const { mountEnvelope } = (() => {
     let ribbon = null;
     try { ribbon = createRibbonOverlay(section); } catch (error) { console.error('Ribbon could not start', error); }
     let frame = 0, width = 0, height = 0, start = 0, travel = 1;
+    let manualClock = 0, animStart = 0, animating = false, unwrappedFired = false;
     const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
     const ease = (a, b, p) => { const t = clamp((p - a) / (b - a)); return t * t * (3 - 2 * t); };
     const mix = (a, b, t) => a + (b - a) * t;
 
-    function render() {
+    function startAutoUnwrap() {
+      if (animating || manualClock >= 1) return;
+      if (media.matches) {
+        manualClock = 1;
+        schedule();
+        if (!unwrappedFired) { unwrappedFired = true; onUnwrapped?.(); }
+        return;
+      }
+      animating = true;
+      animStart = performance.now();
+      schedule();
+    }
+
+    function render(now) {
       frame = 0;
-      const overall = media.matches ? 1 : clamp(authoredClock((window.scrollY - start) / travel));
+      if (mode !== "scroll" && animating) {
+        const u = clamp(((now || performance.now()) - animStart) / durationMs);
+        const eased = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        manualClock = eased;
+        if (u >= 1) {
+          animating = false;
+          manualClock = 1;
+          if (!unwrappedFired) { unwrappedFired = true; onUnwrapped?.(); }
+        } else {
+          frame = requestAnimationFrame(render);
+        }
+      }
+      const overall = media.matches
+        ? 1
+        : mode === "scroll"
+          ? clamp(authoredClock((window.scrollY - start) / travel))
+          : clamp(manualClock);
       const ribbonProgress = ease(.012, .245, overall);
       const p = clamp((overall - .19) / .81);
       const open = ease(.08, .28, p);
@@ -1192,13 +1233,16 @@ const { mountEnvelope } = (() => {
     function measure() { width = stage.clientWidth; height = stage.clientHeight; start = section.getBoundingClientRect().top + window.scrollY; travel = Math.max(1, (section.offsetHeight - height) / (1 + SCROLL_EXTENSION)); schedule(); }
     function goTo(p) { window.scrollTo({ top: start + travel * scrollClock(p), behavior: media.matches ? 'instant' : 'smooth' }); }
     const onSkip = () => goTo(.965), onReplay = () => goTo(0);
+    const onStageClick = () => { if (mode === "click") startAutoUnwrap(); };
     skip.addEventListener('click', onSkip); replay.addEventListener('click', onReplay);
+    if (mode === "click") stage.addEventListener('click', onStageClick);
     window.addEventListener('scroll', schedule, { passive: true });
     window.addEventListener('resize', measure, { passive: true });
     media.addEventListener('change', measure);
     const observer = new ResizeObserver(measure); observer.observe(section); observer.observe(stage);
     measure();
-    return () => { disposed = true; overlay?.dispose(); ribbon?.dispose(); cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', measure); media.removeEventListener('change', measure); skip.removeEventListener('click', onSkip); replay.removeEventListener('click', onReplay); };
+    if (mode === "auto") startAutoUnwrap();
+    return () => { disposed = true; overlay?.dispose(); ribbon?.dispose(); cancelAnimationFrame(frame); observer.disconnect(); window.removeEventListener('scroll', schedule); window.removeEventListener('resize', measure); media.removeEventListener('change', measure); skip.removeEventListener('click', onSkip); replay.removeEventListener('click', onReplay); stage.removeEventListener('click', onStageClick); };
   }
 
   return { mountEnvelope };
@@ -1208,6 +1252,9 @@ export type LeInviteOpeningProps = {
   id?: string;
   className?: string;
   theme?: "auto" | "light" | "dark";
+  mode?: "scroll" | "click" | "auto";
+  durationMs?: number;
+  onUnwrapped?: () => void;
   fontFamily?: string;
   headline?: ReactNode;
   message?: ReactNode;
@@ -1221,6 +1268,9 @@ export function LeInviteOpening({
   id = "the-opening",
   className = "",
   theme = "dark",
+  mode = "scroll",
+  durationMs = 2200,
+  onUnwrapped,
   fontFamily = "Georgia, serif",
   headline = <>You&apos;re invited to<br />the Circle.</>,
   message = "Your Evergreeners account has been selected for Open Minds Society. Unseal your invitation to link your account and claim your member pass.",
@@ -1231,6 +1281,8 @@ export function LeInviteOpening({
 }: LeInviteOpeningProps) {
   const sectionRef = useRef<HTMLElement>(null);
   const [resolvedTheme, setResolvedTheme] = useState(theme === "light" ? "light" : "dark");
+  const onUnwrappedRef = useRef(onUnwrapped);
+  onUnwrappedRef.current = onUnwrapped;
 
   useEffect(() => {
     if (theme !== "auto") { setResolvedTheme(theme); return; }
@@ -1262,13 +1314,17 @@ export function LeInviteOpening({
       await document.fonts.ready;
       if (cancelled) return;
       section.style.setProperty("--li-paper-surface", `url("${surfaceUrl}")`);
-      dispose = mountEnvelope(section, vellumWordmark, vellumSubtitle);
+      dispose = mountEnvelope(section, vellumWordmark, vellumSubtitle, {
+        mode,
+        durationMs,
+        onUnwrapped: () => onUnwrappedRef.current?.(),
+      });
       revealFrame = requestAnimationFrame(() => { if (!cancelled) section.dataset.liReady = "true"; });
     })().catch((error) => {
       if (!cancelled) console.error("Le Invite could not initialise", error);
     });
     return () => { cancelled = true; cancelAnimationFrame(revealFrame); dispose?.(); };
-  }, [fontFamily, resolvedTheme, vellumWordmark, vellumSubtitle]);
+  }, [fontFamily, resolvedTheme, vellumWordmark, vellumSubtitle, mode, durationMs]);
 
   return (
     <section
@@ -1277,6 +1333,7 @@ export function LeInviteOpening({
       id={id}
       aria-label="Open Minds Society invitation"
       data-li-theme={resolvedTheme}
+      data-li-mode={mode}
       data-li-ready="false"
       style={{ "--li-font-family": fontFamily } as CSSProperties}
     >
