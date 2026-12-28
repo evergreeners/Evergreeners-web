@@ -1558,10 +1558,7 @@ export async function sendProgrammersDayEmail(opts: ProgrammersDayEmailOptions) 
     }
 }
 
-export function getProgrammersDayToken(year: number): string {
-    const secret = process.env.BETTER_AUTH_SECRET || process.env.RESEND_API_KEY || 'evergreeners-day-256-secret';
-    return crypto.createHmac('sha256', secret).update(`programmers-day-${year}`).digest('hex');
-}
+export { getProgrammersDayToken, verifyProgrammersDayToken } from './programmers-day-token.js';
 
 export interface ProgrammersDayAdminApprovalOptions {
     to: string;

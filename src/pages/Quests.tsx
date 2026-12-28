@@ -3,6 +3,7 @@ import { FloatingNav } from "@/components/FloatingNav";
 import { Section } from "@/components/Section";
 import { Compass, Scroll, Zap, Star, Shield, Trophy, GitFork, ExternalLink, RefreshCw, CheckCircle, Plus, User, XCircle, GitCommit, PlayCircle, ChevronRight, Clock, Calendar, Pencil, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { safeHttpUrl } from "@/lib/url";
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
@@ -757,7 +758,11 @@ export default function Quests() {
                                                     variant="ghost"
                                                     size="sm"
                                                     className="text-sm text-muted-foreground hover:text-primary flex items-center gap-1 p-0"
-                                                    onClick={(e) => { e.stopPropagation(); window.open(quest.repoUrl, '_blank'); }}
+                                                    onClick={(e) => {
+                                                        e.stopPropagation();
+                                                        const url = safeHttpUrl(quest.repoUrl);
+                                                        if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                                                    }}
                                                 >
                                                     <GitFork className="w-4 h-4" /> Repo
                                                 </Button>
@@ -897,14 +902,16 @@ export default function Quests() {
 
                                                 <div className="flex flex-col gap-2">
                                                     <div className="flex gap-2">
-                                                        <Button size="sm" variant="secondary" asChild className="flex-1">
-                                                            <a href={quest.repoUrl} target="_blank" rel="noreferrer">
-                                                                <ExternalLink className="w-4 h-4 mr-2" /> Repo
-                                                            </a>
-                                                        </Button>
-                                                        {quest.myProgress?.forkUrl && (
+                                                        {safeHttpUrl(quest.repoUrl) && (
+                                                            <Button size="sm" variant="secondary" asChild className="flex-1">
+                                                                <a href={safeHttpUrl(quest.repoUrl)!} target="_blank" rel="noopener noreferrer">
+                                                                    <ExternalLink className="w-4 h-4 mr-2" /> Repo
+                                                                </a>
+                                                            </Button>
+                                                        )}
+                                                        {safeHttpUrl(quest.myProgress?.forkUrl) && (
                                                             <Button size="sm" variant="secondary" asChild className="flex-1 bg-secondary/80">
-                                                                <a href={quest.myProgress.forkUrl} target="_blank" rel="noreferrer">
+                                                                <a href={safeHttpUrl(quest.myProgress?.forkUrl)!} target="_blank" rel="noopener noreferrer">
                                                                     <GitFork className="w-4 h-4 mr-2" /> Fork
                                                                 </a>
                                                             </Button>
@@ -1173,15 +1180,17 @@ function QuestDetailBody({ quest, session, handleCheckProgress, handleDropQuest,
             </div>
 
             {/* Repo link */}
-            <div>
-                <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Repository</p>
-                <a href={quest.repoUrl} target="_blank" rel="noreferrer"
-                    className="flex items-center gap-2 text-sm text-primary hover:underline break-all">
-                    <GitFork className="w-4 h-4 shrink-0" />
-                    {quest.repoUrl.replace('https://github.com/', '')}
-                    <ExternalLink className="w-3 h-3 shrink-0" />
-                </a>
-            </div>
+            {safeHttpUrl(quest.repoUrl) && (
+                <div>
+                    <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wider mb-2">Repository</p>
+                    <a href={safeHttpUrl(quest.repoUrl)!} target="_blank" rel="noopener noreferrer"
+                        className="flex items-center gap-2 text-sm text-primary hover:underline break-all">
+                        <GitFork className="w-4 h-4 shrink-0" />
+                        {safeHttpUrl(quest.repoUrl)!.replace('https://github.com/', '')}
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                    </a>
+                </div>
+            )}
 
             {/* Action buttons */}
             <div className="flex flex-col gap-3 pt-2">
@@ -1381,11 +1390,11 @@ function QuestParticipants({ questId }: { questId: number }) {
                                             Completed {new Date(p.completedAt).toLocaleDateString()}
                                         </span>
                                     )}
-                                    {p.forkUrl && (
+                                    {safeHttpUrl(p.forkUrl) && (
                                         <a
-                                            href={p.forkUrl}
+                                            href={safeHttpUrl(p.forkUrl)!}
                                             target="_blank"
-                                            rel="noreferrer"
+                                            rel="noopener noreferrer"
                                             className="flex items-center gap-1 text-primary hover:underline"
                                             onClick={e => e.stopPropagation()}
                                         >
