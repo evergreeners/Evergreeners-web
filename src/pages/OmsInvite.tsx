@@ -94,7 +94,7 @@ export default function OmsInvite() {
             >
                 <OmsNav minimal />
 
-                {isPending ? (
+                {isPending && !user ? (
                     <EvergreenersLoader className="py-24" />
                 ) : !token && !isPreview ? (
                     <div className="mt-10 mx-auto max-w-xl rounded-2xl border border-white/15 bg-[#0B0B0B] p-8 sm:p-10 text-center space-y-4">

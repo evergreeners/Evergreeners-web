@@ -1066,7 +1066,7 @@ const { createRibbonOverlay } = (() => {
     scene.environmentRotation.set(.1, .85, -.52);
     room.dispose(); pmrem.dispose();
     const key = new THREE.DirectionalLight(0xfff5e9, 1.36); key.position.set(-4.5, 6, 4.2); scene.add(key);
-    key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+    key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
     Object.assign(key.shadow.camera, { left: -4, right: 4, top: 3, bottom: -3, near: .1, far: 24 });
     key.shadow.camera.updateProjectionMatrix(); key.shadow.bias = -.00001; key.shadow.normalBias = .0015; key.shadow.radius = 2;
     const fill = new THREE.DirectionalLight(0xf4f6ff, .17); fill.position.set(4, -2, 6); scene.add(fill);
@@ -1141,10 +1141,14 @@ const { mountEnvelope } = (() => {
     const flapLayer = section.querySelector('.li-flap-layer');
     const flap = section.querySelector('.li-flap');
     const card = section.querySelector('.li-card');
-    let overlay = null, disposed = false;
-    createVellumOverlay(section, vellumWordmark, vellumSubtitle)
-      .then(value => { if (disposed) value.dispose(); else { overlay = value; schedule(); } })
-      .catch(error => { section.dataset.vellum = 'unavailable'; console.error('Vellum could not start', error); });
+    let overlay = null, overlayStarted = false, disposed = false;
+    function ensureVellumOverlay() {
+      if (overlayStarted || disposed) return;
+      overlayStarted = true;
+      createVellumOverlay(section, vellumWordmark, vellumSubtitle)
+        .then(value => { if (disposed) value.dispose(); else { overlay = value; schedule(); } })
+        .catch(error => { section.dataset.vellum = 'unavailable'; console.error('Vellum could not start', error); });
+    }
     const shadow = section.querySelector('.li-table-shadow');
     const cue = section.querySelector('.li-scroll-cue');
     const heading = section.querySelector('.li-stage-heading p');
@@ -1191,6 +1195,7 @@ const { mountEnvelope } = (() => {
         : mode === "scroll"
           ? clamp(authoredClock((window.scrollY - start) / travel))
           : clamp(manualClock);
+      if (overall > 0.08) ensureVellumOverlay();
       const ribbonProgress = ease(.012, .245, overall);
       const p = clamp((overall - .19) / .81);
       const open = ease(.08, .28, p);

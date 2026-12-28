@@ -1,13 +1,9 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, PenLine, RotateCcw, X } from 'lucide-react';
-import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
+import LeInviteOpening from '@/components/ui/le-invite-scroll-to-unwrap';
 
-const LeInviteOpening = lazy(() => import('@/components/ui/le-invite-scroll-to-unwrap'));
-
-// Warm up the 3D envelope chunk and preload the aged parchment paper immediately
 if (typeof window !== 'undefined') {
-    void import('@/components/ui/le-invite-scroll-to-unwrap');
     const preloadImg = new Image();
     preloadImg.src = '/images/oms-aged-parchment.webp';
 }
@@ -160,25 +156,23 @@ export function OmsInviteEnvelopeAccept({
                         className="relative w-full h-full flex items-center justify-center"
                     >
                         <div className="relative w-full h-full cursor-pointer">
-                            <Suspense fallback={<EvergreenersLoader className="py-24" />}>
-                                <LeInviteOpening
-                                    theme="dark"
-                                    mode="click"
-                                    durationMs={2200}
-                                    onUnwrapped={() => {
-                                        setTimeout(() => setUnwrapped(true), 250);
-                                    }}
-                                    headline={
-                                        <>
-                                            You&apos;re invited,
-                                            <br />
-                                            {firstName}.
-                                        </>
-                                    }
-                                    message="Unsealing your Open Minds Society invitation..."
-                                    signature="Evergreeners Circle"
-                                />
-                            </Suspense>
+                            <LeInviteOpening
+                                theme="dark"
+                                mode="click"
+                                durationMs={2200}
+                                onUnwrapped={() => {
+                                    setTimeout(() => setUnwrapped(true), 250);
+                                }}
+                                headline={
+                                    <>
+                                        You&apos;re invited,
+                                        <br />
+                                        {firstName}.
+                                    </>
+                                }
+                                message="Unsealing your Open Minds Society invitation..."
+                                signature="Evergreeners Circle"
+                            />
                         </div>
                     </motion.div>
                 ) : (
@@ -376,25 +370,23 @@ export function OmsWrappedLetterTrigger({
                                             transition={{ duration: 0.4 }}
                                             className="w-full h-[520px] rounded-2xl overflow-hidden border border-white/10"
                                         >
-                                            <Suspense fallback={<EvergreenersLoader className="py-24" />}>
-                                                <LeInviteOpening
-                                                    theme="dark"
-                                                    mode="auto"
-                                                    durationMs={2100}
-                                                    onUnwrapped={() => {
-                                                        setTimeout(() => setPhase('reading'), 220);
-                                                    }}
-                                                    headline={
-                                                        <>
-                                                            Welcome,
-                                                            <br />
-                                                            {firstName}.
-                                                        </>
-                                                    }
-                                                    message="Opening your welcome note..."
-                                                    signature={inviterName}
-                                                />
-                                            </Suspense>
+                                            <LeInviteOpening
+                                                theme="dark"
+                                                mode="auto"
+                                                durationMs={2100}
+                                                onUnwrapped={() => {
+                                                    setTimeout(() => setPhase('reading'), 220);
+                                                }}
+                                                headline={
+                                                    <>
+                                                        Welcome,
+                                                        <br />
+                                                        {firstName}.
+                                                    </>
+                                                }
+                                                message="Opening your welcome note..."
+                                                signature={inviterName}
+                                            />
                                         </motion.div>
                                     ) : (
                                         <motion.div
