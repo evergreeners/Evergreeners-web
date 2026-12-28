@@ -52,6 +52,13 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -911,18 +918,21 @@ export default function OmsSeason() {
 
                     <div className="flex flex-wrap items-center gap-2">
                         {data && data.seasons.length > 0 && (
-                            <select
-                                value={activeSeason?.id ?? ''}
-                                onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
-                                aria-label="Select season"
-                                className="h-9 rounded-lg border border-primary/25 bg-black px-3 text-xs font-medium text-zinc-200"
+                            <Select
+                                value={String(activeSeason?.id ?? '')}
+                                onValueChange={(value) => setSelectedSeasonId(Number(value))}
                             >
-                                {data.seasons.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                        {s.name} ({s.status})
-                                    </option>
-                                ))}
-                            </select>
+                                <SelectTrigger className="w-auto border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent className="bg-black border-primary/25">
+                                    {data.seasons.map((s) => (
+                                        <SelectItem key={s.id} value={String(s.id)}>
+                                            {s.name} ({s.status})
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                         )}
                     </div>
                 </header>
