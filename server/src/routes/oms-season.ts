@@ -5,6 +5,7 @@ import * as schema from '../db/schema.js';
 import { getAuthenticatedUser, requireAdmin, requireAuth } from '../lib/session.js';
 import { generateSeasonDraw, OMS_CATEGORIES, OMS_CATEGORY_IDS } from '../lib/oms-draw.js';
 import { ensureOmsRewardsSeeded } from '../lib/oms-rewards-seed.js';
+import { validateHttpUrl } from '../lib/url-validation.js';
 
 const XP_BATTLE_FINISH = 40;
 const XP_BATTLE_WIN = 100;
@@ -1055,6 +1056,14 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 return reply.code(400).send({ error: 'Episode title/topic is required.' });
             }
 
+            let safeRecordingUrl: string | null = null;
+            if (body.recordingUrl && body.recordingUrl.trim()) {
+                safeRecordingUrl = validateHttpUrl(body.recordingUrl);
+                if (!safeRecordingUrl) {
+                    return reply.code(400).send({ error: 'Invalid recording URL. Must use http:// or https://.' });
+                }
+            }
+
             const members = await db
                 .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
                 .from(schema.omsMembers)
@@ -1072,7 +1081,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         memberBId,
                         title: body.title!.trim(),
                         format: body.format === 'debate' ? 'debate' : 'podcast',
-                        recordingUrl: body.recordingUrl?.trim() || null,
+                        recordingUrl: safeRecordingUrl,
                     })
                     .returning();
 

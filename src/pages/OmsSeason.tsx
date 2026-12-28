@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import { omsApi, type OmsBattleInfo, type OmsSeasonPayload } from '@/lib/omsApi';
 import { useSession } from '@/lib/auth-client';
+import { safeHttpUrl } from '@/lib/url';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -929,11 +930,11 @@ export default function OmsSeason() {
                                                             {ep.format}
                                                         </Badge>
                                                     </div>
-                                                    {ep.recordingUrl && (
+                                                    {safeHttpUrl(ep.recordingUrl) && (
                                                         <a
-                                                            href={ep.recordingUrl}
+                                                            href={safeHttpUrl(ep.recordingUrl)!}
                                                             target="_blank"
-                                                            rel="noreferrer"
+                                                            rel="noopener noreferrer"
                                                             className="inline-block text-xs text-emerald-400 hover:underline"
                                                         >
                                                             Open recording →
