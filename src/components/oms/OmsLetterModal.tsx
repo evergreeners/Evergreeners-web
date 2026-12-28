@@ -5,15 +5,21 @@ import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 
 const LeInviteOpening = lazy(() => import('@/components/ui/le-invite-scroll-to-unwrap'));
 
+// Warm up the 3D envelope chunk and preload the aged parchment paper immediately
+if (typeof window !== 'undefined') {
+    void import('@/components/ui/le-invite-scroll-to-unwrap');
+    const preloadImg = new Image();
+    preloadImg.src = '/images/oms-aged-parchment.webp';
+}
+
 interface OmsLetterModalProps {
     recipientName?: string;
     inviterName?: string;
 }
 
-const PAPER_TEXTURE_SVG = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.045' numOctaves='5' stitchTiles='stitch' result='n'/%3E%3CfeDiffuseLighting in='n' lighting-color='%23fffaf0' surfaceScale='1.6'%3E%3CfeDistantLight azimuth='45' elevation='62'/%3E%3C/feDiffuseLighting%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23p)' opacity='0.42'/%3E%3C/svg%3E")`;
-
 /**
- * Shared physical cotton-paper stationery card with handwritten Caveat word-by-word focus reveal.
+ * Shared real burnt-edge antique parchment letter with transparent background,
+ * sepia ink, and slower handwritten Caveat word-by-word focus reveal.
  */
 function HandwrittenLetterCard({
     paragraphs,
@@ -36,41 +42,30 @@ function HandwrittenLetterCard({
     }, [paragraphs]);
 
     return (
-        <div
-            className="relative w-full rounded-[4px] p-5 sm:p-7 text-zinc-900 overflow-hidden"
-            style={{
-                backgroundColor: '#f5efe0',
-                backgroundImage: `${PAPER_TEXTURE_SVG}, radial-gradient(ellipse at 25% 15%, rgba(255,253,248,0.85) 0%, rgba(239,230,208,0.65) 100%)`,
-                boxShadow:
-                    '0 1px 0 rgba(255,255,255,0.65) inset, 0 -2px 6px rgba(138,118,86,0.18) inset, 0 2px 4px rgba(0,0,0,0.35), 0 18px 40px -10px rgba(0,0,0,0.85), 0 36px 70px -18px rgba(0,0,0,0.75)',
-                border: '1px solid #d5cab0',
-            }}
-        >
-            {/* Subtle warm deckle & ruled stationery feel */}
-            <div
-                className="relative p-4 sm:p-6 space-y-4"
-                style={{
-                    border: '1px solid rgba(175, 157, 122, 0.45)',
-                    boxShadow: 'inset 0 1px 0 rgba(255,253,246,0.85)',
-                    backgroundImage:
-                        'repeating-linear-gradient(to bottom, transparent 0px, transparent 31px, rgba(168,150,118,0.09) 31px, rgba(168,150,118,0.09) 32px)',
-                }}
-            >
-                <div className="text-center border-b border-[#d9ceb4] pb-3.5">
+        <div className="relative w-full drop-shadow-[0_28px_60px_rgba(0,0,0,0.92)]">
+            <img
+                src="/images/oms-aged-parchment.webp"
+                alt=""
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 h-full w-full object-fill select-none"
+            />
+
+            <div className="relative z-10 px-9 py-10 sm:px-14 sm:py-14 space-y-4 text-[#26180d]">
+                <div className="text-center border-b border-[#7a5429]/30 pb-3">
                     <div
                         style={{ fontFamily: "'Caveat', cursive" }}
-                        className="text-3xl sm:text-4xl font-bold text-zinc-900"
+                        className="text-3xl sm:text-4xl font-bold text-[#1f1208]"
                     >
-                        Open Minds <span className="text-emerald-700">Society</span>
+                        Open Minds <span className="text-emerald-800">Society</span>
                     </div>
-                    <div className="mt-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-stone-500">
+                    <div className="mt-1 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#5c3e1e]">
                         {subtitle}
                     </div>
                 </div>
 
                 <div
                     style={{ fontFamily: "'Caveat', cursive" }}
-                    className="space-y-3.5 text-xl sm:text-[23px] leading-[1.38] text-zinc-800"
+                    className="space-y-3.5 text-xl sm:text-[23px] leading-[1.36] text-[#28190d]"
                 >
                     {paragraphs.map((paragraph, pIdx) => {
                         const wordsInPara = allWords.filter((w) => w.pIdx === pIdx);
@@ -79,7 +74,7 @@ function HandwrittenLetterCard({
                                 key={pIdx}
                                 className={
                                     pIdx === paragraphs.length - 1 && !footer
-                                        ? 'pt-2 whitespace-pre-line text-emerald-800 font-bold'
+                                        ? 'pt-2 whitespace-pre-line text-emerald-950 font-bold'
                                         : ''
                                 }
                             >
@@ -109,7 +104,7 @@ function HandwrittenLetterCard({
                         initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: Math.min(4.2, allWords.length * 0.085), duration: 0.55 }}
-                        className="pt-2.5 border-t border-[#d9ceb4]"
+                        className="pt-2.5 border-t border-[#7a5429]/30"
                     >
                         {footer}
                     </motion.div>

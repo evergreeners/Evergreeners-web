@@ -90,6 +90,7 @@ const STATIONERY_CSS = `
 .li-ribbon-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.li-opening{height:auto}.li-ribbon-canvas{display:none}}
 .li-opening{--li-stage-center:#000000;--li-stage-edge:#000000;background:transparent}
+.li-opening:not([data-li-theme="light"]) .li-stage:after{display:none}
 .li-opening[data-li-theme="light"]{--li-stage-center:#faf9f0;--li-stage-edge:#f5f3e8;background:#f5f3e8;color:#343430}
 .li-opening[data-li-theme="light"] .li-stage-footer{color:#756e5e}
 .li-opening[data-li-mode="click"],.li-opening[data-li-mode="auto"]{height:100%;min-height:520px;overflow:hidden}
