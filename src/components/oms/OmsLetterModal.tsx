@@ -144,17 +144,7 @@ export function OmsInviteEnvelopeAccept({
                         transition={{ duration: 0.45 }}
                         className="relative w-full h-[calc(100svh-120px)] min-h-[520px] flex flex-col items-center justify-center"
                     >
-                        <div className="pointer-events-none relative z-10 text-center space-y-1 mb-2">
-                            <p className="text-xs font-bold uppercase tracking-widest text-primary">
-                                Personal Invitation · For {userName}
-                            </p>
-                            <p className="text-xs text-zinc-400">
-                                {userHandle ? `@${userHandle} · ` : ''}
-                                {userEmail} · Tap envelope to unwrap
-                            </p>
-                        </div>
-
-                        <div className="relative w-full flex-1 min-h-[460px] cursor-pointer">
+                        <div className="relative w-full h-full cursor-pointer">
                             <Suspense fallback={<EvergreenersLoader className="py-24" />}>
                                 <LeInviteOpening
                                     theme="dark"

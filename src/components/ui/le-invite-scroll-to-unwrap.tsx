@@ -89,8 +89,7 @@ const STATIONERY_CSS = `
 .li-opening[data-complete="true"] .li-card{will-change:auto}
 .li-ribbon-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:8;pointer-events:none}
 @media(prefers-reduced-motion:reduce){.li-opening{height:auto}.li-ribbon-canvas{display:none}}
-.li-opening{--li-stage-center:#121312;--li-stage-edge:#000000}
-.li-opening[data-li-ready="false"] .li-stage > *{visibility:hidden}
+.li-opening{--li-stage-center:#000000;--li-stage-edge:#000000;background:transparent}
 .li-opening[data-li-theme="light"]{--li-stage-center:#faf9f0;--li-stage-edge:#f5f3e8;background:#f5f3e8;color:#343430}
 .li-opening[data-li-theme="light"] .li-stage-footer{color:#756e5e}
 .li-opening[data-li-mode="click"],.li-opening[data-li-mode="auto"]{height:100%;min-height:520px;overflow:hidden}
@@ -865,11 +864,15 @@ const { createVellumMaterials } = (() => {
     const [, paperBumpImage] = await Promise.all([
       document.fonts.load("700 34px 'Caveat'").catch(() => undefined),
       (async () => {
-        const image = new Image();
-        image.crossOrigin = "anonymous";
-        image.src = ASSETS.paperBump;
-        await image.decode();
-        return image;
+        try {
+          const image = new Image();
+          image.crossOrigin = "anonymous";
+          image.src = ASSETS.paperBump;
+          await image.decode();
+          return image;
+        } catch {
+          return null;
+        }
       })(),
     ]);
     const maps = [];
@@ -885,7 +888,7 @@ const { createVellumMaterials } = (() => {
       return map;
     };
     return {
-      paperBump: texture(paperBumpImage, true),
+      paperBump: paperBumpImage ? texture(paperBumpImage, true) : null,
       vellumMap: texture(makeVellum()),
       vellumInkMap: texture(makeVellumInk(wordmark, subtitle)),
       dispose() { maps.forEach(map => map.dispose()); },
@@ -1305,25 +1308,20 @@ export function LeInviteOpening({
     const section = sectionRef.current;
     if (!section) return;
     let cancelled = false;
-    let dispose: (() => void) | undefined;
-    let revealFrame = 0;
-    section.dataset.liReady = "false";
-    void (async () => {
-      const family = getComputedStyle(section).fontFamily;
-      const [surfaceUrl] = await Promise.all([preparePaperSurface(), document.fonts.load(`400 24px ${family}`).catch(() => undefined)]);
-      await document.fonts.ready;
-      if (cancelled) return;
-      section.style.setProperty("--li-paper-surface", `url("${surfaceUrl}")`);
-      dispose = mountEnvelope(section, vellumWordmark, vellumSubtitle, {
-        mode,
-        durationMs,
-        onUnwrapped: () => onUnwrappedRef.current?.(),
-      });
-      revealFrame = requestAnimationFrame(() => { if (!cancelled) section.dataset.liReady = "true"; });
-    })().catch((error) => {
-      if (!cancelled) console.error("Le Invite could not initialise", error);
+    section.dataset.liReady = "true";
+    const dispose = mountEnvelope(section, vellumWordmark, vellumSubtitle, {
+      mode,
+      durationMs,
+      onUnwrapped: () => onUnwrappedRef.current?.(),
     });
-    return () => { cancelled = true; cancelAnimationFrame(revealFrame); dispose?.(); };
+    void preparePaperSurface()
+      .then((surfaceUrl) => {
+        if (!cancelled && surfaceUrl) {
+          section.style.setProperty("--li-paper-surface", `url("${surfaceUrl}")`);
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; dispose?.(); };
   }, [fontFamily, resolvedTheme, vellumWordmark, vellumSubtitle, mode, durationMs]);
 
   return (
