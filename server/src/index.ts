@@ -1,6 +1,7 @@
 import './env.js'; // Trigger restart
 import fastify, { FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
@@ -29,6 +30,7 @@ import { updateUserGoals, notifyGoalCompletion } from './lib/goals.js';
 import { sendWelcomeEmail, sendAcademyWaitlistConfirmationEmail, sendAcademyGraduationEmail, sendQuestCompletedEmail, sendQuestSolvedEmail } from './lib/email.js';
 import { getVapidPublicKey, createNotification } from './lib/notifications.js';
 import { getOrGenerateEyeInsight } from './lib/eye.js';
+import { buildEyeSuggestionsGraphQLQuery } from './lib/eye-graphql.js';
 import { checkAndAwardBadges, type UserStats } from './badges/award-badges.js';
 import { reviewPullRequest } from './lib/academy-review.js';
 import { BADGES, getBadgeById } from './badges/badge-definitions.js';
@@ -99,6 +101,14 @@ server.register(cors, {
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "Cookie"],
+});
+
+server.register(rateLimit, {
+    global: true,
+    max: 120,
+    timeWindow: '1 minute',
+    cache: 10_000,
+    allowList: (req) => req.method === 'OPTIONS' || req.url === '/api/health',
 });
 
 server.register(helmet, {
@@ -215,12 +225,18 @@ server.register(async (instance) => {
     });
 
 
-    instance.get('/api/auth/callback/github', async (req, reply) => {
+    instance.get(
+        '/api/auth/callback/github',
+        { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+        async (req, reply) => {
         // Pass to better-auth manually
         return await toNodeHandler(auth)(req.raw, reply.raw);
     });
 
-    instance.all('/api/auth/*', async (req, reply) => {
+    instance.all(
+        '/api/auth/*',
+        { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+        async (req, reply) => {
         const requestOrigin = req.headers.origin;
 
         // Always set CORS headers for preflight and actual requests
@@ -465,7 +481,10 @@ server.register(async (instance) => {
     });
 
     // Custom route to force-sync GitHub data
-    instance.post('/api/user/sync-github', async (req, reply) => {
+    instance.post(
+        '/api/user/sync-github',
+        { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+        async (req, reply) => {
         // Use the unified session helper that works with both cookies and Bearer tokens
         const session = await getSessionFromRequest(req);
 
@@ -675,7 +694,10 @@ server.register(async (instance) => {
     // Public background sync — no auth required from caller.
     // Triggered when anyone visits a profile page so stats stay fresh.
     // Uses the profile owner's own stored GitHub token.
-    instance.post('/api/user/sync-github/:username', async (req, reply) => {
+    instance.post(
+        '/api/user/sync-github/:username',
+        { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+        async (req, reply) => {
         const { username } = req.params as { username: string };
 
         try {
@@ -1155,7 +1177,10 @@ server.register(async (instance) => {
     // attempt email/password sign-in (better-auth returns a generic "invalid credentials" error).
     // Deliberately only reveals whether an email has a password — never the email itself — to
     // limit account enumeration.
-    instance.post('/api/account-has-password', async (req, reply) => {
+    instance.post(
+        '/api/account-has-password',
+        { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } },
+        async (req, reply) => {
         const body = req.body as any;
         const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
 
@@ -2928,7 +2953,10 @@ server.register(async (instance) => {
     });
 
     // POST /api/community/stories
-    instance.post('/api/community/stories', async (req, reply) => {
+    instance.post(
+        '/api/community/stories',
+        { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } },
+        async (req, reply) => {
         const body = req.body as any;
         if (!body.name || !body.handle || !body.platform || !body.quote) {
             return reply.status(400).send({ message: "Missing required fields" });
@@ -4510,7 +4538,10 @@ Keep the total response under 300 words. Be like a hype coach mixed with a ruthl
     });
 
     // POST /api/repo/analyze — AI deep codebase audit
-    instance.post('/api/repo/analyze', async (req, reply) => {
+    instance.post(
+        '/api/repo/analyze',
+        { config: { rateLimit: { max: 10, timeWindow: '15 minutes' } } },
+        async (req, reply) => {
         const session = await getSessionFromRequest(req);
         if (!session) return reply.status(401).send({ message: 'Unauthorized' });
 
@@ -4771,47 +4802,44 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
 
             if (candidates.length === 0) return { suggestions: [] };
 
-            // Batch-fetch recent activity using GraphQL
-            const batch = candidates.slice(0, 40);
+            // Batch-fetch recent activity using parameterized GraphQL variables
+            const gqlPayload = buildEyeSuggestionsGraphQLQuery(candidates.map((u) => u.login));
             const gqlHeaders: Record<string, string> = {
                 'Content-Type': 'application/json',
                 'User-Agent': 'Evergreeners-App',
                 'Authorization': `Bearer ${token}`,
             };
 
-            const userFragments = batch.map((u, i) =>
-                `u${i}: user(login: "${u.login}") { login contributionsCollection { contributionCalendar { weeks { contributionDays { contributionCount } } } } }`
-            ).join('\n');
-
-            const gqlQuery = `query { ${userFragments} }`;
             // Using a plain object instead of Map for safer serialization/access
             const activityData: Record<string, { count: number; days: number[] }> = {};
 
-            try {
-                const gqlRes = await fetch('https://api.github.com/graphql', {
-                    method: 'POST',
-                    headers: gqlHeaders,
-                    body: JSON.stringify({ query: gqlQuery }),
-                });
+            if (gqlPayload) {
+                try {
+                    const gqlRes = await fetch('https://api.github.com/graphql', {
+                        method: 'POST',
+                        headers: gqlHeaders,
+                        body: JSON.stringify(gqlPayload),
+                    });
 
-                if (gqlRes.ok) {
-                    const gqlData: any = await gqlRes.json();
-                    if (gqlData.data) {
-                        Object.values(gqlData.data).forEach((u: any) => {
-                            if (u?.login && u?.contributionsCollection?.contributionCalendar) {
-                                const weeks = u.contributionsCollection.contributionCalendar.weeks || [];
-                                const allDays = weeks.flatMap((w: any) => w.contributionDays || []);
-                                // Slice last 30 days from the full year
-                                const last30 = allDays.slice(-30);
-                                const counts: number[] = last30.map((d: any) => d.contributionCount || 0);
-                                const total = counts.reduce((a: number, b: number) => a + b, 0);
-                                activityData[u.login.toLowerCase()] = { count: total, days: counts };
-                            }
-                        });
+                    if (gqlRes.ok) {
+                        const gqlData: any = await gqlRes.json();
+                        if (gqlData.data) {
+                            Object.values(gqlData.data).forEach((u: any) => {
+                                if (u?.login && u?.contributionsCollection?.contributionCalendar) {
+                                    const weeks = u.contributionsCollection.contributionCalendar.weeks || [];
+                                    const allDays = weeks.flatMap((w: any) => w.contributionDays || []);
+                                    // Slice last 30 days from the full year
+                                    const last30 = allDays.slice(-30);
+                                    const counts: number[] = last30.map((d: any) => d.contributionCount || 0);
+                                    const total = counts.reduce((a: number, b: number) => a + b, 0);
+                                    activityData[u.login.toLowerCase()] = { count: total, days: counts };
+                                }
+                            });
+                        }
                     }
+                } catch (e) {
+                    console.error("GraphQL suggestions fetch error:", e);
                 }
-            } catch (e) {
-                console.error("GraphQL suggestions fetch error:", e);
             }
 
             const suggestions = candidates.map(u => {
@@ -5037,7 +5065,10 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
     });
 
     // 5. POST /api/academy/waitlist (Public — email capture before launch)
-    instance.post('/api/academy/waitlist', async (req, reply) => {
+    instance.post(
+        '/api/academy/waitlist',
+        { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } },
+        async (req, reply) => {
         const { email, name } = (req.body || {}) as { email?: string; name?: string };
         const normalizedEmail = email?.trim().toLowerCase();
         if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -5092,7 +5123,10 @@ Return ONLY a valid JSON object matching this schema (no markdown formatting, no
     });
 
     // 3. POST /api/academy/audit (Public Lead Magnet)
-    instance.post('/api/academy/audit', async (req, reply) => {
+    instance.post(
+        '/api/academy/audit',
+        { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } },
+        async (req, reply) => {
         const { username } = req.body as { username: string };
         if (!username) return reply.status(400).send({ message: "GitHub username is required" });
 
