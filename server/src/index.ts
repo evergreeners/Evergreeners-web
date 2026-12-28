@@ -29,6 +29,11 @@ import { wrappedRoutes } from './routes/wrapped.js';
 import { omsRoutes } from './routes/oms.js';
 import { getSessionFromRequest } from './lib/session.js';
 import {
+    QUEST_POINTS_BY_DIFFICULTY,
+    validateGithubRepoUrl,
+    validateHttpUrl,
+} from './lib/url-validation.js';
+import {
     getOrgMembershipStatus,
     inviteUserToOrg,
     ensureOrgMembership,
@@ -905,23 +910,59 @@ server.register(async (instance) => {
         const body = req.body as any;
 
         try {
+            const existingRows = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
+            if (!existingRows.length) {
+                return reply.status(404).send({ message: "User not found" });
+            }
+            const existingUser = existingRows[0];
+
             const updateData: any = {
                 updatedAt: new Date()
             };
 
             if (body.name !== undefined) updateData.name = body.name;
-            if (body.username !== undefined) updateData.username = body.username;
+            if (body.username !== undefined && body.username !== existingUser.username) {
+                if (existingUser.isGithubConnected || existingUser.username) {
+                    return reply.status(403).send({
+                        message: "Username is locked and cannot be changed manually. Re-connect GitHub to update it."
+                    });
+                }
+                const trimmedUsername = typeof body.username === 'string' ? body.username.trim() : '';
+                if (!/^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/.test(trimmedUsername)) {
+                    return reply.status(400).send({ message: "Invalid username format." });
+                }
+                updateData.username = trimmedUsername;
+            }
             if (body.bio !== undefined) updateData.bio = body.bio;
             if (body.location !== undefined) updateData.location = body.location;
-            if (body.website !== undefined) updateData.website = body.website;
-            if (body.image !== undefined) updateData.image = body.image;
+            if (body.website !== undefined) {
+                if (body.website === null || String(body.website).trim() === '') {
+                    updateData.website = '';
+                } else {
+                    const safeWebsite = validateHttpUrl(body.website);
+                    if (!safeWebsite) {
+                        return reply.status(400).send({ message: "Invalid website URL. Must use http:// or https://." });
+                    }
+                    updateData.website = safeWebsite;
+                }
+            }
+            if (body.image !== undefined) {
+                if (body.image === null || String(body.image).trim() === '') {
+                    updateData.image = null;
+                } else {
+                    const safeImage = validateHttpUrl(body.image);
+                    if (!safeImage) {
+                        return reply.status(400).send({ message: "Invalid image URL. Must use http:// or https://." });
+                    }
+                    updateData.image = safeImage;
+                }
+            }
             if (body.isPublic !== undefined) updateData.isPublic = body.isPublic;
 
             if (body.anonymousName !== undefined) updateData.anonymousName = body.anonymousName;
 
             if (body.isPublic === false) {
-                const currentUser = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
-                if (currentUser.length && !currentUser[0].anonymousName && !body.anonymousName) {
+                if (!existingUser.anonymousName && !body.anonymousName) {
                     const adjectives = ["Hidden", "Secret", "Silent", "Quiet", "Mysterious"];
                     const nouns = ["Tree", "Leaf", "Sprout", "Root", "Seed"];
                     const randomAdj = adjectives[Math.floor(Math.random() * adjectives.length)];
@@ -1677,18 +1718,24 @@ server.register(async (instance) => {
             return reply.status(400).send({ message: "Missing required fields" });
         }
 
-        if (!body.repoUrl.startsWith("https://github.com/")) {
-            return reply.status(400).send({ message: "Invalid GitHub URL" });
+        const safeRepoUrl = validateGithubRepoUrl(body.repoUrl);
+        if (!safeRepoUrl) {
+            return reply.status(400).send({ message: "Invalid GitHub URL. Must be https://github.com/<owner>/<repo>." });
+        }
+
+        const serverPoints = QUEST_POINTS_BY_DIFFICULTY[body.difficulty];
+        if (!serverPoints) {
+            return reply.status(400).send({ message: "Invalid difficulty. Must be Easy, Medium, or Hard." });
         }
 
         try {
             const newQuest = await db.insert(schema.quests).values({
                 title: body.title,
                 description: body.description,
-                repoUrl: body.repoUrl,
+                repoUrl: safeRepoUrl,
                 difficulty: body.difficulty,
                 tags: body.tags || [],
-                points: body.points || 10,
+                points: serverPoints,
                 isOpenQuest: body.isOpenQuest || false,
                 createdBy: userId,
             }).returning();
@@ -1799,10 +1846,20 @@ server.register(async (instance) => {
             const updates: Record<string, any> = {};
             if (body.title !== undefined) updates.title = body.title;
             if (body.description !== undefined) updates.description = body.description;
-            if (body.repoUrl !== undefined) updates.repoUrl = body.repoUrl;
+            if (body.repoUrl !== undefined) {
+                const safeRepoUrl = validateGithubRepoUrl(body.repoUrl);
+                if (!safeRepoUrl) {
+                    return reply.status(400).send({ message: "Invalid GitHub URL. Must be https://github.com/<owner>/<repo>." });
+                }
+                updates.repoUrl = safeRepoUrl;
+            }
             if (body.difficulty !== undefined) {
+                const serverPoints = QUEST_POINTS_BY_DIFFICULTY[body.difficulty];
+                if (!serverPoints) {
+                    return reply.status(400).send({ message: "Invalid difficulty. Must be Easy, Medium, or Hard." });
+                }
                 updates.difficulty = body.difficulty;
-                updates.points = body.difficulty === 'Easy' ? 10 : body.difficulty === 'Medium' ? 30 : 50;
+                updates.points = serverPoints;
             }
             if (body.tags !== undefined) updates.tags = body.tags;
             if (body.isOpenQuest !== undefined) updates.isOpenQuest = body.isOpenQuest;

@@ -42,6 +42,7 @@ import {
 } from '@/lib/omsBattle';
 import { computeTopicCategoryGuardrail } from '@/lib/omsSeasonGuardrails';
 import { useSession } from '@/lib/auth-client';
+import { safeHttpUrl } from '@/lib/url';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { OmsSeasonTree } from '@/components/oms/OmsSeasonTree';
@@ -1507,11 +1508,11 @@ export default function OmsSeason() {
                                                             {ep.format}
                                                         </Badge>
                                                     </div>
-                                                    {ep.recordingUrl && (
+                                                    {safeHttpUrl(ep.recordingUrl) && (
                                                         <a
-                                                            href={ep.recordingUrl}
+                                                            href={safeHttpUrl(ep.recordingUrl)!}
                                                             target="_blank"
-                                                            rel="noreferrer"
+                                                            rel="noopener noreferrer"
                                                             className="inline-block text-xs text-emerald-400 hover:underline"
                                                         >
                                                             Open recording →

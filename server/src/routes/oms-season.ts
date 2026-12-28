@@ -42,6 +42,7 @@ import {
     isSeasonCompleted,
 } from '../lib/oms-season-awards.js';
 import { ensureOmsRewardsSeeded } from '../lib/oms-rewards-seed.js';
+import { validateHttpUrl } from '../lib/url-validation.js';
 import {
     buildRewardSlug,
     computeAvailableXp,
@@ -2177,6 +2178,14 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 return reply.code(400).send({ error: parsed.error });
             }
             const input = parsed.value;
+
+            if (input.recordingUrl) {
+                const safeRecordingUrl = validateHttpUrl(input.recordingUrl);
+                if (!safeRecordingUrl) {
+                    return reply.code(400).send({ error: 'Invalid recording URL. Must use http:// or https://.' });
+                }
+                input.recordingUrl = safeRecordingUrl;
+            }
 
             const members = await db
                 .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
