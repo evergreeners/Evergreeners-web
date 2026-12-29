@@ -334,6 +334,10 @@ export async function ensureOrgWebhook(webhookUrl?: string): Promise<{
     }
 
     const org = getCommunityOrg();
+    const webhookSecret = process.env.GITHUB_WEBHOOK_SECRET?.trim();
+    if (!webhookSecret) {
+        return { success: false, message: "GITHUB_WEBHOOK_SECRET not configured" };
+    }
     const targetUrl = webhookUrl || (process.env.APP_URL ? `${process.env.APP_URL}/api/webhooks/github` : "https://www.evergreeners.dev/api/webhooks/github");
 
     try {
@@ -341,7 +345,18 @@ export async function ensureOrgWebhook(webhookUrl?: string): Promise<{
         const found = existing.data.find(h => h.config.url === targetUrl);
 
         if (found) {
-            return { success: true, webhookId: found.id, created: false, message: "Webhook already exists" };
+            await octokit.rest.orgs.updateWebhook({
+                org,
+                hook_id: found.id,
+                active: true,
+                events: ["organization", "membership"],
+                config: {
+                    url: targetUrl,
+                    content_type: "json",
+                    secret: webhookSecret,
+                },
+            });
+            return { success: true, webhookId: found.id, created: false, message: "Webhook already exists (secret synced)" };
         }
 
         const res = await octokit.rest.orgs.createWebhook({
@@ -352,6 +367,7 @@ export async function ensureOrgWebhook(webhookUrl?: string): Promise<{
             config: {
                 url: targetUrl,
                 content_type: "json",
+                secret: webhookSecret,
             },
         });
 

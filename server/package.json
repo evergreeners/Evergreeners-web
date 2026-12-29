@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts src/lib/oms-xp.test.ts src/lib/oms-episodes.test.ts src/lib/oms-leaderboard.test.ts src/lib/oms-api.test.ts src/lib/oms-notifications.test.ts src/lib/oms-purge.test.ts"
+    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts src/lib/oms-xp.test.ts src/lib/oms-episodes.test.ts src/lib/oms-leaderboard.test.ts src/lib/oms-api.test.ts src/lib/oms-notifications.test.ts src/lib/oms-purge.test.ts src/lib/oms-invites.test.ts src/lib/github-proxy.test.ts src/lib/programmers-day-token.test.ts src/lib/upload-validation.test.ts src/lib/github-webhook.test.ts src/lib/request-security.test.ts src/lib/auth-hooks.test.ts src/lib/rate-limit-and-gql.test.ts src/lib/backdating.test.ts"
   },
   "keywords": [],
   "author": "",
@@ -21,6 +21,7 @@
     "@fastify/helmet": "^13.2.1",
     "@fastify/multipart": "^9.4.0",
     "@fastify/oauth2": "^8.1.2",
+    "@fastify/rate-limit": "^11.3.1",
     "@fastify/static": "^9.0.0",
     "@google/generative-ai": "^0.21.0",
     "@supabase/supabase-js": "^2.48.0",

@@ -1,39 +1,118 @@
 import { getApiUrl } from './api-config';
 import { authClient } from './auth-client';
 
-async function omsFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-    let token: string | null = null;
-    try {
-        const sessionRes = await authClient.getSession();
-        const data = (sessionRes as { data?: { session?: { token?: string } } } | null)?.data;
-        token = data?.session?.token ?? null;
-    } catch {
-        token = null;
-    }
+const SESSION_CACHE_TTL_MS = 60_000;
 
-    const headers: Record<string, string> = {
-        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...((options.headers as Record<string, string>) || {}),
+let syncedAuthToken: string | null | undefined = undefined;
+let cachedSessionToken: string | null = null;
+let cachedSessionExpiresAt = 0;
+let inFlightSessionPromise: Promise<string | null> | null = null;
+const inFlightGets = new Map<string, Promise<unknown>>();
+
+export function setOmsAuthToken(token: string | null | undefined): void {
+    syncedAuthToken = token;
+    if (typeof token === 'string' && token.length > 0) {
+        cachedSessionToken = token;
+        cachedSessionExpiresAt = Date.now() + SESSION_CACHE_TTL_MS;
+    } else if (token === null) {
+        cachedSessionToken = null;
+        cachedSessionExpiresAt = 0;
+    }
+}
+
+export function resetOmsAuthTokenCache(): void {
+    syncedAuthToken = undefined;
+    cachedSessionToken = null;
+    cachedSessionExpiresAt = 0;
+    inFlightSessionPromise = null;
+    inFlightGets.clear();
+}
+
+async function resolveOmsAuthToken(): Promise<string | null> {
+    if (syncedAuthToken !== undefined) {
+        return syncedAuthToken;
+    }
+    if (cachedSessionToken && Date.now() < cachedSessionExpiresAt) {
+        return cachedSessionToken;
+    }
+    if (!inFlightSessionPromise) {
+        inFlightSessionPromise = (async () => {
+            try {
+                const sessionRes = await authClient.getSession();
+                const data = (sessionRes as { data?: { session?: { token?: string } } } | null)?.data;
+                const token = data?.session?.token ?? null;
+                if (token) {
+                    cachedSessionToken = token;
+                    cachedSessionExpiresAt = Date.now() + SESSION_CACHE_TTL_MS;
+                } else {
+                    cachedSessionToken = null;
+                    cachedSessionExpiresAt = 0;
+                }
+                return token;
+            } catch {
+                return null;
+            } finally {
+                inFlightSessionPromise = null;
+            }
+        })();
+    }
+    return inFlightSessionPromise;
+}
+
+interface OmsFetchOptions extends RequestInit {
+    skipAuth?: boolean;
+}
+
+async function omsFetch<T>(path: string, options: OmsFetchOptions = {}): Promise<T> {
+    const { skipAuth = false, ...fetchOptions } = options;
+    const method = (fetchOptions.method ?? 'GET').toUpperCase();
+
+    const execute = async (): Promise<T> => {
+        const token = skipAuth ? null : await resolveOmsAuthToken();
+
+        const headers: Record<string, string> = {
+            ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...((fetchOptions.headers as Record<string, string>) || {}),
+        };
+
+        const res = await fetch(getApiUrl(path), {
+            ...fetchOptions,
+            credentials: 'include',
+            headers,
+        });
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            if (res.status === 401) {
+                cachedSessionToken = null;
+                cachedSessionExpiresAt = 0;
+            }
+            const err = new Error(data.error || data.message || `Request failed (${res.status})`) as Error & {
+                status?: number;
+                code?: string;
+            };
+            err.status = res.status;
+            err.code = data.code;
+            throw err;
+        }
+        return data as T;
     };
 
-    const res = await fetch(getApiUrl(path), {
-        ...options,
-        credentials: 'include',
-        headers,
-    });
-
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-        const err = new Error(data.error || data.message || `Request failed (${res.status})`) as Error & {
-            status?: number;
-            code?: string;
-        };
-        err.status = res.status;
-        err.code = data.code;
-        throw err;
+    if (method === 'GET' && !fetchOptions.signal) {
+        const key = `${skipAuth ? 'pub' : 'auth'}:${path}`;
+        const existing = inFlightGets.get(key);
+        if (existing) {
+            return existing as Promise<T>;
+        }
+        const promise = execute().finally(() => {
+            inFlightGets.delete(key);
+        });
+        inFlightGets.set(key, promise);
+        return promise;
     }
-    return data as T;
+
+    return execute();
 }
 
 export interface OmsSeasonInfo {
@@ -282,6 +361,22 @@ export interface OmsInviteDto {
     seasonName: string | null;
 }
 
+export interface OmsBulkInviteResponse {
+    ok: boolean;
+    sent: Array<{
+        userId: string;
+        userName: string;
+        email: string;
+        inviteId: number;
+        emailSent: boolean;
+    }>;
+    skipped: Array<{
+        userId: string;
+        userName?: string;
+        reason: 'not_found' | 'no_email' | 'mock_user' | 'already_invited' | 'already_accepted';
+    }>;
+}
+
 export interface OmsMyInviteDto {
     id: number;
     seasonId: number | null;
@@ -330,10 +425,10 @@ export const omsApi = {
             users: Array<{
                 id: string;
                 name: string;
-                email: string;
+                email?: string;
                 username: string | null;
                 image?: string | null;
-                role: string | null;
+                role?: string | null;
             }>;
             total?: number;
         }>(`/api/oms/users/search?q=${encodeURIComponent(q)}`),
@@ -464,6 +559,12 @@ export const omsApi = {
             body: JSON.stringify(payload),
         }),
 
+    createBulkInvites: (payload: { userIds: string[]; seasonId?: number | null }) =>
+        omsFetch<OmsBulkInviteResponse>('/api/oms/invites/bulk', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
     revokeInvite: (inviteId: number) =>
         omsFetch<{ ok: boolean }>(`/api/oms/invites/${inviteId}`, {
             method: 'DELETE',
@@ -490,7 +591,7 @@ export const omsApi = {
             }
         ),
 
-    getHolidayMode: () => omsFetch<{ holidayEnabled: boolean }>('/api/oms/holiday'),
+    getHolidayMode: () => omsFetch<{ holidayEnabled: boolean }>('/api/oms/holiday', { skipAuth: true }),
 
     setHolidayMode: (holidayEnabled: boolean) =>
         omsFetch<{ holidayEnabled: boolean }>('/api/oms/holiday', {

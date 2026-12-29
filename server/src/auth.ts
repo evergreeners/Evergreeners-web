@@ -1,9 +1,12 @@
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { sql } from "drizzle-orm";
 import { db } from "./db/index.js"; // Drizzle instance
 import * as schema from "./db/schema.js"; // Schema definition
 import { sendWelcomeEmail } from "./lib/email.js";
 import { inviteUserToOrg } from "./lib/org-invite.js";
+import { enforcePasswordLoginPolicy } from "./lib/auth-hooks.js";
 
 const getBaseURL = (url: string | undefined) => {
     if (!url) return undefined;
@@ -33,6 +36,22 @@ export const auth = betterAuth({
     }),
     emailAndPassword: {
         enabled: true,
+    },
+    hooks: {
+        before: createAuthMiddleware(async (ctx) => {
+            await enforcePasswordLoginPolicy(ctx, async (normalizedEmail) => {
+                const [user] = await db
+                    .select({
+                        passwordLoginDisabled: schema.users.passwordLoginDisabled,
+                        isSuspended: schema.users.isSuspended,
+                        suspendedReason: schema.users.suspendedReason,
+                    })
+                    .from(schema.users)
+                    .where(sql`lower(${schema.users.email}) = ${normalizedEmail}`)
+                    .limit(1);
+                return user ?? null;
+            });
+        }),
     },
     trustedOrigins: [
         "https://www.evergreeners.dev",

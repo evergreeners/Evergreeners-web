@@ -22,6 +22,7 @@ import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -40,6 +41,7 @@ import {
     type OmsSeasonPayload,
 } from '@/lib/omsApi';
 import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
+import { getMemberInviteStatusMap } from '@/lib/omsInviteStatus';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
@@ -47,8 +49,15 @@ function getErrorMessage(err: unknown, fallback: string): string {
     return err instanceof Error && err.message ? err.message : fallback;
 }
 
+function formatUserMeta(user: { username: string | null; email?: string }): string {
+    const parts: string[] = [];
+    if (user.username) parts.push(`@${user.username}`);
+    if (user.email) parts.push(user.email);
+    return parts.join(' · ');
+}
+
 export default function OmsAdmin() {
-    const { data: authSession } = useSession();
+    const { data: authSession, isPending: sessionPending } = useSession();
     const queryClient = useQueryClient();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
@@ -59,15 +68,17 @@ export default function OmsAdmin() {
 
     const [userQuery, setUserQuery] = useState('');
     const [allUsers, setAllUsers] = useState<
-        Array<{ id: string; name: string; email: string; username: string | null; image?: string | null }>
+        Array<{ id: string; name: string; email?: string; username: string | null; image?: string | null }>
     >([]);
     const [searchingUsers, setSearchingUsers] = useState(false);
     const [rosterModalOpen, setRosterModalOpen] = useState(false);
     const [rosterModalQuery, setRosterModalQuery] = useState('');
     const [confirmPurgeOpen, setConfirmPurgeOpen] = useState(false);
+    const [selectedInviteUserIds, setSelectedInviteUserIds] = useState<string[]>([]);
+    const [confirmBulkInviteOpen, setConfirmBulkInviteOpen] = useState(false);
     const [pendingAction, setPendingAction] = useState<{
         type: 'roster' | 'invite' | 'admin';
-        user: { id: string; name: string; email: string; username: string | null };
+        user: { id: string; name: string; email?: string; username: string | null };
     } | null>(null);
     const [newSeasonNum, setNewSeasonNum] = useState('1');
     const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
@@ -91,7 +102,21 @@ export default function OmsAdmin() {
             setLoading(true);
         }
         try {
-            const payload = await omsApi.getSeason(seasonId);
+            const [seasonResult, adminsRes, invitesRes, holidayRes, usersRes] = await Promise.all([
+                omsApi.getSeason(seasonId).then(
+                    (value) => ({ ok: true as const, value }),
+                    (error: unknown) => ({ ok: false as const, error })
+                ),
+                omsApi.getAdmins().catch(() => null),
+                omsApi.getInvites().catch(() => null),
+                omsApi.getHolidayMode().catch(() => ({ holidayEnabled: getOmsHolidayEnabled() })),
+                omsApi.searchUsers('').catch(() => null),
+            ]);
+
+            if (!seasonResult.ok) {
+                throw seasonResult.error;
+            }
+            const payload = seasonResult.value;
             setData(payload);
             queryClient.setQueryData(omsKeys.season(seasonId), payload);
             const adminFlag = Boolean(
@@ -106,28 +131,19 @@ export default function OmsAdmin() {
                 isAdmin: adminFlag,
             });
             setAccessError(null);
-            const [adminsRes, invitesRes, holidayRes, usersRes] = await Promise.all([
-                omsApi.getAdmins().catch((err) => {
-                    toast.error(getErrorMessage(err, 'Failed to load OMS admins'));
-                    return { admins: [] as OmsAdminUserInfo[] };
-                }),
-                omsApi.getInvites().catch((err) => {
-                    toast.error(getErrorMessage(err, 'Failed to load OMS invites'));
-                    return { invites: [] as OmsInviteDto[] };
-                }),
-                omsApi.getHolidayMode().catch(() => ({ holidayEnabled: getOmsHolidayEnabled() })),
-                omsApi.searchUsers('').catch((err) => {
-                    toast.error(getErrorMessage(err, 'Failed to load Evergreeners members'));
-                    return { users: [] };
-                }),
-            ]);
-            setOmsAdmins(adminsRes.admins);
-            setOmsInvites(invitesRes.invites);
-            queryClient.setQueryData(omsKeys.admins(), adminsRes);
-            queryClient.setQueryData(omsKeys.invites(), invitesRes);
+            if (adminsRes) {
+                setOmsAdmins(adminsRes.admins);
+                queryClient.setQueryData(omsKeys.admins(), adminsRes);
+            }
+            if (invitesRes) {
+                setOmsInvites(invitesRes.invites);
+                queryClient.setQueryData(omsKeys.invites(), invitesRes);
+            }
             setHolidayEnabled(holidayRes.holidayEnabled);
             setOmsHolidayEnabled(holidayRes.holidayEnabled);
-            setAllUsers(usersRes.users);
+            if (usersRes) {
+                setAllUsers(usersRes.users);
+            }
         } catch (err: unknown) {
             const status = (err as { status?: number })?.status;
             if (status === 401) {
@@ -143,8 +159,9 @@ export default function OmsAdmin() {
     }, [queryClient]);
 
     useEffect(() => {
+        if (sessionPending) return;
         void loadAll(selectedSeasonId);
-    }, [loadAll, selectedSeasonId, authSession?.session?.token]);
+    }, [loadAll, selectedSeasonId, sessionPending, authSession?.session?.token]);
 
     const syncAdmin = useCallback(() => {
         void loadAll(selectedSeasonId, true);
@@ -197,12 +214,22 @@ export default function OmsAdmin() {
         [data?.members]
     );
 
+    const inviteStatusByUserId = useMemo(
+        () => getMemberInviteStatusMap(omsInvites),
+        [omsInvites]
+    );
+
+    const selectedInviteSet = useMemo(
+        () => new Set(selectedInviteUserIds),
+        [selectedInviteUserIds]
+    );
+
     const filterDirectory = useCallback(
         (query: string) => {
             const q = query.trim().toLowerCase();
             if (!q) return allUsers;
             return allUsers.filter((u) => {
-                const haystack = `${u.name} ${u.username ?? ''} ${u.email}`.toLowerCase();
+                const haystack = `${u.name} ${u.username ?? ''} ${u.email ?? ''}`.toLowerCase();
                 return haystack.includes(q);
             });
         },
@@ -214,6 +241,54 @@ export default function OmsAdmin() {
         () => filterDirectory(rosterModalQuery),
         [filterDirectory, rosterModalQuery]
     );
+
+    const eligibleSearchUsers = useMemo(
+        () => searchResults.filter((u) => (inviteStatusByUserId.get(u.id) ?? 'none') === 'none'),
+        [searchResults, inviteStatusByUserId]
+    );
+
+    const selectedInviteUsers = useMemo(
+        () =>
+            allUsers.filter(
+                (u) =>
+                    selectedInviteSet.has(u.id) &&
+                    (inviteStatusByUserId.get(u.id) ?? 'none') === 'none'
+            ),
+        [allUsers, selectedInviteSet, inviteStatusByUserId]
+    );
+
+    const allVisibleEligibleSelected =
+        eligibleSearchUsers.length > 0 &&
+        eligibleSearchUsers.every((u) => selectedInviteSet.has(u.id));
+
+    useEffect(() => {
+        setSelectedInviteUserIds((prev) => {
+            if (prev.length === 0) return prev;
+            const validIds = new Set(allUsers.map((u) => u.id));
+            const next = prev.filter(
+                (id) => validIds.has(id) && (inviteStatusByUserId.get(id) ?? 'none') === 'none'
+            );
+            return next.length === prev.length ? prev : next;
+        });
+    }, [allUsers, inviteStatusByUserId]);
+
+    const toggleInviteSelection = (userId: string) => {
+        if ((inviteStatusByUserId.get(userId) ?? 'none') !== 'none') return;
+        setSelectedInviteUserIds((prev) =>
+            prev.includes(userId) ? prev.filter((id) => id !== userId) : [...prev, userId]
+        );
+    };
+
+    const handleToggleSelectAllVisible = () => {
+        const visibleIds = eligibleSearchUsers.map((u) => u.id);
+        if (visibleIds.length === 0) return;
+        if (allVisibleEligibleSelected) {
+            const visibleSet = new Set(visibleIds);
+            setSelectedInviteUserIds((prev) => prev.filter((id) => !visibleSet.has(id)));
+        } else {
+            setSelectedInviteUserIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+        }
+    };
 
     const handlePurgeMockData = async () => {
         setBusy(true);
@@ -393,9 +468,61 @@ export default function OmsAdmin() {
                 await navigator.clipboard?.writeText(res.inviteUrl).catch(() => {});
                 toast.success('Invite created (email delivery unavailable; link copied).');
             }
+            setSelectedInviteUserIds((prev) => prev.filter((id) => id !== userId));
             await loadAll(selectedSeasonId);
         } catch (err: unknown) {
             toast.error(getErrorMessage(err, 'Failed to send invite'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleSendBulkInvites = async () => {
+        const userIds = selectedInviteUsers.map((u) => u.id);
+        if (userIds.length === 0) return;
+        setBusy(true);
+        try {
+            const seasonId =
+                activeSeason && !activeSeason.lockedAt && activeSeason.status === 'draft'
+                    ? activeSeason.id
+                    : null;
+
+            let totalSent = 0;
+            let totalEmailFailed = 0;
+            let totalSkipped = 0;
+            const CHUNK_SIZE = 50;
+
+            for (let i = 0; i < userIds.length; i += CHUNK_SIZE) {
+                const chunk = userIds.slice(i, i + CHUNK_SIZE);
+                const res = await omsApi.createBulkInvites({ userIds: chunk, seasonId });
+                totalSent += res.sent.length;
+                totalEmailFailed += res.sent.filter((item) => !item.emailSent).length;
+                totalSkipped += res.skipped.length;
+            }
+
+            setConfirmBulkInviteOpen(false);
+            setSelectedInviteUserIds([]);
+
+            if (totalSent > 0) {
+                const details: string[] = [];
+                if (totalEmailFailed > 0) {
+                    details.push(`${totalEmailFailed} email(s) failed to deliver`);
+                }
+                if (totalSkipped > 0) {
+                    details.push(`${totalSkipped} skipped`);
+                }
+                toast.success(
+                    `Sent ${totalSent} OMS invite${totalSent === 1 ? '' : 's'}${
+                        details.length > 0 ? ` (${details.join(', ')})` : ''
+                    }.`
+                );
+            } else if (totalSkipped > 0) {
+                toast.info(`No new invites sent (${totalSkipped} already invited or ineligible).`);
+            }
+
+            await loadAll(selectedSeasonId);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to send bulk invites'));
         } finally {
             setBusy(false);
         }
@@ -633,6 +760,47 @@ export default function OmsAdmin() {
                                 onChange={(e) => setUserQuery(e.target.value)}
                                 className="h-11 bg-black border-primary/25 text-sm"
                             />
+                            {searchResults.length > 0 && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-white/[0.02] px-3.5 py-2.5 text-xs">
+                                    <label className="flex items-center gap-2.5 text-zinc-300 cursor-pointer select-none">
+                                        <Checkbox
+                                            checked={allVisibleEligibleSelected}
+                                            disabled={busy || eligibleSearchUsers.length === 0}
+                                            onCheckedChange={handleToggleSelectAllVisible}
+                                            aria-label="Select all uninvited members"
+                                        />
+                                        <span className="font-medium">
+                                            {eligibleSearchUsers.length === 0
+                                                ? 'All visible members are already invited'
+                                                : allVisibleEligibleSelected
+                                                ? `Deselect visible uninvited (${eligibleSearchUsers.length})`
+                                                : `Select all uninvited (${eligibleSearchUsers.length})`}
+                                        </span>
+                                    </label>
+                                    {selectedInviteUsers.length > 0 && (
+                                        <div className="flex items-center gap-2">
+                                            <Button
+                                                size="sm"
+                                                variant="ghost"
+                                                disabled={busy}
+                                                onClick={() => setSelectedInviteUserIds([])}
+                                                className="h-7 px-2 text-zinc-400 hover:text-white text-xs"
+                                            >
+                                                Clear ({selectedInviteUsers.length})
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                disabled={busy}
+                                                onClick={() => setConfirmBulkInviteOpen(true)}
+                                                className="h-8 bg-sky-500 text-black hover:bg-sky-400 font-semibold text-xs"
+                                            >
+                                                <Mail className="h-3.5 w-3.5 mr-1.5" />
+                                                Send Invites ({selectedInviteUsers.length})
+                                            </Button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             {searchResults.length === 0 ? (
                                 <p className="text-sm text-zinc-500">
                                     {searchingUsers
@@ -643,16 +811,39 @@ export default function OmsAdmin() {
                                 <div className="grid gap-2 max-h-[420px] overflow-y-auto pr-1">
                                     {searchResults.map((u) => {
                                         const isInRoster = rosterUserIds.has(u.id);
+                                        const inviteStatus = inviteStatusByUserId.get(u.id) ?? 'none';
+                                        const isAlreadyInvited = inviteStatus !== 'none';
+                                        const isSelectedForInvite =
+                                            !isAlreadyInvited && selectedInviteSet.has(u.id);
+                                        const metaText = formatUserMeta(u);
                                         return (
                                             <div
                                                 key={u.id}
-                                                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-black px-4 py-2.5 text-sm"
+                                                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm transition-colors ${
+                                                    isSelectedForInvite
+                                                        ? 'border-sky-500/50 bg-sky-500/5'
+                                                        : 'border-primary/20 bg-black'
+                                                }`}
                                             >
-                                                <div className="min-w-0">
-                                                    <span className="font-semibold text-white">{u.name}</span>
-                                                    <span className="ml-2 text-xs text-zinc-400">
-                                                        {u.username ? `@${u.username} · ` : ''}{u.email}
-                                                    </span>
+                                                <div className="flex items-center gap-3 min-w-0">
+                                                    <Checkbox
+                                                        checked={isSelectedForInvite}
+                                                        disabled={busy || isAlreadyInvited}
+                                                        onCheckedChange={() => toggleInviteSelection(u.id)}
+                                                        aria-label={
+                                                            isAlreadyInvited
+                                                                ? `${u.name} is already invited to OMS`
+                                                                : `Select ${u.name} for OMS invite`
+                                                        }
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <span className="font-semibold text-white">{u.name}</span>
+                                                        {metaText && (
+                                                            <span className="ml-2 text-xs text-zinc-400">
+                                                                {metaText}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
                                                 <div className="flex items-center gap-1.5">
                                                     {activeSeason && !activeSeason.lockedAt && (
@@ -676,16 +867,34 @@ export default function OmsAdmin() {
                                                             </Button>
                                                         )
                                                     )}
-                                                    <Button
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        disabled={busy}
-                                                        onClick={() => setPendingAction({ type: 'invite', user: u })}
-                                                        className="h-8 text-sky-400 font-semibold"
-                                                    >
-                                                        <Mail className="h-3.5 w-3.5 mr-1" />
-                                                        Invite
-                                                    </Button>
+                                                    {inviteStatus === 'accepted' ? (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs"
+                                                        >
+                                                            <Check className="h-3 w-3 mr-1" />
+                                                            Already Invited · Accepted
+                                                        </Badge>
+                                                    ) : inviteStatus === 'pending' ? (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="border-sky-500/40 bg-sky-500/10 text-sky-300 text-xs"
+                                                        >
+                                                            <Mail className="h-3 w-3 mr-1" />
+                                                            Already Invited
+                                                        </Badge>
+                                                    ) : (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="ghost"
+                                                            disabled={busy}
+                                                            onClick={() => setPendingAction({ type: 'invite', user: u })}
+                                                            className="h-8 text-sky-400 font-semibold"
+                                                        >
+                                                            <Mail className="h-3.5 w-3.5 mr-1" />
+                                                            Invite
+                                                        </Button>
+                                                    )}
                                                     <Button
                                                         size="sm"
                                                         variant="ghost"
@@ -751,14 +960,14 @@ export default function OmsAdmin() {
                                 <div>
                                     <h2 className="text-base font-bold text-white">Evergreeners Email Invites</h2>
                                     <p className="text-sm text-zinc-400 mt-0.5">
-                                        Search a user above and click Invite to email them an account-linking invite.
+                                        Select one or more members above to email account-linking OMS invites.
                                     </p>
                                 </div>
                                 {omsInvites.length === 0 ? (
                                     <p className="text-sm text-zinc-500">No invites sent yet.</p>
                                 ) : (
                                     <div className="divide-y divide-white/10 rounded-xl border border-primary/20 bg-black max-h-64 overflow-y-auto">
-                                        {omsInvites.slice(0, 25).map((inv) => (
+                                        {omsInvites.map((inv) => (
                                             <div
                                                 key={inv.id}
                                                 className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
@@ -1019,8 +1228,7 @@ export default function OmsAdmin() {
                                                     {u.name}
                                                 </div>
                                                 <div className="text-xs text-zinc-400 truncate">
-                                                    {u.username ? `@${u.username} · ` : ''}
-                                                    {u.email}
+                                                    {formatUserMeta(u)}
                                                 </div>
                                             </div>
                                             {isInRoster ? (
@@ -1109,6 +1317,56 @@ export default function OmsAdmin() {
                 </DialogContent>
             </Dialog>
 
+            {/* Confirm Bulk OMS Invites Dialog */}
+            <Dialog open={confirmBulkInviteOpen} onOpenChange={setConfirmBulkInviteOpen}>
+                <DialogContent className="bg-black border-primary/25 text-zinc-100">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">
+                            Send {selectedInviteUsers.length} OMS Email Invite
+                            {selectedInviteUsers.length === 1 ? '' : 's'}?
+                        </DialogTitle>
+                        <DialogDescription className="text-zinc-400">
+                            {activeSeason && !activeSeason.lockedAt && activeSeason.status === 'draft'
+                                ? `Each selected member will receive an OMS invite email linked to ${activeSeason.name}.`
+                                : 'Each selected member will receive an OMS account-linking invite email.'}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="max-h-52 overflow-y-auto rounded-xl border border-primary/20 divide-y divide-white/10">
+                        {selectedInviteUsers.slice(0, 20).map((u) => {
+                            const meta = formatUserMeta(u);
+                            return (
+                                <div key={u.id} className="px-3.5 py-2 text-sm flex items-center justify-between gap-2">
+                                    <span className="font-medium text-white truncate">{u.name}</span>
+                                    {meta && <span className="text-xs text-zinc-400 truncate">{meta}</span>}
+                                </div>
+                            );
+                        })}
+                        {selectedInviteUsers.length > 20 && (
+                            <div className="px-3.5 py-2 text-xs text-zinc-400">
+                                +{selectedInviteUsers.length - 20} more selected member(s)
+                            </div>
+                        )}
+                    </div>
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => setConfirmBulkInviteOpen(false)}
+                            className="border-primary/25"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            disabled={busy || selectedInviteUsers.length === 0}
+                            onClick={handleSendBulkInvites}
+                            className="bg-sky-500 text-black hover:bg-sky-400 font-semibold"
+                        >
+                            {busy ? 'Sending...' : `Send ${selectedInviteUsers.length} Invite${selectedInviteUsers.length === 1 ? '' : 's'}`}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
             <Dialog
                 open={pendingAction !== null}
                 onOpenChange={(open) => {
@@ -1125,11 +1383,20 @@ export default function OmsAdmin() {
                                 : 'Confirm OMS Email Invite'}
                         </DialogTitle>
                         <DialogDescription className="text-zinc-400">
-                            {pendingAction?.type === 'admin'
-                                ? `Grant OMS Admin privileges to ${pendingAction.user.name} (${pendingAction.user.email})? They will be able to manage seasons, rosters, invites, and rewards.`
-                                : pendingAction?.type === 'roster'
-                                ? `Add ${pendingAction.user.name} (${pendingAction.user.email}) to ${activeSeason?.name ?? 'this season'}'s roster?`
-                                : `Send an OMS invitation email to ${pendingAction?.user.name} (${pendingAction?.user.email})?`}
+                            {pendingAction
+                                ? (() => {
+                                      const label = formatUserMeta(pendingAction.user)
+                                          ? `${pendingAction.user.name} (${formatUserMeta(pendingAction.user)})`
+                                          : pendingAction.user.name;
+                                      if (pendingAction.type === 'admin') {
+                                          return `Grant OMS Admin privileges to ${label}? They will be able to manage seasons, rosters, invites, and rewards.`;
+                                      }
+                                      if (pendingAction.type === 'roster') {
+                                          return `Add ${label} to ${activeSeason?.name ?? 'this season'}'s roster?`;
+                                      }
+                                      return `Send an OMS invitation email to ${label}?`;
+                                  })()
+                                : ''}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2 sm:gap-0">

@@ -1207,7 +1207,7 @@ export function OmsWinterCanvas() {
       />
 
       {/* Subtle Winter Controls & Snowman Note Input */}
-      <div className="pointer-events-auto fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2 max-w-[calc(100vw-2rem)]">
+      <div className="pointer-events-auto hidden sm:flex fixed bottom-4 right-4 z-40 flex-col items-end gap-2 max-w-[calc(100vw-2rem)]">
         <div className="flex items-center gap-1.5">
           <button
             type="button"

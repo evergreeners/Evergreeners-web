@@ -58,16 +58,21 @@ export function createOmsPreHandlers(deps: OmsAuthDeps) {
         if (!user) {
             return reply.status(401).send({ error: 'Authentication required' });
         }
-        const isAdmin = await checkAdmin(user);
+        if (user.role === 'admin') {
+            user.isOmsAdmin = true;
+            (req as FastifyRequest & { authUser: OmsAuthUser }).authUser = user;
+            return;
+        }
+        const [isAdmin, isMember] = await Promise.all([
+            checkAdmin(user),
+            deps.hasOmsMembership(user.id),
+        ]);
         user.isOmsAdmin = isAdmin;
-        if (!isAdmin) {
-            const isMember = await deps.hasOmsMembership(user.id);
-            if (!isMember) {
-                return reply.status(403).send({
-                    error: 'OMS access is restricted to members assigned by an admin.',
-                    code: 'OMS_NOT_ASSIGNED',
-                });
-            }
+        if (!isAdmin && !isMember) {
+            return reply.status(403).send({
+                error: 'OMS access is restricted to members assigned by an admin.',
+                code: 'OMS_NOT_ASSIGNED',
+            });
         }
         (req as FastifyRequest & { authUser: OmsAuthUser }).authUser = user;
     }

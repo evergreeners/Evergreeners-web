@@ -3,6 +3,7 @@ import { db } from './db/index.js';
 import { users, accounts, lessonProgress, wrappedSnapshots } from './db/schema.js';
 import { eq, and, lt, or, isNull, isNotNull, ne, sql } from 'drizzle-orm';
 import { getGithubContributions } from './lib/github.js';
+import { enforceBackdatingPolicyForUser } from './lib/backdating-enforcement.js';
 import { updateUserGoals } from './lib/goals.js';
 import { sendDailyDigestEmail, sendStreakBrokenEmail, sendAcademyNudgeEmail, sendProgrammersDayEmail, sendProgrammersDayAdminApprovalEmail, getProgrammersDayToken, type AcademyTimeLeft, type DailyAcademyInfo } from './lib/email.js';
 import { createNotificationIfMissing } from './lib/notifications.js';
@@ -59,7 +60,7 @@ export function setupCronJobs() {
             const usersWithAccounts = await db.select({ user: users, account: accounts })
                 .from(users)
                 .innerJoin(accounts, eq(users.id, accounts.userId))
-                .where(eq(users.isGithubConnected, true));
+                .where(and(eq(users.isGithubConnected, true), eq(users.isSuspended, false)));
 
             console.log(`Found ${usersWithAccounts.length} users to sync.`);
 
@@ -68,8 +69,12 @@ export function setupCronJobs() {
                 try {
                     const {
                         totalCommits, currentStreak, todayCommits, yesterdayCommits,
-                        weeklyCommits, activeDays, totalProjects, contributionCalendar
-                    } = await getGithubContributions(user.username || "", account.accessToken);
+                        weeklyCommits, activeDays, totalProjects, contributionCalendar,
+                        newlyFlaggedDates
+                    } = await getGithubContributions(user.username || "", account.accessToken, {
+                        previousCalendar: user.contributionData,
+                        previousSyncedAt: user.updatedAt,
+                    });
 
                     await db.update(users)
                         .set({
@@ -84,6 +89,10 @@ export function setupCronJobs() {
                             updatedAt: new Date()
                         })
                         .where(eq(users.id, user.id));
+
+                    if (newlyFlaggedDates.length > 0) {
+                        await enforceBackdatingPolicyForUser(user, newlyFlaggedDates);
+                    }
 
                     await updateUserGoals(user.id, {
                         currentStreak, weeklyCommits, activeDays, totalProjects, contributionCalendar

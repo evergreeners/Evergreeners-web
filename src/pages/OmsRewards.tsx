@@ -31,9 +31,8 @@ const REDEMPTION_STATUS_STYLES: Record<string, string> = {
 };
 
 export default function OmsRewards() {
-  const { data: authSession } = useSession();
+  const { data: authSession, isPending: sessionPending } = useSession();
   const queryClient = useQueryClient();
-
   const [selectedCategory, setSelectedCategory] =
     useState<RewardCategoryId>("all");
   const [onlyAffordable, setOnlyAffordable] = useState(false);
@@ -47,6 +46,7 @@ export default function OmsRewards() {
   const rewardsQuery = useQuery({
     queryKey: omsKeys.rewards(),
     queryFn: () => omsApi.getRewards(),
+    enabled: !sessionPending,
     staleTime: 60_000,
     retry: (failureCount, err: any) => {
       if (err?.status === 401 || err?.status === 403) return false;

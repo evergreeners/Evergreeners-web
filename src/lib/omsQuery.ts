@@ -72,6 +72,7 @@ export function useOmsRealtimeSync(enabled = true, onSync?: () => void): void {
         if (!enabled || typeof window === 'undefined') return;
 
         let es: EventSource | null = null;
+        let sseConnected = false;
         const triggerRefresh = () => {
             void queryClient.invalidateQueries({ queryKey: omsKeys.all });
             onSync?.();
@@ -79,16 +80,23 @@ export function useOmsRealtimeSync(enabled = true, onSync?: () => void): void {
 
         try {
             es = new EventSource(getApiUrl('/api/oms/stream'), { withCredentials: true });
+            es.onopen = () => {
+                sseConnected = true;
+            };
+            es.onerror = () => {
+                sseConnected = false;
+            };
             es.addEventListener('oms-update', triggerRefresh);
         } catch {
             // EventSource unavailable in some environments; fallback interval handles sync
         }
 
+        // Only poll as a fallback when SSE is not connected
         const interval = window.setInterval(() => {
-            if (document.visibilityState === 'visible') {
+            if (!sseConnected && document.visibilityState === 'visible') {
                 triggerRefresh();
             }
-        }, 25_000);
+        }, 30_000);
 
         return () => {
             es?.close();
