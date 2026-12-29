@@ -717,12 +717,12 @@ html::-webkit-scrollbar-thumb {
 .oms-liquid-glass {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.14) 0%,
-    rgba(255, 255, 255, 0.04) 45%,
-    rgba(10, 14, 12, 0.35) 100%
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.06) 45%,
+    rgba(10, 14, 12, 0.48) 100%
   );
-  -webkit-backdrop-filter: blur(4px) saturate(180%) contrast(108%);
-  backdrop-filter: url(#oms-liquid-glass) blur(2px) saturate(185%) contrast(110%);
+  -webkit-backdrop-filter: blur(20px) saturate(190%) contrast(110%);
+  backdrop-filter: url(#oms-liquid-glass) blur(16px) saturate(190%) contrast(110%);
   box-shadow:
     0 20px 44px -10px rgba(0, 0, 0, 0.85),
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.45),
@@ -734,11 +734,11 @@ html::-webkit-scrollbar-thumb {
 .oms-liquid-glass-light {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.58) 0%,
-    rgba(255, 255, 255, 0.32) 100%
+    rgba(255, 255, 255, 0.65) 0%,
+    rgba(255, 255, 255, 0.38) 100%
   );
-  -webkit-backdrop-filter: blur(4px) saturate(180%);
-  backdrop-filter: url(#oms-liquid-glass) blur(2px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(185%);
+  backdrop-filter: url(#oms-liquid-glass) blur(16px) saturate(185%);
   box-shadow:
     0 18px 40px -12px rgba(0, 0, 0, 0.2),
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.9),

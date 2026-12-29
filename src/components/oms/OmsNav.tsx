@@ -75,7 +75,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
             <header
                 aria-label="OMS Navigation"
                 className={cn(
-                    'font-oms flex items-center justify-between gap-2 sm:gap-3 border-b pb-3 sm:pb-4 min-w-0',
+                    'font-oms relative z-40 flex items-center justify-between gap-2 sm:gap-3 border-b pb-3 sm:pb-4 min-w-0',
                     isLight ? 'border-stone-200' : 'border-white/15',
                     className
                 )}
