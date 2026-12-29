@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { omsKeys, useOmsRealtimeSync } from "@/lib/omsQuery";
@@ -14,6 +14,13 @@ import { setCachedOmsIdentity } from "@/lib/omsSessionCache";
 import { RewardCard } from "@/components/oms/RewardCard";
 import { RedemptionDialog } from "@/components/oms/RedemptionDialog";
 import { RewardEditorDialog } from "@/components/oms/RewardEditorDialog";
+import { getOmsHolidayEnabled, setOmsHolidayEnabled } from "@/lib/omsHoliday";
+
+const OmsHolidayBackdrop = lazy(() =>
+  import("@/components/oms/OmsHolidayBackdrop").then((m) => ({
+    default: m.OmsHolidayBackdrop,
+  }))
+);
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -42,6 +49,20 @@ export default function OmsRewards() {
   const [editingItem, setEditingItem] = useState<OmsRewardItemDto | null>(null);
   const [submittingRedemption, setSubmittingRedemption] = useState(false);
   const [reviewingId, setReviewingId] = useState<number | null>(null);
+  const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
+
+  const holidayQuery = useQuery({
+    queryKey: omsKeys.holiday(),
+    queryFn: () => omsApi.getHolidayMode(),
+    staleTime: 60_000,
+  });
+
+  useEffect(() => {
+    if (typeof holidayQuery.data?.holidayEnabled === "boolean") {
+      setHolidayEnabled(holidayQuery.data.holidayEnabled);
+      setOmsHolidayEnabled(holidayQuery.data.holidayEnabled);
+    }
+  }, [holidayQuery.data?.holidayEnabled]);
 
   const rewardsQuery = useQuery({
     queryKey: omsKeys.rewards(),
@@ -238,8 +259,13 @@ export default function OmsRewards() {
   };
 
   return (
-    <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-      <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-6 pb-28 md:pb-16">
+    <div className="font-oms relative min-h-screen bg-black text-zinc-100 overflow-x-hidden">
+      {holidayEnabled && (
+        <Suspense fallback={null}>
+          <OmsHolidayBackdrop isLight={false} />
+        </Suspense>
+      )}
+      <div className="relative mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-6 pb-28 md:pb-16">
         <OmsNav xpBalance={liveUser ? availableXp : null} isAdmin={isAdmin} />
 
         {accessError === "unauthenticated" ? (
@@ -433,8 +459,8 @@ export default function OmsRewards() {
                     isRedeemed={pendingRewardIds.has(item.id)}
                     redemptionsOpen={redemptionsOpen}
                     isLight={false}
-                    holidayEnabled={false}
-                    hasSnowCap={false}
+                    holidayEnabled={holidayEnabled}
+                    hasSnowCap={holidayEnabled}
                     bulbIndex={idx}
                     onSelect={handleSelectReward}
                     onAdminEdit={isAdmin ? openAdminEdit : undefined}
