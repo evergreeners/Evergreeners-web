@@ -713,32 +713,18 @@ html::-webkit-scrollbar-thumb {
   }
 }
 
-/* Apple Liquid Glass refraction surface for OMS mobile bottom nav */
+/* Glass nav surface for OMS mobile bottom nav (matches Evergreeners .glass-nav) */
 .oms-liquid-glass {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.16) 0%,
-    rgba(255, 255, 255, 0.06) 45%,
-    rgba(10, 14, 12, 0.48) 100%
-  );
-  -webkit-backdrop-filter: blur(20px) saturate(190%) contrast(110%);
-  backdrop-filter: url(#oms-liquid-glass) blur(16px) saturate(190%) contrast(110%);
-  box-shadow:
-    0 20px 44px -10px rgba(0, 0, 0, 0.85),
-    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.45),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.14),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.15),
-    inset -1px 0 0 0 rgba(255, 255, 255, 0.15);
+  background: hsl(0 0% 0% / 0.7);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
 }
 
 .oms-liquid-glass-light {
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.65) 0%,
-    rgba(255, 255, 255, 0.38) 100%
-  );
-  -webkit-backdrop-filter: blur(20px) saturate(185%);
-  backdrop-filter: url(#oms-liquid-glass) blur(16px) saturate(185%);
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
   box-shadow:
     0 18px 40px -12px rgba(0, 0, 0, 0.2),
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.9),

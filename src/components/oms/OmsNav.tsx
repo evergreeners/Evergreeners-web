@@ -211,17 +211,17 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                 </defs>
             </svg>
 
-            {/* Mobile Floating Apple Liquid Glass Bottom Nav (Season & Swag only) */}
+            {/* Mobile Floating Nav (Season & Swag only) */}
             <nav
                 aria-label="OMS Mobile Navigation"
                 className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none"
             >
                 <div
                     className={cn(
-                        'pointer-events-auto relative flex items-center gap-1.5 rounded-full border p-1.5',
+                        'pointer-events-auto relative flex items-center gap-1.5 rounded-full border p-1.5 shadow-2xl shadow-black/50',
                         isLight
                             ? 'oms-liquid-glass-light border-primary/45'
-                            : 'oms-liquid-glass border-primary/35'
+                            : 'glass-nav border-primary/20 bg-primary/10'
                     )}
                 >
                     {PRIMARY_SECTIONS.map((item) => {

@@ -138,6 +138,8 @@ export async function fetchGithubWrappedYear(
             $username: String!
             $from: DateTime!
             $to: DateTime!
+            $gitFrom: GitTimestamp!
+            $gitTo: GitTimestamp!
             $prevFrom: DateTime!
             $prevTo: DateTime!
             $collabQuery: String!
@@ -194,7 +196,7 @@ export async function fetchGithubWrappedYear(
                             defaultBranchRef {
                                 target {
                                     ... on Commit {
-                                        history(first: 30, since: $from, until: $to) {
+                                        history(first: 30, since: $gitFrom, until: $gitTo) {
                                             nodes {
                                                 author {
                                                     user { login name avatarUrl url }
@@ -257,6 +259,8 @@ export async function fetchGithubWrappedYear(
         username,
         from,
         to,
+        gitFrom: from,
+        gitTo: to,
         prevFrom,
         prevTo,
         collabQuery: `author:${username} created:${fromDay}..${toDay}`,
