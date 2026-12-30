@@ -6,6 +6,7 @@
     color: #ffffff;
     padding-top: 96px;
     padding-bottom: 80px;
+    overflow-x: hidden;
 }
 
 .admin-container {
@@ -19,6 +20,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
     margin-bottom: 28px;
     padding-bottom: 24px;
     border-bottom: 1px solid #18181b;
@@ -98,6 +101,14 @@
     border-radius: 8px;
     margin-bottom: 28px;
     width: auto;
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.admin-tabs::-webkit-scrollbar {
+    display: none;
 }
 
 .admin-tab {
@@ -112,6 +123,8 @@
     background: transparent;
     display: inline-flex;
     align-items: center;
+    white-space: nowrap;
+    flex-shrink: 0;
     user-select: none;
 }
 
@@ -193,7 +206,9 @@
     background: #09090b;
     border: 1px solid #1f1f23;
     border-radius: 10px;
-    overflow: hidden;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
 }
 
 .admin-table {
@@ -288,6 +303,7 @@
 /* Actions & Buttons */
 .admin-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
 }
 
@@ -478,7 +494,7 @@
 
 .admin-form-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
     gap: 16px;
     margin-bottom: 20px;
 }
@@ -539,6 +555,7 @@
 
 .admin-editor-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 10px;
     justify-content: flex-end;
 }
@@ -574,6 +591,7 @@
     border: 1px solid #1f1f23;
     border-radius: 12px;
     padding: 24px;
+    min-width: 0;
 }
 
 /* AI Broadcast Copilot Console */
@@ -636,6 +654,7 @@
 
 .admin-ai-tone-group {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
 }
 
@@ -819,7 +838,7 @@
 
 .broadcast-user-table-scroll {
     max-height: 320px;
-    overflow-y: auto;
+    overflow: auto;
     border: 1px solid #1f1f23;
     border-radius: 8px;
 }
@@ -846,6 +865,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     padding: 12px 16px;
     border-bottom: 1px solid #21262d;
     background-color: #090d13;
@@ -946,6 +967,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
     padding: 10px 16px 12px;
     border-top: 1px solid #21262d;
     background-color: #090d13;
@@ -1097,4 +1120,84 @@
     background: #09090b;
     overflow: hidden;
     margin-top: 10px;
+}
+
+/* Mobile Responsive Overrides (360px Samsung Galaxy A55 & small viewports) */
+@media (max-width: 639px) {
+    .admin-page {
+        padding-top: 78px;
+        padding-bottom: 48px;
+    }
+
+    .admin-container {
+        padding: 0 14px;
+    }
+
+    .admin-header {
+        margin-bottom: 20px;
+        padding-bottom: 16px;
+    }
+
+    .admin-header h1 {
+        font-size: 1.25rem;
+    }
+
+    .admin-header-badge-icon {
+        width: 36px;
+        height: 36px;
+    }
+
+    .admin-header-auth-chip {
+        padding: 5px 10px;
+        font-size: 0.68rem;
+    }
+
+    .admin-tabs {
+        width: 100%;
+        margin-bottom: 20px;
+    }
+
+    .admin-tabs--sub {
+        flex-wrap: wrap;
+        width: auto;
+        margin-top: -8px;
+        margin-bottom: 18px;
+    }
+
+    .admin-tab {
+        padding: 6px 12px;
+        font-size: 0.78rem;
+    }
+
+    .admin-stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 20px;
+    }
+
+    .admin-stat-card {
+        padding: 14px;
+    }
+
+    .admin-stat-value {
+        font-size: 1.3rem;
+    }
+
+    .admin-table th,
+    .admin-table td {
+        padding: 10px 12px;
+        font-size: 0.78rem;
+    }
+
+    .admin-editor,
+    .broadcast-card,
+    .broadcast-preview-container,
+    .broadcast-preview-card,
+    .admin-ai-copilot {
+        padding: 14px;
+    }
+
+    .admin-empty {
+        padding: 28px 16px;
+    }
 }

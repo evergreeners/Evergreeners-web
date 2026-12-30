@@ -68,7 +68,7 @@ export default function OmsProfile() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-            <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-28 md:pb-16">
+            <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-32 md:pb-16">
                 <OmsNav xpBalance={me?.xpBalance} isAdmin={me?.isAdmin} />
 
                 {isPending || (user && meQuery.isLoading) ? (
@@ -133,7 +133,7 @@ export default function OmsProfile() {
                     </div>
                 ) : (
                     <div className="grid gap-8 lg:grid-cols-12 items-start">
-                        <div className="order-2 lg:order-1 lg:col-span-5 pt-2 lg:pt-12 space-y-6">
+                        <div className="order-2 lg:order-1 lg:col-span-5 min-w-0 pt-2 lg:pt-12 space-y-6">
                             <div className="space-y-2">
                                 <p className="text-xs font-bold uppercase tracking-widest text-primary">
                                     Member Profile
@@ -200,7 +200,7 @@ export default function OmsProfile() {
                             >
                                 <div className="pointer-events-none absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-primary/70 to-transparent" />
                                 <div className="flex items-center justify-between gap-4">
-                                    <div className="flex items-center gap-3.5">
+                                    <div className="flex items-center gap-3.5 min-w-0">
                                         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-primary/40 bg-primary text-black shadow-sm transition-transform group-hover:scale-105">
                                             {downloading ? (
                                                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -210,7 +210,7 @@ export default function OmsProfile() {
                                                 <Download className="h-4 w-4" />
                                             )}
                                         </span>
-                                        <div>
+                                        <div className="min-w-0">
                                             <div className="text-sm font-bold text-white tracking-tight">
                                                 {downloading
                                                     ? 'Rendering ID Pass...'
@@ -228,7 +228,7 @@ export default function OmsProfile() {
                             </motion.button>
                         </div>
 
-                        <div className="order-1 lg:order-2 lg:col-span-7 w-full">
+                        <div className="order-1 lg:order-2 lg:col-span-7 w-full min-w-0">
                             <OmsMemberPassBadge
                                 user={user}
                                 badgeFrontRef={badgeFrontRef}

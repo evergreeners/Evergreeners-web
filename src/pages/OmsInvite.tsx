@@ -184,7 +184,7 @@ export default function OmsInvite() {
                                 transition={{ duration: 0.45 }}
                                 className="grid gap-6 lg:grid-cols-12 items-start pb-12 lg:pb-6"
                             >
-                                <div className="order-2 lg:order-1 lg:col-span-5 pt-2 lg:pt-14 space-y-5">
+                                <div className="order-2 lg:order-1 lg:col-span-5 min-w-0 pt-2 lg:pt-14 space-y-5">
                                     <p className="text-xs font-bold uppercase tracking-widest text-primary">
                                         Official Member Pass
                                     </p>
@@ -240,7 +240,7 @@ export default function OmsInvite() {
                                     initial={{ opacity: 0, y: -24 }}
                                     animate={{ opacity: 1, y: 0 }}
                                     transition={{ type: 'spring', stiffness: 120, damping: 16 }}
-                                    className="order-1 lg:order-2 lg:col-span-7 w-full"
+                                    className="order-1 lg:order-2 lg:col-span-7 w-full min-w-0"
                                 >
                                     <OmsMemberPassBadge
                                         user={user}
