@@ -1095,19 +1095,19 @@ export default function AdminDashboard() {
                                                     </div>
                                                 </div>
                                             </td>
-                                            <td>
+                                            <td data-label="Preview">
                                                 <div className="max-w-md truncate text-muted-foreground text-sm italic">
                                                     "{story.quote}"
                                                 </div>
                                             </td>
-                                            <td>
-                                                <div className="flex gap-2">
+                                            <td data-label="Status">
+                                                <div className="flex flex-wrap gap-2 justify-end sm:justify-start">
                                                     {!story.approved && <span className="admin-badge admin-badge--pending">Pending</span>}
                                                     {story.approved && <span className="admin-badge admin-badge--approved">Approved</span>}
                                                     {story.featured && <span className="admin-badge admin-badge--featured">Featured</span>}
                                                 </div>
                                             </td>
-                                            <td>
+                                            <td data-label="Actions">
                                                 <div className="admin-actions">
                                                     {!story.approved && (
                                                         <button 
@@ -1242,19 +1242,19 @@ export default function AdminDashboard() {
                                     <tbody>
                                         {lessons.map(lesson => (
                                             <tr key={lesson.id}>
-                                                <td className="font-mono text-primary">{lesson.id}</td>
-                                                <td>
+                                                <td data-label="ID" className="font-mono text-primary">{lesson.id}</td>
+                                                <td data-label="Week">
                                                     <span className="admin-badge admin-badge--featured">Week {lesson.week}</span>
                                                 </td>
-                                                <td>
-                                                    <div className="admin-user-info">
+                                                <td data-label="Title">
+                                                    <div className="admin-user-info text-right sm:text-left">
                                                         <span className="admin-user-name">{lesson.title}</span>
                                                         <span className="admin-user-handle">{lesson.weekTitle}</span>
                                                     </div>
                                                 </td>
-                                                <td>{lesson.duration}</td>
-                                                <td className="font-mono text-xs">{lesson.lab}</td>
-                                                <td>
+                                                <td data-label="Duration">{lesson.duration}</td>
+                                                <td data-label="Lab" className="font-mono text-xs">{lesson.lab}</td>
+                                                <td data-label="Actions">
                                                     <div className="admin-actions">
                                                         <button className="admin-btn admin-btn--approve" onClick={() => openLessonEditor(lesson)} title="Edit"><Save size={16} /></button>
                                                         <button className="admin-btn admin-btn--delete" onClick={() => deleteLesson(lesson.id)} title="Delete"><Trash2 size={16} /></button>
@@ -1369,7 +1369,7 @@ export default function AdminDashboard() {
                                                             </div>
                                                         </div>
                                                     </td>
-                                                    <td>
+                                                    <td data-label="Status">
                                                         <select
                                                             className="admin-input admin-input--sm"
                                                             value={student.academyStatus}
@@ -1380,12 +1380,12 @@ export default function AdminDashboard() {
                                                             ))}
                                                         </select>
                                                     </td>
-                                                    <td>
+                                                    <td data-label="Progress">
                                                         <span className="text-sm">
                                                             {student.academyLessonsCompleted} / {student.totalLessons || 12}
                                                         </span>
                                                     </td>
-                                                    <td>
+                                                    <td data-label="PR Score">
                                                         {student.prScore !== null ? (
                                                             <span className={`admin-badge ${student.prScore >= 80 ? 'admin-badge--approved' : 'admin-badge--pending'}`}>
                                                                 {student.prScore}
@@ -1394,7 +1394,7 @@ export default function AdminDashboard() {
                                                             <span className="text-muted-foreground text-sm font-mono">N/A</span>
                                                         )}
                                                     </td>
-                                                    <td>
+                                                    <td data-label="Joined">
                                                         <span className="text-sm text-muted-foreground">
                                                             {student.academyJoinedAt ? new Date(student.academyJoinedAt).toLocaleDateString() : 'N/A'}
                                                         </span>
@@ -1429,9 +1429,9 @@ export default function AdminDashboard() {
                                         <tbody>
                                             {waitlist.map(entry => (
                                                 <tr key={entry.id}>
-                                                    <td className="text-sm">{entry.email}</td>
-                                                    <td className="text-sm text-muted-foreground">{new Date(entry.createdAt).toLocaleString()}</td>
-                                                    <td>
+                                                    <td data-label="Email" className="text-sm break-all">{entry.email}</td>
+                                                    <td data-label="Subscribed" className="text-sm text-muted-foreground">{new Date(entry.createdAt).toLocaleString()}</td>
+                                                    <td data-label="Actions">
                                                         <button className="admin-btn admin-btn--delete" onClick={() => removeWaitlistEntry(entry.id)} title="Remove"><Trash2 size={16} /></button>
                                                     </td>
                                                 </tr>
@@ -1466,25 +1466,25 @@ export default function AdminDashboard() {
                                         <tbody>
                                             {reviews.map(review => (
                                                 <tr key={review.id}>
-                                                    <td className="text-xs font-mono">{review.certId}</td>
-                                                    <td>
+                                                    <td data-label="Cert" className="text-xs font-mono">{review.certId}</td>
+                                                    <td data-label="PR">
                                                         {review.prUrl && (
                                                             <a href={review.prUrl} target="_blank" rel="noreferrer" className="admin-link">
                                                                 View PR <ExternalLink size={12} className="inline align-[-2px]" />
                                                             </a>
                                                         )}
                                                     </td>
-                                                    <td>
+                                                    <td data-label="Score">
                                                         <span className={`admin-badge ${review.score >= 80 ? 'admin-badge--approved' : 'admin-badge--pending'}`}>
                                                             {review.score}
                                                         </span>
                                                     </td>
-                                                    <td>
+                                                    <td data-label="Summary">
                                                         <div className="max-w-md truncate text-muted-foreground text-sm">
                                                             {review.summary || '-'}
                                                         </div>
                                                     </td>
-                                                    <td className="text-sm text-muted-foreground">{new Date(review.checkedAt).toLocaleDateString()}</td>
+                                                    <td data-label="Checked" className="text-sm text-muted-foreground">{new Date(review.checkedAt).toLocaleDateString()}</td>
                                                 </tr>
                                             ))}
                                         </tbody>

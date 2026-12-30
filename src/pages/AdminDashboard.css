@@ -1125,8 +1125,8 @@
 /* Mobile Responsive Overrides (360px Samsung Galaxy A55 & small viewports) */
 @media (max-width: 639px) {
     .admin-page {
-        padding-top: 78px;
-        padding-bottom: 48px;
+        padding-top: 104px;
+        padding-bottom: 56px;
     }
 
     .admin-container {
@@ -1134,7 +1134,7 @@
     }
 
     .admin-header {
-        margin-bottom: 20px;
+        margin-bottom: 18px;
         padding-bottom: 16px;
     }
 
@@ -1153,26 +1153,34 @@
     }
 
     .admin-tabs {
+        display: flex;
+        flex-wrap: wrap;
         width: 100%;
-        margin-bottom: 20px;
+        gap: 6px;
+        padding: 6px;
+        margin-bottom: 18px;
+        overflow-x: visible;
     }
 
     .admin-tabs--sub {
         flex-wrap: wrap;
-        width: auto;
-        margin-top: -8px;
-        margin-bottom: 18px;
+        width: 100%;
+        padding: 0;
+        margin-top: -6px;
+        margin-bottom: 16px;
     }
 
     .admin-tab {
-        padding: 6px 12px;
-        font-size: 0.78rem;
+        flex: 1 1 auto;
+        justify-content: center;
+        padding: 7px 10px;
+        font-size: 0.76rem;
     }
 
     .admin-stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px;
-        margin-bottom: 20px;
+        margin-bottom: 18px;
     }
 
     .admin-stat-card {
@@ -1183,10 +1191,78 @@
         font-size: 1.3rem;
     }
 
-    .admin-table th,
-    .admin-table td {
-        padding: 10px 12px;
-        font-size: 0.78rem;
+    /* Convert wide admin tables into stacked mobile cards */
+    .admin-table-container {
+        overflow-x: visible;
+    }
+
+    .admin-table-container > .admin-table thead {
+        display: none;
+    }
+
+    .admin-table-container > .admin-table,
+    .admin-table-container > .admin-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+    .admin-table-container > .admin-table tr {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 14px;
+        border-bottom: 1px solid #18181b;
+    }
+
+    .admin-table-container > .admin-table tr:last-child {
+        border-bottom: none;
+    }
+
+    .admin-table-container > .admin-table td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0;
+        border-bottom: none;
+        font-size: 0.82rem;
+        width: 100%;
+    }
+
+    .admin-table-container > .admin-table td[data-label]::before {
+        content: attr(data-label);
+        font-size: 0.68rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #71717a;
+        flex-shrink: 0;
+    }
+
+    .admin-table-container > .admin-table td[data-label="Preview"],
+    .admin-table-container > .admin-table td[data-label="Summary"] {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+    }
+
+    .admin-table-container > .admin-table td .truncate {
+        max-width: 100%;
+        white-space: normal;
+        overflow: visible;
+    }
+
+    .admin-table-container > .admin-table td .admin-user-cell {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .admin-table-container > .admin-table td .admin-user-info {
+        min-width: 0;
+    }
+
+    .admin-table-container > .admin-table td .admin-user-handle {
+        word-break: break-all;
     }
 
     .admin-editor,

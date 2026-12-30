@@ -301,31 +301,35 @@ export function AdminRewardsTab() {
               <tbody>
                 {redemptions.map((r) => (
                   <tr key={r.id}>
-                    <td>
-                      <div className="font-medium text-sm">{r.userName}</div>
-                      {r.userUsername && (
-                        <div className="text-xs text-muted-foreground">
-                          @{r.userUsername}
-                        </div>
-                      )}
+                    <td data-label="Member">
+                      <div className="text-right sm:text-left">
+                        <div className="font-medium text-sm">{r.userName}</div>
+                        {r.userUsername && (
+                          <div className="text-xs text-muted-foreground">
+                            @{r.userUsername}
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td>
-                      <div className="text-sm">{r.rewardName}</div>
-                      {r.note && (
-                        <div className="text-xs text-muted-foreground max-w-xs truncate">
-                          Note: {r.note}
-                        </div>
-                      )}
+                    <td data-label="Reward">
+                      <div className="text-right sm:text-left">
+                        <div className="text-sm">{r.rewardName}</div>
+                        {r.note && (
+                          <div className="text-xs text-muted-foreground max-w-xs truncate">
+                            Note: {r.note}
+                          </div>
+                        )}
+                      </div>
                     </td>
-                    <td className="font-mono text-sm tabular-nums">
+                    <td data-label="XP Cost" className="font-mono text-sm tabular-nums">
                       {r.xpCost.toLocaleString()} XP
                     </td>
-                    <td>
+                    <td data-label="Status">
                       <Badge variant="outline" className="capitalize text-xs">
                         {r.status}
                       </Badge>
                     </td>
-                    <td>
+                    <td data-label="Actions">
                       {r.status === "pending" ? (
                         <div className="flex items-center gap-1.5">
                           <Button
@@ -425,12 +429,12 @@ export function AdminRewardsTab() {
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Category">
                         <span className="text-xs text-muted-foreground">
                           {item.categoryLabel}
                         </span>
                       </td>
-                      <td>
+                      <td data-label="OMS XP">
                         <div className="flex items-center gap-1.5">
                           <Input
                             type="number"
@@ -469,7 +473,7 @@ export function AdminRewardsTab() {
                           )}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Availability">
                         <Select
                           value={item.availability}
                           disabled={busyItemId === item.id}
@@ -492,7 +496,7 @@ export function AdminRewardsTab() {
                           </SelectContent>
                         </Select>
                       </td>
-                      <td>
+                      <td data-label="Actions">
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
