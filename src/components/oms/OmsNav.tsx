@@ -84,7 +84,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                     to={homeHref}
                     style={{ fontFamily: "'Caveat', cursive" }}
                     className={cn(
-                        'text-xl sm:text-3xl font-bold tracking-wide transition-colors shrink-0',
+                        'text-lg sm:text-3xl font-bold tracking-wide transition-colors shrink-0',
                         isLight ? 'text-stone-950' : 'text-white'
                     )}
                 >
@@ -92,7 +92,7 @@ export function OmsNav({ isLight = false, className, xpBalance, isAdmin, minimal
                 </Link>
 
                 {!minimal && (
-                    <div className="flex items-center gap-2 sm:gap-5 min-w-0 shrink-0">
+                    <div className="flex items-center gap-1.5 sm:gap-5 min-w-0 shrink-0">
                     <nav className="hidden md:flex items-center gap-6">
                         {desktopSections.map((item) => {
                             const targetTo = getOmsRoutePath(item.to);

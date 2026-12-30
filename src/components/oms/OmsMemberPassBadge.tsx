@@ -56,7 +56,7 @@ export function OmsMemberPassBadge({
     user,
     badgeFrontRef,
     desktopHeight = 'max(580px, calc(100svh - 110px))',
-    mobileHeight = '470px',
+    mobileHeight = '410px',
 }: OmsMemberPassBadgeProps) {
     const [isMobile, setIsMobile] = useState(() =>
         typeof window !== 'undefined' ? window.innerWidth < 640 : false,
@@ -86,12 +86,12 @@ export function OmsMemberPassBadge({
             front={
                 <div
                     ref={badgeFrontRef}
-                    className="relative h-full w-full bg-[#090b0a] border border-primary/40 text-white p-5 flex flex-col justify-between"
+                    className="relative h-full w-full bg-[#090b0a] border border-primary/40 text-white p-4 sm:p-5 flex flex-col justify-between"
                 >
-                    <div className="pt-4 space-y-1">
+                    <div className="pt-3 sm:pt-4 space-y-1">
                         <div
                             style={{ fontFamily: "'Caveat', cursive" }}
-                            className="text-2xl font-bold text-white leading-none"
+                            className="text-xl sm:text-2xl font-bold text-white leading-none"
                         >
                             Open Minds <span className="text-primary">Society</span>
                         </div>
@@ -135,7 +135,7 @@ export function OmsMemberPassBadge({
                 </div>
             }
             back={
-                <div className="relative h-full w-full bg-[#090b0a] border border-white/20 text-zinc-200 p-5 flex flex-col justify-between">
+                <div className="relative h-full w-full bg-[#090b0a] border border-white/20 text-zinc-200 p-4 sm:p-5 flex flex-col justify-between">
                     <div className="pt-4 space-y-1">
                         <div className="text-xs font-bold uppercase tracking-widest text-primary">
                             House Rules

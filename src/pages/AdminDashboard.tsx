@@ -990,12 +990,12 @@ export default function AdminDashboard() {
             <Header />
             <div className="admin-container">
                 <div className="admin-header">
-                    <div className="flex items-center gap-3.5">
-                        <div className="admin-header-badge-icon">
+                    <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
+                        <div className="admin-header-badge-icon shrink-0">
                             <ShieldCheck size={20} className="text-emerald-400" />
                         </div>
-                        <div>
-                            <div className="flex items-center gap-2.5">
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
                                 <h1>Admin Command Center</h1>
                                 <span className="admin-live-badge">
                                     <span className="admin-live-dot" />

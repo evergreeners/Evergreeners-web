@@ -620,7 +620,7 @@ export default function OmsAdmin() {
                     <div className="space-y-8">
                         {/* Row 1: Season Setup + Roster */}
                         <div className="grid gap-6 lg:grid-cols-3">
-                            <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
+                            <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-4">
                                 <div className="flex items-center gap-2.5">
                                     <Shield className="h-4 w-4 text-emerald-400" />
                                     <h2 className="text-base font-bold text-white">Create Season</h2>
@@ -628,7 +628,7 @@ export default function OmsAdmin() {
                                 <p className="text-sm text-zinc-400">
                                     Start a new season (Season 1, 2, 3, or 4) in draft mode.
                                 </p>
-                                <div className="flex items-center gap-2.5">
+                                <div className="flex flex-wrap items-center gap-2.5">
                                     <Input
                                         type="number"
                                         min={1}
@@ -648,7 +648,7 @@ export default function OmsAdmin() {
                             </section>
 
                             {activeSeason ? (
-                                <section className="lg:col-span-2 rounded-2xl border border-primary/25 bg-black p-6 space-y-5">
+                                <section className="lg:col-span-2 min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-5">
                                     <div className="flex flex-wrap items-center justify-between gap-3">
                                         <div className="flex items-center gap-2.5">
                                             <Users className="h-4 w-4 text-emerald-400" />
@@ -728,7 +728,7 @@ export default function OmsAdmin() {
                                     </div>
                                 </section>
                             ) : (
-                                <section className="lg:col-span-2 rounded-2xl border border-primary/25 bg-black p-6 flex items-center justify-between gap-4">
+                                <section className="lg:col-span-2 min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                     <div className="space-y-1">
                                         <h2 className="text-base font-bold text-white">No Active Season Yet</h2>
                                         <p className="text-sm text-zinc-400">
@@ -740,7 +740,7 @@ export default function OmsAdmin() {
                         </div>
 
                         {/* Always-visible Evergreeners Member Directory */}
-                        <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
+                        <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="space-y-1">
                                     <h2 className="text-base font-bold text-white">
@@ -839,13 +839,13 @@ export default function OmsAdmin() {
                                                     <div className="min-w-0">
                                                         <span className="font-semibold text-white">{u.name}</span>
                                                         {metaText && (
-                                                            <span className="ml-2 text-xs text-zinc-400">
+                                                            <span className="block sm:inline sm:ml-2 text-xs text-zinc-400 break-all sm:break-normal">
                                                                 {metaText}
                                                             </span>
                                                         )}
                                                     </div>
                                                 </div>
-                                                <div className="flex items-center gap-1.5">
+                                                <div className="flex flex-wrap items-center gap-1.5">
                                                     {activeSeason && !activeSeason.lockedAt && (
                                                         isInRoster ? (
                                                             <Badge
@@ -916,7 +916,7 @@ export default function OmsAdmin() {
 
                         {/* Row 2: OMS Admins + Email Invites */}
                         <div className="grid gap-6 lg:grid-cols-2">
-                            <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
+                            <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-4">
                                 <div>
                                     <h2 className="text-base font-bold text-white">OMS Admins</h2>
                                     <p className="text-sm text-zinc-400 mt-0.5">
@@ -927,11 +927,11 @@ export default function OmsAdmin() {
                                     {omsAdmins.map((admin) => (
                                         <div
                                             key={admin.userId}
-                                            className="flex items-center justify-between gap-3 px-4 py-3 text-sm"
+                                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
                                         >
-                                            <div>
+                                            <div className="min-w-0">
                                                 <span className="font-semibold text-white">{admin.name}</span>
-                                                <span className="ml-2 text-xs text-zinc-400">
+                                                <span className="block sm:inline sm:ml-2 text-xs text-zinc-400 break-all sm:break-normal">
                                                     {admin.username ? `@${admin.username}` : admin.email}
                                                 </span>
                                             </div>
@@ -956,7 +956,7 @@ export default function OmsAdmin() {
                                 </div>
                             </section>
 
-                            <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
+                            <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-4">
                                 <div>
                                     <h2 className="text-base font-bold text-white">Evergreeners Email Invites</h2>
                                     <p className="text-sm text-zinc-400 mt-0.5">
@@ -1007,7 +1007,7 @@ export default function OmsAdmin() {
                         {/* Row 3: Finale Episodes + Complete Season + Christmas Toggle */}
                         <div className="grid gap-6 lg:grid-cols-2">
                             {activeSeason && (
-                                <section className="rounded-2xl border border-primary/25 bg-black p-6 space-y-4">
+                                <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-4">
                                     <div className="flex items-center gap-2.5">
                                         <Mic className="h-4 w-4 text-emerald-400" />
                                         <h2 className="text-base font-bold text-white">Record Finale Episode</h2>
@@ -1090,9 +1090,9 @@ export default function OmsAdmin() {
                                 </section>
                             )}
 
-                            <div className="space-y-6">
+                            <div className="min-w-0 space-y-6">
                                 {activeSeason && (
-                                    <section className="rounded-2xl border border-amber-500/30 bg-black p-6 space-y-3">
+                                    <section className="rounded-2xl border border-amber-500/30 bg-black p-4 sm:p-6 space-y-3">
                                         <div className="flex items-center justify-between gap-2">
                                             <div className="flex items-center gap-2.5">
                                                 <Flag className="h-4 w-4 text-amber-400" />
@@ -1144,8 +1144,8 @@ export default function OmsAdmin() {
                                     </section>
                                 )}
 
-                                <section className="rounded-2xl border border-primary/25 bg-black p-6 flex items-center justify-between gap-4">
-                                    <div className="space-y-1">
+                                <section className="rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 flex items-center justify-between gap-4">
+                                    <div className="space-y-1 min-w-0">
                                         <h2 className="text-base font-bold text-white flex items-center gap-2">
                                             <Snowflake className="h-4 w-4 text-emerald-400" />
                                             Christmas &amp; Winter Effects
@@ -1161,10 +1161,10 @@ export default function OmsAdmin() {
                                     />
                                 </section>
 
-                                <section className="rounded-2xl border border-red-500/30 bg-black p-6 space-y-3">
+                                <section className="rounded-2xl border border-red-500/30 bg-black p-4 sm:p-6 space-y-3">
                                     <div className="space-y-1">
                                         <h2 className="text-base font-bold text-white flex items-center gap-2">
-                                            <Trash2 className="h-4 w-4 text-red-400" />
+                                            <Trash2 className="h-4 w-4 text-red-400 shrink-0" />
                                             Purge Mock Data &amp; Reset OMS
                                         </h2>
                                         <p className="text-sm text-zinc-400">
@@ -1175,10 +1175,10 @@ export default function OmsAdmin() {
                                         variant="outline"
                                         disabled={busy}
                                         onClick={() => setConfirmPurgeOpen(true)}
-                                        className="border-red-500/40 text-red-300 hover:bg-red-500/10 hover:text-red-200 font-semibold"
+                                        className="w-full sm:w-auto h-auto min-h-10 py-2 px-3 whitespace-normal text-center border-red-500/40 text-red-300 hover:bg-red-500/10 hover:text-red-200 font-semibold"
                                     >
-                                        <Trash2 className="h-3.5 w-3.5 mr-1.5" />
-                                        Purge Mock Members &amp; Reset Seasons
+                                        <Trash2 className="h-3.5 w-3.5 mr-1.5 shrink-0" />
+                                        <span>Purge Mock Members &amp; Reset Seasons</span>
                                     </Button>
                                 </section>
                             </div>
