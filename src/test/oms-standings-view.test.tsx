@@ -1,0 +1,107 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { OmsStandingsView } from "@/components/oms/OmsStandingsView";
+import { OmsFixturesBoard } from "@/components/oms/OmsFixturesBoard";
+import type { OmsBattleInfo, OmsLeaderboardRow } from "@/lib/omsApi";
+
+const mockLeaderboard: OmsLeaderboardRow[] = [
+  {
+    rank: 1,
+    memberId: 1,
+    userId: "u1",
+    name: "Amina Bello",
+    username: "amina",
+    image: null,
+    totalXp: 320,
+    seasonXp: 320,
+    battleXp: 200,
+    openSessionXp: 20,
+    openDialogueXp: 100,
+    wins: 2,
+    battlesCompleted: 2,
+    judgedCount: 1,
+    categoriesCovered: [],
+  },
+  {
+    rank: 2,
+    memberId: 2,
+    userId: "u2",
+    name: "Bola Ade",
+    username: "bola",
+    image: null,
+    totalXp: 140,
+    seasonXp: 140,
+    battleXp: 100,
+    openSessionXp: 40,
+    openDialogueXp: 0,
+    wins: 1,
+    battlesCompleted: 2,
+    judgedCount: 3,
+    categoriesCovered: [],
+  },
+];
+
+describe("OmsStandingsView", () => {
+  it("renders top-3 podium, pinned user standing, and switches leaderboard modes", () => {
+    const onSelectBreakdown = vi.fn();
+    render(
+      <OmsStandingsView
+        leaderboard={mockLeaderboard}
+        flowVersion={2}
+        currentUserId="u2"
+        onSelectBreakdown={onSelectBreakdown}
+      />
+    );
+
+    expect(screen.getByLabelText("Your current standing")).toBeInTheDocument();
+    expect(screen.getByLabelText("Top 3 Podium")).toBeInTheDocument();
+    expect(screen.getByText(/Your Standing · Bola Ade/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Judges/i }));
+    expect(screen.getAllByText("3 judged").length).toBeGreaterThan(0);
+  });
+});
+
+describe("OmsFixturesBoard", () => {
+  it("groups fixtures by stage with progress indicators and opens battle on click", () => {
+    const onOpenBattle = vi.fn();
+    const battles: OmsBattleInfo[] = [
+      {
+        id: 10,
+        seasonId: 1,
+        pairingId: 1,
+        topic: null,
+        category: null,
+        topicStatus: "pending",
+        topicApprovedBy: null,
+        scheduledAt: null,
+        rescheduleCount: 0,
+        status: "scheduled",
+        forfeitedByMemberId: null,
+        winnerMemberId: null,
+        finalScoreA: null,
+        finalScoreB: null,
+        completedAt: null,
+        memberAId: 1,
+        memberBId: 2,
+        topicPickerId: 1,
+        memberA: { id: 1, displayName: "Amina", userId: "u1" },
+        memberB: { id: 2, displayName: "Bola", userId: "u2" },
+        topicPicker: { id: 1, displayName: "Amina", userId: "u1" },
+        judges: [],
+      },
+    ];
+
+    render(
+      <OmsFixturesBoard
+        battles={battles}
+        currentMemberId={1}
+        onOpenBattle={onOpenBattle}
+      />
+    );
+
+    expect(screen.getByLabelText("Fixture progress: 1/3 Topic")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Amina vs Bola"));
+    expect(onOpenBattle).toHaveBeenCalledWith(10);
+  });
+});

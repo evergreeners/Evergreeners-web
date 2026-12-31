@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
@@ -46,6 +46,8 @@ import { safeHttpUrl } from '@/lib/url';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { OmsNichePickerCard } from '@/components/oms/OmsNichePickerCard';
+import { OmsStandingsView } from '@/components/oms/OmsStandingsView';
+import { OmsFixturesBoard } from '@/components/oms/OmsFixturesBoard';
 import { getClientPrizeBracketForRank } from '@/data/omsRewards';
 import { OmsV2GuideButton } from '@/components/oms/OmsV2AnnouncementModal';
 import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
@@ -166,6 +168,19 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
 export default function OmsSeason() {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
+    const activeTab = searchParams.get('tab') || 'standings';
+    const setActiveTab = (tab: string) => {
+        setSearchParams(
+            (prev) => {
+                const next = new URLSearchParams(prev);
+                next.set('tab', tab);
+                return next;
+            },
+            { replace: true }
+        );
+    };
+    const [fixturesView, setFixturesView] = useState<'board' | 'list'>('board');
     const { data: authSession, isPending: sessionPending } = useSession();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const getInitialSeason = () =>
@@ -1215,8 +1230,14 @@ export default function OmsSeason() {
                         )}
                     </div>
                 ) : (
-                    <Tabs defaultValue="workspace" className="space-y-6">
+                    <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
                         <TabsList className="bg-black border border-primary/25 p-1 h-auto flex w-full overflow-x-auto justify-start sm:inline-flex sm:w-auto gap-1">
+                            <TabsTrigger
+                                value="standings"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                            >
+                                Standings &amp; Finale
+                            </TabsTrigger>
                             <TabsTrigger
                                 value="workspace"
                                 className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
@@ -1255,12 +1276,6 @@ export default function OmsSeason() {
                                 className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
                             >
                                 Season Tree
-                            </TabsTrigger>
-                            <TabsTrigger
-                                value="standings"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
-                            >
-                                Standings & Finale
                             </TabsTrigger>
                         </TabsList>
 
@@ -1439,6 +1454,30 @@ export default function OmsSeason() {
                                             {label}
                                         </Button>
                                     ))}
+                                    <div className="ml-auto flex items-center rounded-lg border border-primary/25 bg-black p-0.5">
+                                        <button
+                                            type="button"
+                                            onClick={() => setFixturesView('board')}
+                                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                                fixturesView === 'board'
+                                                    ? 'bg-primary text-black'
+                                                    : 'text-zinc-400 hover:text-white'
+                                            }`}
+                                        >
+                                            Board
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setFixturesView('list')}
+                                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                                fixturesView === 'list'
+                                                    ? 'bg-primary text-black'
+                                                    : 'text-zinc-400 hover:text-white'
+                                            }`}
+                                        >
+                                            List
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
 
@@ -1446,6 +1485,12 @@ export default function OmsSeason() {
                                 <div className="rounded-xl border border-primary/25 bg-black p-10 text-center text-sm text-zinc-500">
                                     No fixtures match your filter.
                                 </div>
+                            ) : fixturesView === 'board' ? (
+                                <OmsFixturesBoard
+                                    battles={filteredBattles}
+                                    currentMemberId={currentUser?.memberId ?? null}
+                                    onOpenBattle={openBattleModal}
+                                />
                             ) : (
                                 <div className="space-y-2.5">{filteredBattles.map(renderFixtureRow)}</div>
                             )}
@@ -1633,183 +1678,13 @@ export default function OmsSeason() {
                                 </section>
                             )}
 
-                            <section className="rounded-xl border border-primary/25 bg-black overflow-hidden">
-                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-primary/25 px-5 py-4">
-                                    <div className="flex items-center gap-2">
-                                        <Trophy className="h-4 w-4 text-emerald-400" />
-                                        <h2 className="font-semibold text-white">XP Leaderboard</h2>
-                                    </div>
-                                    <span className="text-xs text-zinc-500 line-clamp-2 sm:line-clamp-none">
-                                        {activeSeason?.flowVersion === 2
-                                            ? 'Battles: +100 winner-takes-all · Open Session: 0–20/member (48h) · Dialogue: +100 each · Judge bonus paid at Season end'
-                                            : 'Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over'}
-                                    </span>
-                                </div>
-                                {data?.prizesFinalized === false && (
-                                    <div className="border-b border-amber-500/25 bg-amber-500/10 px-5 py-2.5 text-xs text-amber-200">
-                                        <strong className="text-amber-300">Prizes yet to be finalized</strong>{' '}
-                                        — rewards run by final position; tied members receive the same prize.
-                                    </div>
-                                )}
-                                {/* Mobile Leaderboard Cards */}
-                                <div className="sm:hidden divide-y divide-zinc-800/70">
-                                    {(data?.leaderboard ?? []).map((row, idx) => {
-                                        const rank = row.rank ?? idx + 1;
-                                        return (
-                                            <div key={row.userId} className="p-3.5 space-y-2.5">
-                                                <div className="flex items-start justify-between gap-2">
-                                                    <div className="min-w-0">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span className="font-mono text-xs text-primary font-semibold">
-                                                                #{rank}
-                                                            </span>
-                                                            {row.tied ? (
-                                                                <span className="text-[10px] text-amber-300 font-medium">
-                                                                    Tied
-                                                                </span>
-                                                            ) : null}
-                                                            <span className="font-semibold text-white text-sm truncate">
-                                                                {row.name}
-                                                            </span>
-                                                        </div>
-                                                        <div className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
-                                                            {activeSeason?.flowVersion === 2
-                                                                ? `Battles ${(row.battleXp ?? 0).toLocaleString()} · Session ${(row.openSessionXp ?? 0).toLocaleString()} · Dialogue ${(row.openDialogueXp ?? 0).toLocaleString()}`
-                                                                : `${row.wins}W · ${row.battlesCompleted}B · ${row.judgedCount}J`}
-                                                        </div>
-                                                    </div>
-                                                    <div className="text-right shrink-0">
-                                                        <div className="text-sm font-bold text-emerald-400 tabular-nums">
-                                                            {row.totalXp.toLocaleString()} XP
-                                                        </div>
-                                                        <div className="text-[10px] text-zinc-500 tabular-nums">
-                                                            {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <span className="text-[11px] text-zinc-400 truncate">
-                                                        {activeSeason?.flowVersion === 2
-                                                            ? getClientPrizeBracketForRank(rank)
-                                                            : `${row.categoriesCovered.length}/3 categories`}
-                                                    </span>
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="h-7 text-xs border-primary/30 shrink-0"
-                                                        onClick={() => setBreakdownRow(row)}
-                                                    >
-                                                        Breakdown
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                </div>
-                                <div className="hidden sm:block overflow-x-auto">
-                                    <table className="w-full text-left text-sm">
-                                        <thead className="border-b border-primary/25 text-xs uppercase text-zinc-500">
-                                            <tr>
-                                                <th className="px-5 py-3">Pos</th>
-                                                <th className="px-5 py-3">Member</th>
-                                                <th className="px-5 py-3">Points</th>
-                                                {activeSeason?.flowVersion === 2 ? (
-                                                    <>
-                                                        <th className="px-5 py-3">Battles</th>
-                                                        <th className="px-5 py-3">Session</th>
-                                                        <th className="px-5 py-3">Dialogue</th>
-                                                        <th className="px-5 py-3">Prize Tier</th>
-                                                    </>
-                                                ) : (
-                                                    <>
-                                                        <th className="px-5 py-3">Wins</th>
-                                                        <th className="px-5 py-3">Battles</th>
-                                                        <th className="px-5 py-3">Judged</th>
-                                                        <th className="px-5 py-3">Categories</th>
-                                                    </>
-                                                )}
-                                                <th className="px-5 py-3 text-right">Details</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-zinc-800/70">
-                                            {(data?.leaderboard ?? []).map((row, idx) => {
-                                                const rank = row.rank ?? idx + 1;
-                                                return (
-                                                    <tr key={row.userId} className="hover:bg-black">
-                                                        <td className="px-5 py-3 font-mono text-zinc-300 whitespace-nowrap">
-                                                            #{rank}
-                                                            {row.tied ? (
-                                                                <span className="ml-1.5 text-[10px] text-amber-300">
-                                                                    Tied
-                                                                </span>
-                                                            ) : null}
-                                                        </td>
-                                                        <td className="px-5 py-3 font-medium text-white">
-                                                            {row.name}
-                                                        </td>
-                                                        <td className="px-5 py-3 font-semibold text-emerald-400 tabular-nums">
-                                                            <div>{row.totalXp.toLocaleString()}</div>
-                                                            <div className="text-[11px] font-normal text-zinc-500">
-                                                                {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
-                                                            </div>
-                                                        </td>
-                                                        {activeSeason?.flowVersion === 2 ? (
-                                                            <>
-                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                                    {(row.battleXp ?? 0).toLocaleString()}
-                                                                </td>
-                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                                    {(row.openSessionXp ?? 0).toLocaleString()}
-                                                                </td>
-                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                                    {(row.openDialogueXp ?? 0).toLocaleString()}
-                                                                </td>
-                                                                <td className="px-5 py-3 text-xs text-zinc-300 whitespace-nowrap">
-                                                                    {getClientPrizeBracketForRank(rank)}
-                                                                </td>
-                                                            </>
-                                                        ) : (
-                                                            <>
-                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                                    {row.wins}
-                                                                </td>
-                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                                    {row.battlesCompleted}
-                                                                </td>
-                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                                    {row.judgedCount}
-                                                                </td>
-                                                                <td className="px-5 py-3">
-                                                                    <Badge
-                                                                        variant="outline"
-                                                                        className={
-                                                                            row.categoriesCovered.length >= 3
-                                                                                ? 'border-emerald-500/40 text-emerald-300'
-                                                                                : 'border-primary/30 text-zinc-400'
-                                                                        }
-                                                                    >
-                                                                        {row.categoriesCovered.length}/3
-                                                                    </Badge>
-                                                                </td>
-                                                            </>
-                                                        )}
-                                                        <td className="px-5 py-3 text-right">
-                                                            <Button
-                                                                size="sm"
-                                                                variant="outline"
-                                                                className="h-7 text-xs border-primary/30"
-                                                                onClick={() => setBreakdownRow(row)}
-                                                            >
-                                                                Breakdown
-                                                            </Button>
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </section>
+                            <OmsStandingsView
+                                leaderboard={data?.leaderboard ?? []}
+                                flowVersion={activeSeason?.flowVersion ?? 2}
+                                currentUserId={currentUser?.id}
+                                prizesFinalized={data?.prizesFinalized}
+                                onSelectBreakdown={setBreakdownRow}
+                            />
 
                             <div className="grid gap-6 lg:grid-cols-2">
                                 <section className="rounded-xl border border-primary/25 bg-black p-5 space-y-3">
