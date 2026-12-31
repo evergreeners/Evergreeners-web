@@ -2,9 +2,9 @@
 
 > **Host:** `oms.evergreeners.dev`
 > **Status:** Season 1 specification (working draft · 25 December 2026)
-> **Related docs:** [How a Season Works](./HOW-A-SEASON-WORKS.md) · [Season 1 PRD & Issues](./PRD-SEASON-1.md) · [v2 Season Flow Proposal](./PROPOSAL-V2-SEASON-FLOW.md) · [Data Model](./DATA-MODEL.md) · [ADR-0005 (XP Ledger)](../../adr/0005-oms-append-only-xp-ledger.md)
+> **Related docs:** [How a Season Works](./HOW-A-SEASON-WORKS.md) · [Season 1 PRD & Issues](./PRD-SEASON-1.md) · [v2 Season Flow Proposal](./PROPOSAL-V2-SEASON-FLOW.md) · [v2 Architecture Blueprint](./ARCHITECTURE-V2.md) · [Data Model](./DATA-MODEL.md) · [ADR-0005 (XP Ledger)](../../adr/0005-oms-append-only-xp-ledger.md) · [ADR-0007 (v2 Directed Battles & Verified XP)](../../adr/0007-oms-v2-directed-battles-and-admin-verified-xp.md)
 
-> **v2 Proposal in Review:** See [PROPOSAL-V2-SEASON-FLOW.md](./PROPOSAL-V2-SEASON-FLOW.md) and Proposal Issue [#244](https://github.com/evergreeners/Evergreeners-web/issues/244) for the proposed niche-matched 3-stage Season flow (**Battles** → **Open Session** → **Open Dialogue**) with dynamic roster sizes and admin-verified priority XP.
+> **v2 Proposal & Architecture:** See [PROPOSAL-V2-SEASON-FLOW.md](./PROPOSAL-V2-SEASON-FLOW.md), [ARCHITECTURE-V2.md](./ARCHITECTURE-V2.md), Proposal Issue [#244](https://github.com/evergreeners/Evergreeners-web/issues/244), and phased implementation issues [#246](https://github.com/evergreeners/Evergreeners-web/issues/246)–[#251](https://github.com/evergreeners/Evergreeners-web/issues/251).
 
 ## What is OMS?
 

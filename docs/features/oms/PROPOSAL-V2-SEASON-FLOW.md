@@ -2,7 +2,7 @@
 
 > **Status:** Proposal (open for circle review) · 31 December 2026
 > **Proposal Issue:** [#244](https://github.com/evergreeners/Evergreeners-web/issues/244)
-> **Related docs:** [OMS in Plain Words](./README.md) · [How a Season Works](./HOW-A-SEASON-WORKS.md) · [Season 1 PRD & Issues](./PRD-SEASON-1.md) · [Data Model](./DATA-MODEL.md) · [ADR-0005 (XP Ledger)](../../adr/0005-oms-append-only-xp-ledger.md)
+> **Related docs:** [OMS in Plain Words](./README.md) · [How a Season Works](./HOW-A-SEASON-WORKS.md) · [Season 1 PRD & Issues](./PRD-SEASON-1.md) · [v2 Architecture Blueprint](./ARCHITECTURE-V2.md) · [Data Model](./DATA-MODEL.md) · [ADR-0005 (XP Ledger)](../../adr/0005-oms-append-only-xp-ledger.md) · [ADR-0007 (v2 Directed Battles & Verified XP)](../../adr/0007-oms-v2-directed-battles-and-admin-verified-xp.md)
 
 ## 1. Purpose
 
@@ -187,12 +187,14 @@ Builds directly on the existing `evergreeners.oms_*` tables documented in [DATA-
 
 ## 8. Phased Implementation Checklist
 
-- [ ] **Phase 1 — Schema & taxonomy constants:** Add Focus/Sub-Niche catalogue, `oms_member_niches`, directed battle roles & single-judge columns, `oms_open_sessions`, and `oms_open_dialogues` tables via Drizzle migration.
-- [ ] **Phase 2 — Niche picker & dynamic `N` matcher:** Member priority UI (`#1–#3`), pure matcher algorithm (4 Challenger + 4 Host, 1 Judge, repeat/return-match handling, lone-wolf flags), unit tests, and Admin Draw Preview.
-- [ ] **Phase 3 — Stage 1 Battles (v2):** Update `/oms/season` UI and APIs for Challenger/Host terminology, single-judge scoring, mutual-niche topic enforcement, and flexible season-bounded date agreement with optional suggestions.
-- [ ] **Phase 4 — Stage 2 Open Session:** Scheduling, topic/discipline submission, optional slides/recording link attachment, and verification status display.
-- [ ] **Phase 5 — Stage 3 Open Dialogue:** Auto-pairing generator (handling odd `N` with one trio), discussion link upload, and participant view.
-- [ ] **Phase 6 — Admin Verification Queue & Live Leaderboard:** Unified queue for Battles/Open Sessions/Open Dialogues, idempotent priority XP awards, and live per-stage leaderboard view.
+See [ARCHITECTURE-V2.md](./ARCHITECTURE-V2.md) for the full schema delta, algorithms, API contracts, and dependency graph:
+
+- [ ] **Phase 1 ([#246](https://github.com/evergreeners/Evergreeners-web/issues/246)) — Schema & taxonomy constants:** Add Focus/Sub-Niche catalogue, `oms_member_niches`, directed battle roles & single-judge columns, `oms_open_sessions`, and `oms_open_dialogues` tables via Drizzle migration.
+- [ ] **Phase 2 ([#247](https://github.com/evergreeners/Evergreeners-web/issues/247)) — Niche picker & dynamic `N` matcher:** Member priority UI (`#1–#3`), pure matcher algorithm (4 Challenger + 4 Host, 1 Judge, repeat/return-match handling, lone-wolf flags), unit tests, and Admin Draw Preview.
+- [ ] **Phase 3 ([#248](https://github.com/evergreeners/Evergreeners-web/issues/248)) — Stage 1 Battles (v2):** Update `/oms/season` UI and APIs for Challenger/Host terminology, single-judge scoring, mutual-niche topic enforcement, and flexible season-bounded date agreement with optional suggestions.
+- [ ] **Phase 4 ([#249](https://github.com/evergreeners/Evergreeners-web/issues/249)) — Stage 2 Open Session:** Scheduling, topic/discipline submission, optional slides/recording link attachment, and verification status display.
+- [ ] **Phase 5 ([#250](https://github.com/evergreeners/Evergreeners-web/issues/250)) — Stage 3 Open Dialogue:** Auto-pairing generator (handling odd `N` with one trio), discussion link upload, and participant view.
+- [ ] **Phase 6 ([#251](https://github.com/evergreeners/Evergreeners-web/issues/251)) — Admin Verification Queue & Live Leaderboard:** Unified queue for Battles/Open Sessions/Open Dialogues, idempotent priority XP awards, and live per-stage leaderboard view.
 
 ## 9. Open Questions to Confirm Before Phase 1
 
