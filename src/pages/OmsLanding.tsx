@@ -94,6 +94,10 @@ export default function OmsLanding() {
     const [accepting, setAccepting] = useState(false);
 
     useEffect(() => {
+        if (isPending || !session?.user) {
+            setPublicLeaderboard(null);
+            return;
+        }
         let cancelled = false;
         omsApi
             .getPublicLeaderboard()
@@ -108,7 +112,7 @@ export default function OmsLanding() {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [isPending, session?.user]);
 
     useEffect(() => {
         if (isPending) return;
@@ -167,6 +171,7 @@ export default function OmsLanding() {
         }
     };
 
+    const isSignedIn = Boolean(session?.user);
     const isAdmin = Boolean(meIdentity?.isAdmin);
     const seasonHref = getOmsRoutePath('/oms/season');
     const rewardsHref = getOmsRoutePath('/oms/rewards');
@@ -295,7 +300,7 @@ export default function OmsLanding() {
                     {/* --- Contrast Section ("Why the Society Exists") --- */}
                     <section className="relative overflow-hidden py-14 md:py-24">
                         <div className="container mx-auto px-4 max-w-7xl relative z-10">
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-24 items-center">
+                            <div className={cn('grid grid-cols-1 gap-10 lg:gap-24 items-center', isSignedIn && 'lg:grid-cols-2')}>
                                 <div className="space-y-6 sm:space-y-8">
                                     <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight">
                                         Depth is the new <br />
@@ -337,26 +342,28 @@ export default function OmsLanding() {
                                     </ul>
                                 </div>
 
-                                <div className="space-y-4">
-                                    <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
-                                        Six Areas of Inquiry
+                                {isSignedIn && (
+                                    <div className="space-y-4">
+                                        <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
+                                            Six Areas of Inquiry
+                                        </div>
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                            {AREAS_OF_INQUIRY.map((area) => (
+                                                <div
+                                                    key={area.title}
+                                                    className="glass-nav rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4 transition-all duration-300 hover:border-primary/30 hover:bg-primary/[0.05] space-y-1.5"
+                                                >
+                                                    <h3 className="text-base font-bold text-white">
+                                                        {area.title}
+                                                    </h3>
+                                                    <p className="text-sm text-muted-foreground leading-relaxed">
+                                                        {area.note}
+                                                    </p>
+                                                </div>
+                                            ))}
+                                        </div>
                                     </div>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                                        {AREAS_OF_INQUIRY.map((area) => (
-                                            <div
-                                                key={area.title}
-                                                className="glass-nav rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4 transition-all duration-300 hover:border-primary/30 hover:bg-primary/[0.05] space-y-1.5"
-                                            >
-                                                <h3 className="text-base font-bold text-white">
-                                                    {area.title}
-                                                </h3>
-                                                <p className="text-sm text-muted-foreground leading-relaxed">
-                                                    {area.note}
-                                                </p>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </div>
+                                )}
                             </div>
                         </div>
                     </section>
@@ -389,7 +396,8 @@ export default function OmsLanding() {
                         </div>
                     </section>
 
-                    {/* --- Season Standings / Between Seasons Section --- */}
+                    {/* --- Season Standings / Between Seasons Section (signed-in only) --- */}
+                    {isSignedIn && (
                     <section className="py-16 container mx-auto px-4 max-w-7xl relative">
                         <div className="glass-nav rounded-3xl border border-primary/20 bg-primary/[0.04] p-6 sm:p-8 md:p-10 shadow-2xl shadow-black/50">
                             {standings?.started && visibleStandings.length > 0 ? (
@@ -569,6 +577,7 @@ export default function OmsLanding() {
                             )}
                         </div>
                     </section>
+                    )}
 
                     {/* --- Bento Grid Section --- */}
                     <section className="py-14 md:py-24 container mx-auto px-4 max-w-7xl">
@@ -638,18 +647,22 @@ export default function OmsLanding() {
                             <div className="container mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-4 text-sm text-white/60">
                                 <div>© 2026 Evergreeners · Open Minds Society</div>
                                 <div className="flex flex-wrap justify-center gap-x-5 gap-y-3 sm:gap-8">
-                                    <Link
-                                        to={seasonHref}
-                                        className="hover:text-primary transition-colors"
-                                    >
-                                        Season Hub
-                                    </Link>
-                                    <Link
-                                        to={rewardsHref}
-                                        className="hover:text-primary transition-colors"
-                                    >
-                                        Swag
-                                    </Link>
+                                    {isSignedIn && (
+                                        <>
+                                            <Link
+                                                to={seasonHref}
+                                                className="hover:text-primary transition-colors"
+                                            >
+                                                Season Hub
+                                            </Link>
+                                            <Link
+                                                to={rewardsHref}
+                                                className="hover:text-primary transition-colors"
+                                            >
+                                                Swag
+                                            </Link>
+                                        </>
+                                    )}
                                     <a
                                         href={getMainSiteUrl('/')}
                                         className="hover:text-primary transition-colors"

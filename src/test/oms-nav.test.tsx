@@ -108,7 +108,8 @@ describe("OmsNav", () => {
     );
   });
 
-  it("shows Sign in link instead of Log out when signed out", () => {
+  it("shows Sign in link and hides navs and XP when signed out", () => {
+    setCachedOmsIdentity({ xpBalance: 350, isAdmin: true });
     mockUseSession.mockReturnValue({
       data: null,
       isPending: false,
@@ -117,6 +118,11 @@ describe("OmsNav", () => {
     renderNav("/oms/season");
 
     expect(screen.queryByRole("button", { name: "Log out" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "OMS Desktop Navigation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "OMS Mobile Navigation" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Niches" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Season" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /sign in/i })).toBeInTheDocument();
   });
 });

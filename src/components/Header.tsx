@@ -95,7 +95,7 @@ export function Header() {
       `}</style>
       <div className="glass-nav mt-4 rounded-2xl mx-auto max-w-5xl border border-primary/20 bg-primary/10">
         <div className="flex items-center justify-between py-3 px-4">
-          <Link to="/dashboard" onClick={() => triggerHaptic()} className="flex items-center gap-2 group">
+          <Link to={session?.user ? "/dashboard" : "/"} onClick={() => triggerHaptic()} className="flex items-center gap-2 group">
             {!session && (
               <div className="hidden md:flex items-center justify-center w-10 h-10 -ml-1">
                 <Logo className="w-6 h-6" />
@@ -112,40 +112,44 @@ export function Header() {
             </div>
           </Link>
 
-          {/* Desktop Navigation */}
-          <nav className="hidden md:flex items-center gap-1">
-            {navItems.map((item) => {
-              const isActive = currentPath === item.href;
-              return (
-                <Link
-                  key={item.label}
-                  to={item.href}
-                  onClick={() => triggerHaptic()}
-                  onMouseEnter={() => {
-                    if (item.href === "/analytics") prefetchAnalytics();
-                  }}
-                  onFocus={() => {
-                    if (item.href === "/analytics") prefetchAnalytics();
-                  }}
-                  className={cn(
-                    "flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-300 text-sm font-medium",
-                    isActive
-                      ? "border border-primary text-primary bg-transparent"
-                      : "text-muted-foreground hover:text-foreground hover:bg-secondary border border-transparent"
-                  )}
-                >
-                  <item.icon className={cn("w-4 h-4", isActive && "text-primary")} />
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
+          {/* Desktop Navigation (only when signed in) */}
+          {session?.user && (
+            <nav className="hidden md:flex items-center gap-1">
+              {navItems.map((item) => {
+                const isActive = currentPath === item.href;
+                return (
+                  <Link
+                    key={item.label}
+                    to={item.href}
+                    onClick={() => triggerHaptic()}
+                    onMouseEnter={() => {
+                      if (item.href === "/analytics") prefetchAnalytics();
+                    }}
+                    onFocus={() => {
+                      if (item.href === "/analytics") prefetchAnalytics();
+                    }}
+                    className={cn(
+                      "flex items-center gap-2 px-4 py-2 rounded-xl transition-all duration-300 text-sm font-medium",
+                      isActive
+                        ? "border border-primary text-primary bg-transparent"
+                        : "text-muted-foreground hover:text-foreground hover:bg-secondary border border-transparent"
+                    )}
+                  >
+                    <item.icon className={cn("w-4 h-4", isActive && "text-primary")} />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
 
           <div className="flex items-center gap-2">
-            {/* Notifications */}
-            <NotificationCenter />
+            {session?.user ? (
+              <>
+                {/* Notifications */}
+                <NotificationCenter />
 
-            {/* Profile Dropdown */}
+                {/* Profile Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <div className="relative ml-2 cursor-pointer">
@@ -279,6 +283,15 @@ export function Header() {
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
+              </>
+            ) : (
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-2 px-4 py-1.5 rounded-xl border border-primary/40 bg-primary/15 text-primary text-sm font-semibold hover:bg-primary/25 transition-colors"
+              >
+                Sign In
+              </Link>
+            )}
 
           </div>
         </div>

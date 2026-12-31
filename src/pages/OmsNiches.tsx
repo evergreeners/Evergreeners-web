@@ -88,39 +88,41 @@ export default function OmsNiches() {
             <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 pb-28 md:pb-16 space-y-6">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
-                <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                            <Compass className="h-5 w-5 text-primary" />
-                            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                                Focus &amp; Sub-Niche Priorities
-                            </h1>
+                {user && (
+                    <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                                <Compass className="h-5 w-5 text-primary" />
+                                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                                    Focus &amp; Sub-Niche Priorities
+                                </h1>
+                            </div>
+                            <p className="text-sm font-medium text-zinc-400 max-w-2xl">
+                                Choose the areas you want to compete in and rank them in priority
+                                order. Your picks guide the OMS v2 niche-matched draw.
+                            </p>
                         </div>
-                        <p className="text-sm font-medium text-zinc-400 max-w-2xl">
-                            Choose the areas you want to compete in and rank them in priority
-                            order. Your picks guide the OMS v2 niche-matched draw.
-                        </p>
-                    </div>
 
-                    {data && data.seasons.length > 1 && activeSeason && (
-                        <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400 shrink-0">
-                            Season
-                            <select
-                                aria-label="Select OMS season"
-                                value={activeSeason.id}
-                                onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
-                                className="h-9 rounded-lg border border-primary/25 bg-black px-3 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                            >
-                                {data.seasons.map((season) => (
-                                    <option key={season.id} value={season.id}>
-                                        {season.name} ({season.status}
-                                        {season.isClosedTest ? ' · Closed Test' : ''})
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    )}
-                </header>
+                        {data && data.seasons.length > 1 && activeSeason && (
+                            <label className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400 shrink-0">
+                                Season
+                                <select
+                                    aria-label="Select OMS season"
+                                    value={activeSeason.id}
+                                    onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
+                                    className="h-9 rounded-lg border border-primary/25 bg-black px-3 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                >
+                                    {data.seasons.map((season) => (
+                                        <option key={season.id} value={season.id}>
+                                            {season.name} ({season.status}
+                                            {season.isClosedTest ? ' · Closed Test' : ''})
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        )}
+                    </header>
+                )}
 
                 {isPending || (user && seasonQuery.isLoading) ? (
                     <EvergreenersLoader className="py-24" />
