@@ -7,6 +7,10 @@ import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
+    OmsV2AnnouncementModal,
+    OmsV2GuideButton,
+} from '@/components/oms/OmsV2AnnouncementModal';
+import {
     exportOmsBadgePng,
     getInitials,
     OmsMemberPassBadge,
@@ -24,6 +28,7 @@ export default function OmsProfile() {
     const [downloading, setDownloading] = useState(false);
     const [downloaded, setDownloaded] = useState(false);
     const [acceptingInvite, setAcceptingInvite] = useState(false);
+    const [guideOpen, setGuideOpen] = useState(false);
     const badgeFrontRef = useRef<HTMLDivElement | null>(null);
 
     const user = session?.user as OmsBadgeUser | undefined;
@@ -46,8 +51,8 @@ export default function OmsProfile() {
                 queryClient.invalidateQueries({ queryKey: ['oms-me'] }),
                 queryClient.invalidateQueries({ queryKey: ['oms-season'] }),
             ]);
-        } catch (err: any) {
-            toast.error(err?.message || 'Unable to accept invite.');
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Unable to accept invite.');
         } finally {
             setAcceptingInvite(false);
         }
@@ -233,10 +238,22 @@ export default function OmsProfile() {
                                 user={user}
                                 badgeFrontRef={badgeFrontRef}
                             />
+                            <div className="mt-4 flex justify-end">
+                                <OmsV2GuideButton onClick={() => setGuideOpen(true)} />
+                            </div>
                         </div>
                     </div>
                 )}
             </div>
+
+            <OmsV2AnnouncementModal
+                userId={user?.id}
+                eligible={Boolean(me && (me.hasAccess || pendingInvites.length > 0))}
+                seasonName={pendingInvites[0]?.seasonName}
+                isAdmin={Boolean(me?.isAdmin)}
+                open={guideOpen}
+                onOpenChange={setGuideOpen}
+            />
         </div>
     );
 }

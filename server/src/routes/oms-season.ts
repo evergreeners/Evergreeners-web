@@ -64,6 +64,22 @@ import {
     parseBulkInviteUserIds,
 } from '../lib/oms-invites.js';
 import { ensureOmsV2Schema } from '../lib/oms-v2-schema.js';
+import {
+    OMS_FOCUS_CATALOGUE,
+    parseMemberNicheChoices,
+    type OmsFocusId,
+    type OmsNicheChoice,
+    type OmsNichePriority,
+    type OmsSubNicheId,
+} from '../lib/oms-niches.js';
+import { generateV2SeasonDraw } from '../lib/oms-draw-v2.js';
+
+function parseOptionalDate(raw: unknown): Date | null | 'invalid' {
+    if (raw === undefined || raw === null || raw === '') return null;
+    if (typeof raw !== 'string') return 'invalid';
+    const d = new Date(raw);
+    return Number.isFinite(d.getTime()) ? d : 'invalid';
+}
 
 let mockPurgePromise: Promise<void> | null = null;
 
@@ -192,7 +208,7 @@ async function loadSeasonLeaderboard(seasonId: number) {
         .limit(1);
     if (!season) return null;
 
-    const [memberRows, battleRows] = await Promise.all([
+    const [memberRows, rawBattleRows] = await Promise.all([
         db
             .select({
                 id: schema.omsMembers.id,
@@ -209,17 +225,29 @@ async function loadSeasonLeaderboard(seasonId: number) {
         db
             .select({
                 id: schema.omsBattles.id,
-                memberAId: schema.omsPairings.memberAId,
-                memberBId: schema.omsPairings.memberBId,
+                pairingMemberAId: schema.omsPairings.memberAId,
+                pairingMemberBId: schema.omsPairings.memberBId,
+                challengerMemberId: schema.omsBattles.challengerMemberId,
+                hostMemberId: schema.omsBattles.hostMemberId,
                 category: schema.omsBattles.category,
                 topicStatus: schema.omsBattles.topicStatus,
                 status: schema.omsBattles.status,
                 winnerMemberId: schema.omsBattles.winnerMemberId,
             })
             .from(schema.omsBattles)
-            .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+            .leftJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
             .where(eq(schema.omsBattles.seasonId, seasonId)),
     ]);
+
+    const battleRows = rawBattleRows.map((row) => ({
+        id: row.id,
+        memberAId: row.pairingMemberAId ?? row.challengerMemberId ?? 0,
+        memberBId: row.pairingMemberBId ?? row.hostMemberId ?? 0,
+        category: row.category,
+        topicStatus: row.topicStatus,
+        status: row.status,
+        winnerMemberId: row.winnerMemberId,
+    }));
 
     const ids = battleRows.map((row) => row.id);
     const memberUserIds = memberRows.map((m) => m.userId);
@@ -359,7 +387,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             });
         }
 
-        const [memberRows, battleRows, episodes] = await Promise.all([
+        const [memberRows, rawBattleRows, episodes, nicheRows] = await Promise.all([
             db
                 .select({
                     id: schema.omsMembers.id,
@@ -380,6 +408,16 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     id: schema.omsBattles.id,
                     seasonId: schema.omsBattles.seasonId,
                     pairingId: schema.omsBattles.pairingId,
+                    challengerMemberId: schema.omsBattles.challengerMemberId,
+                    hostMemberId: schema.omsBattles.hostMemberId,
+                    judgeMemberId: schema.omsBattles.judgeMemberId,
+                    legNumber: schema.omsBattles.legNumber,
+                    matchedFocusId: schema.omsBattles.matchedFocusId,
+                    matchedSubNicheId: schema.omsBattles.matchedSubNicheId,
+                    matchTier: schema.omsBattles.matchTier,
+                    suggestedAt: schema.omsBattles.suggestedAt,
+                    verificationStatus: schema.omsBattles.verificationStatus,
+                    verificationNote: schema.omsBattles.verificationNote,
                     topic: schema.omsBattles.topic,
                     category: schema.omsBattles.category,
                     topicStatus: schema.omsBattles.topicStatus,
@@ -392,12 +430,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     memberAAvgScore: schema.omsBattles.memberAAvgScore,
                     memberBAvgScore: schema.omsBattles.memberBAvgScore,
                     completedAt: schema.omsBattles.completedAt,
-                    memberAId: schema.omsPairings.memberAId,
-                    memberBId: schema.omsPairings.memberBId,
-                    topicPickerId: schema.omsPairings.topicPickerId,
+                    pairingMemberAId: schema.omsPairings.memberAId,
+                    pairingMemberBId: schema.omsPairings.memberBId,
+                    pairingTopicPickerId: schema.omsPairings.topicPickerId,
                 })
                 .from(schema.omsBattles)
-                .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .leftJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
                 .where(eq(schema.omsBattles.seasonId, activeSeason.id))
                 .orderBy(asc(schema.omsBattles.id)),
             db
@@ -405,7 +443,36 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .from(schema.omsEpisodes)
                 .where(eq(schema.omsEpisodes.seasonId, activeSeason.id))
                 .orderBy(desc(schema.omsEpisodes.recordedAt)),
+            db
+                .select({
+                    userId: schema.omsMemberNiches.userId,
+                    focusId: schema.omsMemberNiches.focusId,
+                    subNicheId: schema.omsMemberNiches.subNicheId,
+                    priority: schema.omsMemberNiches.priority,
+                })
+                .from(schema.omsMemberNiches)
+                .where(eq(schema.omsMemberNiches.seasonId, activeSeason.id))
+                .orderBy(asc(schema.omsMemberNiches.priority)),
         ]);
+
+        const battleRows = rawBattleRows.map((b) => ({
+            ...b,
+            memberAId: b.pairingMemberAId ?? b.challengerMemberId ?? 0,
+            memberBId: b.pairingMemberBId ?? b.hostMemberId ?? 0,
+            topicPickerId: b.pairingTopicPickerId ?? b.challengerMemberId ?? 0,
+        }));
+
+        const memberNichesByUserId: Record<string, OmsNicheChoice[]> = {};
+        for (const row of nicheRows) {
+            const list = memberNichesByUserId[row.userId] ?? [];
+            list.push({
+                focusId: row.focusId as OmsFocusId,
+                subNicheId: row.subNicheId as OmsSubNicheId,
+                priority: row.priority as OmsNichePriority,
+            });
+            memberNichesByUserId[row.userId] = list;
+        }
+        const myNiches = currentUser ? memberNichesByUserId[currentUser.id] ?? [] : [];
 
         const battleIds = battleRows.map((b) => b.id);
         const memberUserIds = memberRows.map((m) => m.userId);
@@ -499,7 +566,23 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
 
         const enrichedBattles = battleRows.map((b) => {
-            const judges = judgesByBattleId.get(b.id) ?? [];
+            const assignedJudges = judgesByBattleId.get(b.id) ?? [];
+            const v2JudgeMember =
+                assignedJudges.length === 0 && b.judgeMemberId
+                    ? memberById.get(b.judgeMemberId)
+                    : undefined;
+            const judges = v2JudgeMember
+                ? [
+                      {
+                          battleId: b.id,
+                          judgeMemberId: v2JudgeMember.id,
+                          userId: v2JudgeMember.userId,
+                          name: v2JudgeMember.displayName,
+                          username: v2JudgeMember.username,
+                          image: v2JudgeMember.image,
+                      },
+                  ]
+                : assignedJudges;
             const rawScores = scoresByBattleId.get(b.id) ?? [];
             const scores = rawScores
                 .filter((s) => b.status !== 'scheduled' || s.judgeUserId === currentUser?.id)
@@ -534,6 +617,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             leaderboard,
             awards,
             categories: OMS_CATEGORIES,
+            focusCatalogue: OMS_FOCUS_CATALOGUE,
+            myNiches,
+            memberNichesByUserId: isOmsAdminUser(currentUser) ? memberNichesByUserId : undefined,
             currentUser: currentUser
                 ? {
                       ...sanitizeCurrentUser(currentUser),
@@ -1364,9 +1450,18 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     });
 
     instance.post('/api/oms/seasons', { preHandler: requireAdmin }, async (req, reply) => {
-        const body = (req.body || {}) as { number?: number; name?: string };
+        const body = (req.body || {}) as {
+            number?: number;
+            name?: string;
+            flowVersion?: number;
+            startsAt?: string | null;
+            stage1EndsAt?: string | null;
+            stage2EndsAt?: string | null;
+            endsAt?: string | null;
+        };
         const num = Number(body.number ?? 1);
         const name = (body.name ?? `Season ${num}`).trim();
+        const flowVersion = body.flowVersion === undefined ? 2 : Number(body.flowVersion);
 
         if (!Number.isInteger(num) || num < 1) {
             return reply.code(400).send({ error: 'Invalid season number.' });
@@ -1374,14 +1469,307 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         if (!name || name.length > 80) {
             return reply.code(400).send({ error: 'Season name must be 1–80 characters.' });
         }
+        if (flowVersion !== 1 && flowVersion !== 2) {
+            return reply.code(400).send({ error: 'flowVersion must be 1 or 2.' });
+        }
+
+        const startsAt = parseOptionalDate(body.startsAt);
+        const stage1EndsAt = parseOptionalDate(body.stage1EndsAt);
+        const stage2EndsAt = parseOptionalDate(body.stage2EndsAt);
+        const endsAt = parseOptionalDate(body.endsAt);
+        if (
+            startsAt === 'invalid' ||
+            stage1EndsAt === 'invalid' ||
+            stage2EndsAt === 'invalid' ||
+            endsAt === 'invalid'
+        ) {
+            return reply.code(400).send({ error: 'One or more season dates are invalid.' });
+        }
 
         const [created] = await db
             .insert(schema.omsSeasons)
-            .values({ number: num, name, status: 'draft' })
+            .values({
+                number: num,
+                name,
+                status: 'draft',
+                flowVersion,
+                startsAt,
+                stage1EndsAt,
+                stage2EndsAt,
+                endsAt,
+            })
             .returning();
 
+        broadcastOmsUpdate('season');
         return reply.code(201).send({ season: created });
     });
+
+    instance.patch<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+            const [season] = await db
+                .select()
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+            if (!season) return reply.code(404).send({ error: 'Season not found.' });
+            if (season.lockedAt !== null || season.status !== 'draft') {
+                return reply.code(400).send({ error: 'Cannot edit a locked season.' });
+            }
+
+            const body = (req.body || {}) as {
+                name?: string;
+                flowVersion?: number;
+                startsAt?: string | null;
+                stage1EndsAt?: string | null;
+                stage2EndsAt?: string | null;
+                endsAt?: string | null;
+            };
+            const updates: Partial<typeof schema.omsSeasons.$inferInsert> = {};
+
+            if (body.name !== undefined) {
+                const name = body.name.trim();
+                if (!name || name.length > 80) {
+                    return reply.code(400).send({ error: 'Season name must be 1–80 characters.' });
+                }
+                updates.name = name;
+            }
+            if (body.flowVersion !== undefined) {
+                const fv = Number(body.flowVersion);
+                if (fv !== 1 && fv !== 2) {
+                    return reply.code(400).send({ error: 'flowVersion must be 1 or 2.' });
+                }
+                updates.flowVersion = fv;
+            }
+            for (const [key, value] of [
+                ['startsAt', body.startsAt],
+                ['stage1EndsAt', body.stage1EndsAt],
+                ['stage2EndsAt', body.stage2EndsAt],
+                ['endsAt', body.endsAt],
+            ] as const) {
+                if (value !== undefined) {
+                    const parsed = parseOptionalDate(value);
+                    if (parsed === 'invalid') {
+                        return reply.code(400).send({ error: `Invalid date for ${key}.` });
+                    }
+                    updates[key] = parsed;
+                }
+            }
+
+            if (Object.keys(updates).length === 0) {
+                return reply.code(400).send({ error: 'No fields to update.' });
+            }
+
+            const [updated] = await db
+                .update(schema.omsSeasons)
+                .set(updates)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .returning();
+
+            broadcastOmsUpdate('season');
+            return reply.send({ season: updated });
+        }
+    );
+
+    // ─── OMS v2: Member Focus & Sub-Niche Priorities ──────────────────────────
+    instance.get<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/my-niches',
+        { preHandler: requireOmsAccess },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+            const [season] = await db
+                .select({
+                    id: schema.omsSeasons.id,
+                    flowVersion: schema.omsSeasons.flowVersion,
+                    lockedAt: schema.omsSeasons.lockedAt,
+                    status: schema.omsSeasons.status,
+                })
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+            if (!season) return reply.code(404).send({ error: 'Season not found.' });
+
+            const rows = await db
+                .select({
+                    focusId: schema.omsMemberNiches.focusId,
+                    subNicheId: schema.omsMemberNiches.subNicheId,
+                    priority: schema.omsMemberNiches.priority,
+                })
+                .from(schema.omsMemberNiches)
+                .where(
+                    and(
+                        eq(schema.omsMemberNiches.seasonId, seasonId),
+                        eq(schema.omsMemberNiches.userId, user.id)
+                    )
+                )
+                .orderBy(asc(schema.omsMemberNiches.priority));
+
+            return reply.send({
+                seasonId,
+                flowVersion: season.flowVersion,
+                locked: season.lockedAt !== null || season.status !== 'draft',
+                choices: rows,
+                focusCatalogue: OMS_FOCUS_CATALOGUE,
+            });
+        }
+    );
+
+    instance.put<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/my-niches',
+        { preHandler: requireOmsAccess },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+            const body = (req.body || {}) as { choices?: unknown };
+            const parsed = parseMemberNicheChoices(body.choices);
+            if (!parsed.ok) {
+                return reply.code(400).send({ error: parsed.error });
+            }
+
+            const result = await db.transaction(async (tx) => {
+                const [season] = await tx
+                    .select({
+                        id: schema.omsSeasons.id,
+                        lockedAt: schema.omsSeasons.lockedAt,
+                        status: schema.omsSeasons.status,
+                    })
+                    .from(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.id, seasonId))
+                    .for('update');
+                if (!season) return { error: 'Season not found.', statusCode: 404 as const };
+                if (season.lockedAt !== null || season.status !== 'draft') {
+                    return {
+                        error: 'Season is locked. Focus/Sub-Niche priorities can no longer be changed.',
+                        statusCode: 400 as const,
+                    };
+                }
+
+                await tx
+                    .delete(schema.omsMemberNiches)
+                    .where(
+                        and(
+                            eq(schema.omsMemberNiches.seasonId, seasonId),
+                            eq(schema.omsMemberNiches.userId, user.id)
+                        )
+                    );
+
+                await tx.insert(schema.omsMemberNiches).values(
+                    parsed.choices.map((c) => ({
+                        seasonId,
+                        userId: user.id,
+                        focusId: c.focusId,
+                        subNicheId: c.subNicheId,
+                        priority: c.priority,
+                    }))
+                );
+
+                return { ok: true as const, choices: parsed.choices };
+            });
+
+            if ('error' in result) {
+                return reply.code(result.statusCode ?? 400).send({ error: result.error });
+            }
+
+            broadcastOmsUpdate('niches');
+            return reply.send(result);
+        }
+    );
+
+    // ─── OMS v2 Admin: Draw Preview ───────────────────────────────────────────
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/draw-preview',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+            const body = (req.body || {}) as { allowManualOverrides?: boolean };
+            const [season] = await db
+                .select()
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+            if (!season) return reply.code(404).send({ error: 'Season not found.' });
+            if (season.flowVersion !== 2) {
+                return reply
+                    .code(400)
+                    .send({ error: 'Draw preview is only available for OMS v2 seasons.' });
+            }
+
+            const [memberRows, nicheRows] = await Promise.all([
+                db
+                    .select({
+                        memberId: schema.omsMembers.id,
+                        userId: schema.omsMembers.userId,
+                        displayName: schema.omsMembers.displayName,
+                    })
+                    .from(schema.omsMembers)
+                    .where(eq(schema.omsMembers.seasonId, seasonId))
+                    .orderBy(asc(schema.omsMembers.id)),
+                db
+                    .select({
+                        userId: schema.omsMemberNiches.userId,
+                        focusId: schema.omsMemberNiches.focusId,
+                        subNicheId: schema.omsMemberNiches.subNicheId,
+                        priority: schema.omsMemberNiches.priority,
+                    })
+                    .from(schema.omsMemberNiches)
+                    .where(eq(schema.omsMemberNiches.seasonId, seasonId))
+                    .orderBy(asc(schema.omsMemberNiches.priority)),
+            ]);
+
+            const nichesByUser = new Map<string, OmsNicheChoice[]>();
+            for (const row of nicheRows) {
+                const list = nichesByUser.get(row.userId) ?? [];
+                list.push({
+                    focusId: row.focusId as OmsFocusId,
+                    subNicheId: row.subNicheId as OmsSubNicheId,
+                    priority: row.priority as OmsNichePriority,
+                });
+                nichesByUser.set(row.userId, list);
+            }
+
+            const drawInput = memberRows.map((m) => ({
+                memberId: m.memberId,
+                userId: m.userId,
+                displayName: m.displayName,
+                niches: nichesByUser.get(m.userId) ?? [],
+            }));
+
+            const result = generateV2SeasonDraw(drawInput, {
+                stage1Start: season.startsAt,
+                stage1End: season.stage1EndsAt ?? season.endsAt,
+                allowManualOverrides: Boolean(body.allowManualOverrides),
+            });
+
+            const memberNameById = new Map(memberRows.map((m) => [m.memberId, m.displayName]));
+            return reply.send({
+                ok: true,
+                stats: result.stats,
+                warnings: result.warnings,
+                memberSummaries: result.memberSummaries,
+                battles: result.battles.map((b) => ({
+                    ...b,
+                    challengerName: memberNameById.get(b.challengerMemberId) ?? `#${b.challengerMemberId}`,
+                    hostName: memberNameById.get(b.hostMemberId) ?? `#${b.hostMemberId}`,
+                    judgeName: b.judgeMemberId ? memberNameById.get(b.judgeMemberId) ?? null : null,
+                })),
+            });
+        }
+    );
 
     const rosterRepo = {
         findSeason: async (seasonId: number) => {
@@ -1494,9 +1882,140 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .select({
                     memberId: schema.omsMembers.id,
                     userId: schema.omsMembers.userId,
+                    displayName: schema.omsMembers.displayName,
                 })
                 .from(schema.omsMembers)
                 .where(eq(schema.omsMembers.seasonId, seasonId));
+
+            // ── OMS v2 dynamic-N niche-matched draw ──────────────────────────
+            if (season.flowVersion === 2) {
+                const body = (req.body || {}) as { allowManualOverrides?: boolean };
+                const allowManualOverrides = Boolean(body.allowManualOverrides);
+
+                if (members.length < 2) {
+                    return reply.code(400).send({
+                        error: `At least 2 members are required to lock and draw a v2 season (currently ${members.length}).`,
+                    });
+                }
+
+                const nicheRows = await db
+                    .select({
+                        userId: schema.omsMemberNiches.userId,
+                        focusId: schema.omsMemberNiches.focusId,
+                        subNicheId: schema.omsMemberNiches.subNicheId,
+                        priority: schema.omsMemberNiches.priority,
+                    })
+                    .from(schema.omsMemberNiches)
+                    .where(eq(schema.omsMemberNiches.seasonId, seasonId))
+                    .orderBy(asc(schema.omsMemberNiches.priority));
+
+                const nichesByUser = new Map<string, OmsNicheChoice[]>();
+                for (const row of nicheRows) {
+                    const list = nichesByUser.get(row.userId) ?? [];
+                    list.push({
+                        focusId: row.focusId as OmsFocusId,
+                        subNicheId: row.subNicheId as OmsSubNicheId,
+                        priority: row.priority as OmsNichePriority,
+                    });
+                    nichesByUser.set(row.userId, list);
+                }
+
+                const v2Result = generateV2SeasonDraw(
+                    members.map((m) => ({
+                        memberId: m.memberId,
+                        userId: m.userId,
+                        displayName: m.displayName,
+                        niches: nichesByUser.get(m.userId) ?? [],
+                    })),
+                    {
+                        stage1Start: season.startsAt,
+                        stage1End: season.stage1EndsAt ?? season.endsAt,
+                        allowManualOverrides,
+                    }
+                );
+
+                const blockingWarnings = v2Result.warnings.filter(
+                    (w) => w.code === 'lone_wolf' || w.code === 'missing_niches'
+                );
+                if (!allowManualOverrides && blockingWarnings.length > 0) {
+                    return reply.code(400).send({
+                        error: blockingWarnings[0].message,
+                        warnings: v2Result.warnings,
+                    });
+                }
+                if (v2Result.battles.length === 0) {
+                    return reply.code(400).send({
+                        error: 'No valid battles could be generated. Check member niche selections.',
+                        warnings: v2Result.warnings,
+                    });
+                }
+
+                const lockedNow = await db.transaction(async (tx) => {
+                    const [lockedSeason] = await tx
+                        .select({
+                            id: schema.omsSeasons.id,
+                            lockedAt: schema.omsSeasons.lockedAt,
+                            status: schema.omsSeasons.status,
+                        })
+                        .from(schema.omsSeasons)
+                        .where(eq(schema.omsSeasons.id, seasonId))
+                        .for('update');
+
+                    if (!lockedSeason || lockedSeason.lockedAt !== null || lockedSeason.status !== 'draft') {
+                        return false;
+                    }
+
+                    await tx
+                        .update(schema.omsSeasons)
+                        .set({ status: 'drawn', lockedAt: new Date(), lockedBy: admin.id })
+                        .where(
+                            and(
+                                eq(schema.omsSeasons.id, seasonId),
+                                isNull(schema.omsSeasons.lockedAt),
+                                eq(schema.omsSeasons.status, 'draft')
+                            )
+                        );
+
+                    await tx.insert(schema.omsBattles).values(
+                        v2Result.battles.map((b) => ({
+                            seasonId,
+                            pairingId: null,
+                            challengerMemberId: b.challengerMemberId,
+                            hostMemberId: b.hostMemberId,
+                            judgeMemberId: b.judgeMemberId,
+                            legNumber: b.legNumber,
+                            matchedFocusId: b.matchedFocusId,
+                            matchedSubNicheId: b.matchedSubNicheId,
+                            matchTier: b.matchTier,
+                            suggestedAt: b.suggestedAt,
+                            category: b.matchedFocusId,
+                            topicStatus: 'pending' as const,
+                            status: 'scheduled' as const,
+                            verificationStatus: 'pending' as const,
+                        }))
+                    );
+
+                    return true;
+                });
+
+                if (!lockedNow) {
+                    return reply.code(400).send({ error: 'Season is already locked.' });
+                }
+
+                await omsNotifier.notifySeasonDrawn({
+                    seasonName: season.name,
+                    pairingsCount: v2Result.battles.length,
+                    memberUserIds: members.map((m) => m.userId),
+                });
+                broadcastOmsUpdate('season');
+
+                return reply.send({
+                    ok: true,
+                    pairingsCreated: v2Result.battles.length,
+                    stats: v2Result.stats,
+                    warnings: v2Result.warnings,
+                });
+            }
 
             if (members.length !== 11 && members.length !== 10) {
                 return reply.code(400).send({
