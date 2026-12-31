@@ -267,13 +267,20 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
 
 interface AppErrorBoundaryState {
   hasError: boolean;
+  isChunkError: boolean;
+  errorMessage: string;
 }
 
 class AppErrorBoundary extends Component<{ children: ReactNode }, AppErrorBoundaryState> {
-  state: AppErrorBoundaryState = { hasError: false };
+  state: AppErrorBoundaryState = { hasError: false, isChunkError: false, errorMessage: "" };
 
-  static getDerivedStateFromError(): AppErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
+    const msg = error?.message || "";
+    const isChunkError =
+      /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i.test(
+        msg
+      );
+    return { hasError: true, isChunkError, errorMessage: msg };
   }
 
   componentDidCatch(error: Error) {
@@ -304,17 +311,32 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, AppErrorBounda
       return (
         <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center p-6">
           <div className="max-w-sm w-full rounded-2xl border border-primary/30 bg-zinc-950 p-6 text-center space-y-4">
-            <h1 className="text-lg font-bold text-white">Page updated — reload to continue</h1>
+            <h1 className="text-lg font-bold text-white">
+              {this.state.isChunkError ? "New version available" : "Something went wrong"}
+            </h1>
             <p className="text-xs text-zinc-400">
-              A fresh version of Evergreeners was deployed or the connection dropped while loading this view.
+              {this.state.isChunkError
+                ? "A fresh version of Evergreeners was deployed. Reload to load the latest view."
+                : this.state.errorMessage || "An unexpected error occurred while rendering this view."}
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2 text-xs font-semibold text-black hover:bg-primary/90 transition-colors"
-            >
-              Reload Page
-            </button>
+            <div className="flex items-center justify-center gap-2.5">
+              {!this.state.isChunkError && (
+                <button
+                  type="button"
+                  onClick={() => this.setState({ hasError: false, isChunkError: false, errorMessage: "" })}
+                  className="inline-flex items-center justify-center rounded-full border border-primary/40 px-4 py-2 text-xs font-semibold text-white hover:bg-primary/10 transition-colors"
+                >
+                  Try Again
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2 text-xs font-semibold text-black hover:bg-primary/90 transition-colors"
+              >
+                Reload Page
+              </button>
+            </div>
           </div>
         </div>
       );

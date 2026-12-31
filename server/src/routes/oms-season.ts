@@ -18,6 +18,7 @@ import {
     sendOmsTopicSubmittedEmail,
 } from '../lib/email.js';
 import { createOmsNotifier } from '../lib/oms-notifications.js';
+import { parseDataImageUri, sanitizeOmsImageUrl } from '../lib/oms-avatar.js';
 import { createOmsPreHandlers, getRequestAuthUser, isOmsAdminUser } from '../lib/oms-access.js';
 import {
     createAddSeasonMemberHandler,
@@ -695,7 +696,10 @@ async function loadSeasonLeaderboard(seasonId: number) {
     return {
         season,
         leaderboard: buildOmsLeaderboardRows({
-            members: memberRows,
+            members: memberRows.map((m) => ({
+                ...m,
+                image: sanitizeOmsImageUrl(m.userId, m.image),
+            })),
             battles: battleRows,
             scores: scoreRows,
             xpTotalByUserId: new Map(
@@ -767,6 +771,39 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         });
 
         return reply;
+    });
+
+    // ─── Cached Avatar Binary Endpoint (prevents MB-sized base64 JSON bloat) ─
+    instance.get('/api/oms/avatar/:userId', async (req, reply) => {
+        const { userId } = (req.params || {}) as { userId?: string };
+        const cleanId = typeof userId === 'string' ? userId.trim() : '';
+        if (!cleanId) {
+            return reply.code(404).send({ error: 'Avatar not found' });
+        }
+
+        const [row] = await db
+            .select({ image: schema.users.image })
+            .from(schema.users)
+            .where(eq(schema.users.id, cleanId))
+            .limit(1);
+
+        if (!row?.image) {
+            return reply.code(404).send({ error: 'Avatar not found' });
+        }
+
+        const parsed = parseDataImageUri(row.image);
+        if (parsed) {
+            return reply
+                .header('Content-Type', parsed.contentType)
+                .header('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
+                .send(parsed.buffer);
+        }
+
+        if (/^https?:\/\//i.test(row.image)) {
+            return reply.redirect(row.image, 302);
+        }
+
+        return reply.code(404).send({ error: 'Avatar not found' });
     });
 
     // ─── Season Overview ──────────────────────────────────────────────────────
@@ -1221,6 +1258,10 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
         }
 
+        memberRows = memberRows.map((m) => ({
+            ...m,
+            image: sanitizeOmsImageUrl(m.userId, m.image),
+        }));
         const memberById = new Map(memberRows.map((m) => [m.id, m]));
         const memberByUserId = new Map(memberRows.map((m) => [m.userId, m]));
         const isAdmin = isOmsAdminUser(currentUser);
@@ -1375,8 +1416,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         const judgesByBattleId = new Map<number, typeof judgeRows>();
         for (const j of judgeRows) {
+            const sanitized = { ...j, image: sanitizeOmsImageUrl(j.userId, j.image) };
             const list = judgesByBattleId.get(j.battleId) ?? [];
-            list.push(j);
+            list.push(sanitized);
             judgesByBattleId.set(j.battleId, list);
         }
 
@@ -1752,6 +1794,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         for (const g of globalAdmins) {
             adminMap.set(g.userId, {
                 ...g,
+                image: sanitizeOmsImageUrl(g.userId, g.image),
                 isGlobalAdmin: true,
                 grantedBy: null,
             });
@@ -1766,7 +1809,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     name: o.name,
                     email: o.email,
                     username: o.username,
-                    image: o.image,
+                    image: sanitizeOmsImageUrl(o.userId, o.image),
                     isGlobalAdmin: false,
                     grantedBy: o.grantedBy,
                     createdAt: o.createdAt,
@@ -2578,7 +2621,11 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             .from(schema.users)
             .where(whereCondition);
 
-        return reply.send({ users: rows, total: Number(countRow?.count ?? rows.length), limit: limit ?? rows.length, offset });
+        const sanitizedUsers = rows.map((u) => ({
+            ...u,
+            image: sanitizeOmsImageUrl(u.id, u.image),
+        }));
+        return reply.send({ users: sanitizedUsers, total: Number(countRow?.count ?? rows.length), limit: limit ?? rows.length, offset });
     });
 
     instance.post('/api/oms/admin/purge-mock-data', { preHandler: requireAdmin }, async (req, reply) => {
