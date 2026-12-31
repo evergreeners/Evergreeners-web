@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
+import { OmsLogo } from '@/components/oms/OmsLogo';
 import { Button } from '@/components/ui/button';
 import { CosmicButton } from '@/components/ui/cosmic-button';
 import { useSession } from '@/lib/auth-client';
@@ -242,6 +243,19 @@ export default function OmsLanding() {
                         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
                             {/* Left Column */}
                             <div className="space-y-8 relative z-20">
+                                <div className="flex items-center gap-4">
+                                    <OmsLogo size="md" className="text-white" />
+                                    <div className="h-8 w-px bg-white/15" aria-hidden="true" />
+                                    <div className="space-y-0.5">
+                                        <div className="text-xs font-mono uppercase tracking-[0.22em] text-primary">
+                                            Open Minds Society
+                                        </div>
+                                        <div className="text-xs text-muted-foreground">
+                                            An Evergreeners Circle
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <h1 className="text-5xl md:text-7xl font-bold tracking-tighter leading-[1.08]">
                                     Open Minds.
                                     <span className="text-primary block">Sharper Craft.</span>

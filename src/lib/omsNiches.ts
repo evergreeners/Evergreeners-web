@@ -9,8 +9,6 @@ export interface OmsFocusDefinition {
     subNiches: ReadonlyArray<OmsSubNicheDefinition>;
 }
 
-export const OMS_MAX_NICHE_PRIORITIES = 10;
-
 export interface OmsNicheChoice {
     focusId: string;
     subNicheId: string;
@@ -84,6 +82,11 @@ export const OMS_FOCUS_CATALOGUE: ReadonlyArray<OmsFocusDefinition> = [
 ];
 
 const focusMap = new Map(OMS_FOCUS_CATALOGUE.map((f) => [f.id, f]));
+
+export const OMS_MAX_NICHE_PRIORITIES = OMS_FOCUS_CATALOGUE.reduce(
+    (sum, focus) => sum + focus.subNiches.length,
+    0
+);
 const subNicheMap = new Map<string, { label: string; focusId: string }>();
 for (const focus of OMS_FOCUS_CATALOGUE) {
     for (const sub of focus.subNiches) {

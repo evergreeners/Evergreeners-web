@@ -36,46 +36,57 @@ describe('OMS Focus & Sub-Niche taxonomy', () => {
         assert.equal(isValidSubNicheForFocus('tech_innovation', 'finance_economics'), false);
     });
 
-    it('parseMemberNicheChoices sorts valid 1-10 choices and rejects invalid inputs', () => {
-        const ok = parseMemberNicheChoices([
+    it('parseMemberNicheChoices allows selecting all 25 sub-niches and rejects >25 or priority >25', () => {
+        const allChoices = OMS_FOCUS_CATALOGUE.flatMap((focus) =>
+            focus.subNiches.map((sub) => ({ focusId: focus.id, subNicheId: sub.id }))
+        ).map((item, idx) => ({ ...item, priority: idx + 1 }));
+
+        const okAll = parseMemberNicheChoices(allChoices);
+        assert.equal(okAll.ok, true);
+        if (okAll.ok) {
+            assert.equal(okAll.choices.length, allChoices.length);
+            assert.equal(okAll.choices[0].priority, 1);
+            assert.equal(okAll.choices[okAll.choices.length - 1].priority, allChoices.length);
+        }
+
+        const okSubset = parseMemberNicheChoices([
             { focusId: 'business_entrepreneurship', subNicheId: 'startups_strategy', priority: 5 },
             { focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 1 },
             { focusId: 'tech_innovation', subNicheId: 'ai_data', priority: 2 },
             { focusId: 'tech_innovation', subNicheId: 'security', priority: 3 },
             { focusId: 'culture_creativity', subNicheId: 'design_visual_arts', priority: 4 },
         ]);
-        assert.equal(ok.ok, true);
-        if (ok.ok) {
+        assert.equal(okSubset.ok, true);
+        if (okSubset.ok) {
             assert.deepEqual(
-                ok.choices.map((c) => c.priority),
+                okSubset.choices.map((c) => c.priority),
                 [1, 2, 3, 4, 5]
             );
-            assert.equal(ok.choices[0].subNicheId, 'backend_systems');
+            assert.equal(okSubset.choices[0].subNicheId, 'backend_systems');
         }
 
         assert.equal(parseMemberNicheChoices([]).ok, false);
         assert.equal(parseMemberNicheChoices('nope').ok, false);
-        // Priority out of bounds (> 10)
+        // Priority out of bounds (> max sub-niches)
         assert.equal(
             parseMemberNicheChoices([
-                { focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 11 },
+                {
+                    focusId: 'tech_innovation',
+                    subNicheId: 'backend_systems',
+                    priority: allChoices.length + 1,
+                },
             ]).ok,
             false
         );
-        // More than 10 choices
+        // Too many entries (> max sub-niches)
         assert.equal(
             parseMemberNicheChoices([
-                { focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 1 },
-                { focusId: 'tech_innovation', subNicheId: 'frontend_ui', priority: 2 },
-                { focusId: 'tech_innovation', subNicheId: 'mobile', priority: 3 },
-                { focusId: 'tech_innovation', subNicheId: 'ai_data', priority: 4 },
-                { focusId: 'tech_innovation', subNicheId: 'devops_cloud', priority: 5 },
-                { focusId: 'tech_innovation', subNicheId: 'security', priority: 6 },
-                { focusId: 'business_entrepreneurship', subNicheId: 'startups_strategy', priority: 7 },
-                { focusId: 'business_entrepreneurship', subNicheId: 'product_management', priority: 8 },
-                { focusId: 'business_entrepreneurship', subNicheId: 'marketing_growth', priority: 9 },
-                { focusId: 'business_entrepreneurship', subNicheId: 'finance_economics', priority: 10 },
-                { focusId: 'culture_creativity', subNicheId: 'media_film', priority: 11 },
+                ...allChoices,
+                {
+                    focusId: 'tech_innovation',
+                    subNicheId: 'backend_systems',
+                    priority: allChoices.length + 1,
+                },
             ]).ok,
             false
         );

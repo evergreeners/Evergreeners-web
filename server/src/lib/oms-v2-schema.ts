@@ -177,7 +177,7 @@ export const OMS_V2_SCHEMA_SQL: ReadonlyArray<string> = [
             DROP CONSTRAINT IF EXISTS "oms_member_niches_priority_check";
         ALTER TABLE "evergreeners"."oms_member_niches"
             ADD CONSTRAINT "oms_member_niches_priority_check"
-            CHECK ("priority" BETWEEN 1 AND 10);
+            CHECK ("priority" BETWEEN 1 AND 50);
     END $$`,
 ];
 
