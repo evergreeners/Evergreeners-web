@@ -179,6 +179,9 @@ export const OMS_V2_SCHEMA_SQL: ReadonlyArray<string> = [
             ADD CONSTRAINT "oms_member_niches_priority_check"
             CHECK ("priority" BETWEEN 1 AND 50);
     END $$`,
+
+    `ALTER TABLE "evergreeners"."oms_seasons"
+        ADD COLUMN IF NOT EXISTS "is_closed_test" boolean DEFAULT false NOT NULL`,
 ];
 
 let schemaReadyPromise: Promise<void> | null = null;

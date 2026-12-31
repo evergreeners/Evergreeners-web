@@ -16,13 +16,15 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { omsApi, type OmsOpenSessionDto } from '@/lib/omsApi';
+import { omsApi, type OmsMemberInfo, type OmsOpenSessionDto } from '@/lib/omsApi';
 
 interface OmsOpenSessionsPanelProps {
     seasonId: number;
     sessions: OmsOpenSessionDto[];
+    members?: OmsMemberInfo[];
     currentMemberId: number | null;
     isAdmin: boolean;
+    isClosedTest?: boolean;
     onRefresh: () => void;
 }
 
@@ -38,8 +40,10 @@ function formatRemaining(closesAt: string | null): string {
 export function OmsOpenSessionsPanel({
     seasonId,
     sessions,
+    members = [],
     currentMemberId,
     isAdmin,
+    isClosedTest = false,
     onRefresh,
 }: OmsOpenSessionsPanelProps) {
     const mySession = useMemo(
@@ -49,6 +53,9 @@ export function OmsOpenSessionsPanel({
 
     const [topic, setTopic] = useState(mySession?.topic ?? '');
     const [resourceUrl, setResourceUrl] = useState(mySession?.resourceUrl ?? '');
+    const [testPresenterMemberId, setTestPresenterMemberId] = useState<string>(
+        members[0] ? String(members[0].id) : ''
+    );
     const [saving, setSaving] = useState(false);
     const [busyId, setBusyId] = useState<number | null>(null);
     const [draftPoints, setDraftPoints] = useState<Record<number, number>>({});
@@ -62,13 +69,21 @@ export function OmsOpenSessionsPanel({
             toast.error('Please enter your Open Session topic.');
             return;
         }
+        const resolvedPresenterId = testPresenterMemberId || (members[0] ? String(members[0].id) : '');
+        const selectedTestMemberId =
+            !currentMemberId && isClosedTest && isAdmin && resolvedPresenterId
+                ? Number(resolvedPresenterId)
+                : undefined;
         setSaving(true);
         try {
             await omsApi.upsertOpenSession(seasonId, {
+                ...(selectedTestMemberId ? { memberId: selectedTestMemberId } : {}),
                 topic: topic.trim(),
                 resourceUrl: resourceUrl.trim() || null,
             });
             toast.success('Open Session saved');
+            setTopic('');
+            setResourceUrl('');
             onRefresh();
         } catch (err: unknown) {
             toast.error(err instanceof Error ? err.message : 'Failed to save Open Session');
@@ -135,12 +150,45 @@ export function OmsOpenSessionsPanel({
                 </p>
             </div>
 
-            {currentMemberId && (!mySession || mySession.status === 'planned') && (
+            {(currentMemberId && (!mySession || mySession.status === 'planned')) ||
+            (isClosedTest && isAdmin && !currentMemberId && members.length > 0) ? (
                 <form
                     onSubmit={handleSaveMySession}
                     className="rounded-xl border border-white/10 bg-zinc-950/60 p-5 space-y-4"
                 >
-                    <h3 className="font-semibold text-white">Your Open Session</h3>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-semibold text-white">
+                            {!currentMemberId && isClosedTest && isAdmin
+                                ? 'Create Closed-Test Open Session'
+                                : 'Your Open Session'}
+                        </h3>
+                        {!currentMemberId && isClosedTest && isAdmin && (
+                            <Badge
+                                variant="outline"
+                                className="border-amber-500/40 bg-amber-500/10 text-amber-300 text-[11px]"
+                            >
+                                Admin Closed-Test Override
+                            </Badge>
+                        )}
+                    </div>
+                    {!currentMemberId && isClosedTest && isAdmin && (
+                        <div className="space-y-1.5">
+                            <Label htmlFor="os-presenter">Test Presenter</Label>
+                            <select
+                                id="os-presenter"
+                                value={testPresenterMemberId || (members[0] ? String(members[0].id) : '')}
+                                onChange={(e) => setTestPresenterMemberId(e.target.value)}
+                                className="h-10 w-full rounded-lg border border-primary/25 bg-black px-3 text-sm text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                                {members.map((m) => (
+                                    <option key={m.id} value={String(m.id)}>
+                                        {m.displayName}
+                                        {m.username ? ` (@${m.username})` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <div className="grid gap-4 sm:grid-cols-2">
                         <div className="space-y-1.5">
                             <Label htmlFor="os-topic">Topic</Label>
@@ -178,7 +226,7 @@ export function OmsOpenSessionsPanel({
                         )}
                     </div>
                 </form>
-            )}
+            ) : null}
 
             <div className="grid gap-4 md:grid-cols-2">
                 {sessions.length === 0 ? (
@@ -199,6 +247,8 @@ export function OmsOpenSessionsPanel({
                             !isMine &&
                             votingOpen &&
                             session.myVote === null;
+                        const canAdminClosedTestVote =
+                            isClosedTest && isAdmin && votingOpen && !canVote;
 
                         return (
                             <div
@@ -273,11 +323,18 @@ export function OmsOpenSessionsPanel({
                                     </div>
                                 )}
 
-                                {canVote && (
+                                {(canVote || canAdminClosedTestVote) && (
                                     <div className="space-y-3 border-t border-white/10 pt-3">
+                                        {canAdminClosedTestVote && (
+                                            <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                                                Admin Closed-Test Vote — casts an anonymous test vote on behalf of an unvoted seated tester.
+                                            </div>
+                                        )}
                                         <div className="flex items-center justify-between text-xs">
                                             <span className="text-zinc-300 font-medium">
-                                                Award anonymous points (0–{maxPts} XP)
+                                                {canAdminClosedTestVote
+                                                    ? `Admin Closed-Test Vote (0–${maxPts} XP)`
+                                                    : `Award anonymous points (0–${maxPts} XP)`}
                                             </span>
                                             <span className="text-emerald-400 font-semibold tabular-nums">
                                                 {selectedPts} XP
@@ -339,6 +396,8 @@ export function OmsOpenSessionsPanel({
                                             <Send className="h-3.5 w-3.5 mr-1.5" />
                                             {busyId === session.id
                                                 ? 'Submitting...'
+                                                : canAdminClosedTestVote
+                                                ? `Cast Closed-Test Vote (${selectedPts} XP)`
                                                 : `Give ${selectedPts} XP (Final & Anonymous)`}
                                         </Button>
                                     </div>

@@ -122,6 +122,7 @@ export interface OmsSeasonInfo {
     name: string;
     status: 'draft' | 'locked' | 'drawn' | 'active' | 'completed';
     flowVersion?: number;
+    isClosedTest?: boolean;
     lockedAt: string | null;
     startsAt?: string | null;
     stage1EndsAt?: string | null;
@@ -598,6 +599,7 @@ export const omsApi = {
         number: number;
         name?: string;
         flowVersion?: 1 | 2;
+        isClosedTest?: boolean;
         startsAt?: string | null;
         stage1EndsAt?: string | null;
         stage2EndsAt?: string | null;
@@ -613,6 +615,7 @@ export const omsApi = {
         payload: {
             name?: string;
             flowVersion?: 1 | 2;
+            isClosedTest?: boolean;
             startsAt?: string | null;
             stage1EndsAt?: string | null;
             stage2EndsAt?: string | null;
@@ -623,6 +626,24 @@ export const omsApi = {
             method: 'PATCH',
             body: JSON.stringify(payload),
         }),
+
+    autofillClosedTestNiches: (seasonId: number) =>
+        omsFetch<{ ok: boolean; filledCount: number; totalMembers: number }>(
+            `/api/oms/seasons/${seasonId}/closed-test/autofill-niches`,
+            { method: 'POST' }
+        ),
+
+    resetClosedTest: (
+        seasonId: number,
+        payload?: { keepRoster?: boolean; keepNiches?: boolean; exitClosedTest?: boolean }
+    ) =>
+        omsFetch<{ ok: boolean; season: OmsSeasonInfo }>(
+            `/api/oms/seasons/${seasonId}/reset-test`,
+            {
+                method: 'POST',
+                body: JSON.stringify(payload ?? {}),
+            }
+        ),
 
     getMyNiches: (seasonId: number) =>
         omsFetch<{
@@ -851,6 +872,7 @@ export const omsApi = {
     upsertOpenSession: (
         seasonId: number,
         payload: {
+            memberId?: number;
             topic: string;
             focusId?: string | null;
             subNicheId?: string | null;

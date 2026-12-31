@@ -320,6 +320,7 @@ export const omsSeasons = mySchema.table('oms_seasons', {
     name: text('name').notNull(),
     status: text('status').notNull().default('draft'), // 'draft' | 'locked' | 'drawn' | 'active' | 'completed'
     flowVersion: integer('flow_version').notNull().default(1), // 1 = legacy S1–S4 random draw; 2 = niche-matched 3-stage flow
+    isClosedTest: boolean('is_closed_test').notNull().default(false),
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     lockedBy: text('locked_by').references(() => users.id, { onDelete: 'set null' }),
     startsAt: timestamp('starts_at', { withTimezone: true }),
