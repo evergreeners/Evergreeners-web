@@ -10,6 +10,7 @@ import {
     ChevronRight,
     Clock,
     Crown,
+    FileText,
     Filter,
     Flag,
     Gavel,
@@ -21,10 +22,12 @@ import {
     Swords,
     Trophy,
     Users,
+    Video,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     omsApi,
+    type OmsBattleFormat,
     type OmsBattleInfo,
     type OmsLeaderboardRow,
     type OmsMyInviteDto,
@@ -195,6 +198,14 @@ export default function OmsSeason() {
     const [guideOpen, setGuideOpen] = useState(false);
     const [myPendingInvites, setMyPendingInvites] = useState<OmsMyInviteDto[]>([]);
     const [sessionLinkDraft, setSessionLinkDraft] = useState('');
+    const [submissionUrlDraft, setSubmissionUrlDraft] = useState('');
+    const [submissionNoteDraft, setSubmissionNoteDraft] = useState('');
+    const [submissionAdminSide, setSubmissionAdminSide] = useState<'challenger' | 'host'>('challenger');
+    const [peerVoteMemberA, setPeerVoteMemberA] = useState(5);
+    const [peerVoteMemberB, setPeerVoteMemberB] = useState(5);
+    const [peerVoteNote, setPeerVoteNote] = useState('');
+    const [peerVoteProxyMemberId, setPeerVoteProxyMemberId] = useState<string>('');
+    const [confirmPeerVoteOpen, setConfirmPeerVoteOpen] = useState(false);
     const [breakdownRow, setBreakdownRow] = useState<OmsLeaderboardRow | null>(null);
     const [confirmV2ScoreOpen, setConfirmV2ScoreOpen] = useState(false);
 
@@ -611,6 +622,12 @@ export default function OmsSeason() {
     const renderFixtureRow = (battle: OmsBattleInfo) => {
         const display = getBattleDisplayStatus(battle);
         const catLabel = battle.category ? categoryLabelMap.get(battle.category) ?? battle.category : null;
+        const isSubmissionFormat = battle.battleFormat === 'submission';
+        const peerVotingOpen = Boolean(
+            activeSeason?.flowVersion === 2 &&
+                battle.status === 'completed' &&
+                battle.peerVoting?.isWindowOpen
+        );
         return (
             <button
                 key={battle.id}
@@ -620,7 +637,9 @@ export default function OmsSeason() {
             >
                 <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-mono text-zinc-500">#{battle.id}</span>
+                        <span className="text-xs font-mono text-zinc-500">
+                            #{battle.battleNumber ?? battle.id}
+                        </span>
                         <span className="font-semibold text-white truncate">
                             {battle.memberA?.displayName ?? 'Member A'}
                         </span>
@@ -628,6 +647,22 @@ export default function OmsSeason() {
                         <span className="font-semibold text-white truncate">
                             {battle.memberB?.displayName ?? 'Member B'}
                         </span>
+                        {isSubmissionFormat && (
+                            <Badge
+                                variant="outline"
+                                className="border-sky-500/35 bg-sky-500/10 text-sky-300 text-[10px] h-5 px-1.5"
+                            >
+                                Submission
+                            </Badge>
+                        )}
+                        {peerVotingOpen && (
+                            <Badge
+                                variant="outline"
+                                className="border-teal-500/35 bg-teal-500/10 text-teal-300 text-[10px] h-5 px-1.5"
+                            >
+                                Peer Voting Open
+                            </Badge>
+                        )}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
                         <span className="truncate max-w-md text-zinc-300">
@@ -645,9 +680,9 @@ export default function OmsSeason() {
                             {activeSeason?.flowVersion === 2
                                 ? battle.isAssignedJudge
                                     ? 'You (Anonymous Judge)'
-                                    : battle.judges.length > 0 && isAdmin
-                                    ? battle.judges.map((j) => j.name).join(', ')
-                                    : 'Anonymous Judge'
+                                    : battle.judgeAssigned
+                                    ? 'Anonymous Judge'
+                                    : 'No judge assigned'
                                 : battle.judges.map((j) => j.name).join(', ') || 'TBD'}
                         </span>
                         {activeSeason?.flowVersion === 2 && battle.matchTier && (
@@ -724,6 +759,14 @@ export default function OmsSeason() {
             (currentUser.memberId === selectedBattle.memberAId ||
                 currentUser.memberId === selectedBattle.memberBId)
     );
+    const modalParticipantSide: 'challenger' | 'host' | null =
+        selectedBattle && currentUser?.memberId != null
+            ? currentUser.memberId === selectedBattle.memberAId
+                ? 'challenger'
+                : currentUser.memberId === selectedBattle.memberBId
+                ? 'host'
+                : null
+            : null;
     const modalIsPicker = Boolean(
         selectedBattle && (currentUser?.memberId === selectedBattle.topicPickerId || isAdmin)
     );
@@ -741,7 +784,32 @@ export default function OmsSeason() {
 
     useEffect(() => {
         setSessionLinkDraft(selectedBattle?.sessionUrl ?? '');
-    }, [selectedBattle?.id, selectedBattle?.sessionUrl]);
+        const activeSide = modalParticipantSide ?? submissionAdminSide;
+        setSubmissionUrlDraft(
+            activeSide === 'host'
+                ? selectedBattle?.hostSubmissionUrl ?? ''
+                : selectedBattle?.challengerSubmissionUrl ?? ''
+        );
+        setSubmissionNoteDraft(
+            activeSide === 'host'
+                ? selectedBattle?.hostSubmissionNote ?? ''
+                : selectedBattle?.challengerSubmissionNote ?? ''
+        );
+        setPeerVoteMemberA(5);
+        setPeerVoteMemberB(5);
+        setPeerVoteNote('');
+        setPeerVoteProxyMemberId('');
+        setConfirmPeerVoteOpen(false);
+    }, [
+        selectedBattle?.id,
+        selectedBattle?.sessionUrl,
+        selectedBattle?.challengerSubmissionUrl,
+        selectedBattle?.challengerSubmissionNote,
+        selectedBattle?.hostSubmissionUrl,
+        selectedBattle?.hostSubmissionNote,
+        modalParticipantSide,
+        submissionAdminSide,
+    ]);
 
     const handleSaveSessionLink = async () => {
         if (!selectedBattle) return;
@@ -761,6 +829,99 @@ export default function OmsSeason() {
             await loadSeason(activeSeason?.id, true);
         } catch (err: unknown) {
             toast.error(err instanceof Error ? err.message : 'Failed to save battle link');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleChangeBattleFormat = async (nextFormat: OmsBattleFormat) => {
+        if (!selectedBattle || selectedBattle.battleFormat === nextFormat) return;
+        setBusy(true);
+        try {
+            await omsApi.updateBattleFormat(selectedBattle.id, nextFormat);
+            toast.success(
+                nextFormat === 'submission'
+                    ? 'Battle switched to Submission mode'
+                    : 'Battle switched to Live Session mode'
+            );
+            await loadSeason(activeSeason?.id, true);
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Failed to update battle format');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleSubmitBattleEntry = async () => {
+        if (!selectedBattle) return;
+        const url = submissionUrlDraft.trim();
+        if (!url) {
+            toast.error('Please enter a valid http(s) submission URL.');
+            return;
+        }
+        setBusy(true);
+        try {
+            const res = await omsApi.submitBattleEntry(selectedBattle.id, {
+                submissionUrl: url,
+                note: submissionNoteDraft.trim() || undefined,
+                ...(!modalParticipantSide && isAdmin ? { side: submissionAdminSide } : {}),
+            });
+            toast.success(
+                res.judgeNotified
+                    ? res.bothSubmitted
+                        ? 'Submission saved! Both entries are in and your anonymous judge has been notified.'
+                        : 'Submission saved and your anonymous judge has been notified privately.'
+                    : 'Submission saved!'
+            );
+            await loadSeason(activeSeason?.id, true);
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Failed to save battle submission');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleCastPeerBattleVote = async () => {
+        if (!selectedBattle) return;
+        if (peerVoteMemberA + peerVoteMemberB > 10) {
+            toast.error('Total peer vote split cannot exceed 10 XP.');
+            return;
+        }
+        setBusy(true);
+        try {
+            const proxyId =
+                activeSeason?.isClosedTest && isAdmin && peerVoteProxyMemberId
+                    ? parseInt(peerVoteProxyMemberId, 10)
+                    : undefined;
+            await omsApi.voteBattlePeer(selectedBattle.id, {
+                memberAPoints: peerVoteMemberA,
+                memberBPoints: peerVoteMemberB,
+                note: peerVoteNote.trim() || undefined,
+                ...(proxyId && !Number.isNaN(proxyId) ? { voterMemberId: proxyId } : {}),
+            });
+            setConfirmPeerVoteOpen(false);
+            toast.success(
+                `Anonymous peer vote cast (${peerVoteMemberA} XP / ${peerVoteMemberB} XP).`
+            );
+            await loadSeason(activeSeason?.id, true);
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Failed to submit peer vote');
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleFinalizePeerBattleVotes = async () => {
+        if (!selectedBattle) return;
+        setBusy(true);
+        try {
+            const res = await omsApi.finalizeBattleVotes(selectedBattle.id);
+            toast.success(
+                `Peer votes finalized (${res.votesCount} voter${res.votesCount === 1 ? '' : 's'} · +${res.memberATotalPoints} / +${res.memberBTotalPoints} XP credited).`
+            );
+            await loadSeason(activeSeason?.id, true);
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Failed to finalize peer votes');
         } finally {
             setBusy(false);
         }
@@ -1409,12 +1570,20 @@ export default function OmsSeason() {
                                                 <Gavel className="h-4 w-4" />
                                             </div>
                                             <div className="text-base font-semibold text-white truncate">
-                                                {data.awards.bestJudge?.name ?? 'No judge scores recorded'}
+                                                {activeSeason?.flowVersion === 2
+                                                    ? 'Anonymous (v2)'
+                                                    : data.awards.bestJudge?.name ?? 'No judge scores recorded'}
                                             </div>
-                                            {data.awards.bestJudge && (
-                                                <div className="text-xs text-zinc-400 tabular-nums">
-                                                    {data.awards.bestJudge.judgedCount} battles judged
+                                            {activeSeason?.flowVersion === 2 ? (
+                                                <div className="text-xs text-zinc-400">
+                                                    Judge identities stay strictly confidential on v2 seasons.
                                                 </div>
+                                            ) : (
+                                                data.awards.bestJudge && (
+                                                    <div className="text-xs text-zinc-400 tabular-nums">
+                                                        {data.awards.bestJudge.judgedCount} battles judged
+                                                    </div>
+                                                )
                                             )}
                                         </div>
 
@@ -1729,16 +1898,16 @@ export default function OmsSeason() {
                                     {selectedBattle.memberB?.displayName ?? 'Member B'}
                                 </DialogTitle>
                                 <DialogDescription className="text-zinc-400">
-                                    Battle #{selectedBattle.id} ·{' '}
+                                    Battle #{selectedBattle.battleNumber ?? selectedBattle.id} ·{' '}
                                     {activeSeason?.flowVersion === 2 ? 'Challenger' : 'Topic Picker'}:{' '}
                                     {selectedBattle.topicPicker?.displayName ?? 'TBD'} ·{' '}
                                     {activeSeason?.flowVersion === 2 ? 'Judge' : 'Judges'}:{' '}
                                     {activeSeason?.flowVersion === 2
                                         ? selectedBattle.isAssignedJudge
                                             ? 'You (Anonymous Judge)'
-                                            : selectedBattle.judges.length > 0 && isAdmin
-                                            ? selectedBattle.judges.map((j) => j.name).join(', ')
-                                            : 'Anonymous Judge'
+                                            : selectedBattle.judgeAssigned
+                                            ? 'Anonymous Judge'
+                                            : 'No judge assigned'
                                         : selectedBattle.judges.map((j) => j.name).join(', ') || 'TBD'}
                                 </DialogDescription>
                             </DialogHeader>
@@ -1753,73 +1922,297 @@ export default function OmsSeason() {
                                     </div>
                                 )}
 
-                                {(selectedBattle.sessionUrl || modalIsParticipant || isAdmin) && (
-                                    <div className="rounded-lg border border-primary/25 bg-zinc-950/70 p-3.5 space-y-2.5">
-                                        <div className="text-[11px] uppercase tracking-wider text-zinc-400">
-                                            Live Session / Recording Link
-                                        </div>
-                                        {selectedBattle.sessionUrl && (
-                                            <div className="flex flex-wrap items-center gap-2 text-xs">
-                                                <a
-                                                    href={selectedBattle.sessionUrl}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="text-emerald-400 underline break-all"
-                                                >
-                                                    {selectedBattle.sessionUrl}
-                                                </a>
-                                                <Button
-                                                    type="button"
-                                                    size="sm"
-                                                    variant="outline"
-                                                    className="h-7 text-[11px]"
-                                                    onClick={() => {
-                                                        void navigator.clipboard?.writeText(
-                                                            selectedBattle.sessionUrl!
-                                                        );
-                                                        toast.success(
-                                                            'Copied! Drop this link in the OMS group too.'
-                                                        );
-                                                    }}
-                                                >
-                                                    Copy for Group
-                                                </Button>
+                                {/* Battle Format Switcher: Live Session vs. Submission */}
+                                {activeSeason?.flowVersion === 2 &&
+                                    selectedBattle.status === 'scheduled' &&
+                                    !isSeasonCompleted &&
+                                    (modalIsParticipant || modalIsJudge || isAdmin) && (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-zinc-950/60 px-3.5 py-2.5">
+                                            <div className="text-xs text-zinc-400">
+                                                Battle Format
                                             </div>
-                                        )}
-                                        {(modalIsParticipant || isAdmin) &&
-                                            selectedBattle.status === 'scheduled' && (
-                                                <div className="space-y-2">
-                                                    <div className="flex gap-2">
-                                                        <Input
-                                                            placeholder="Paste live call / recording URL (https://...)"
-                                                            value={sessionLinkDraft}
-                                                            onChange={(e) =>
-                                                                setSessionLinkDraft(e.target.value)
+                                            <div className="inline-flex rounded-md border border-primary/25 bg-black p-0.5">
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() =>
+                                                        void handleChangeBattleFormat('live_session')
+                                                    }
+                                                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                                                        (selectedBattle.battleFormat ?? 'live_session') ===
+                                                        'live_session'
+                                                            ? 'bg-emerald-500 text-black'
+                                                            : 'text-zinc-400 hover:text-zinc-200'
+                                                    }`}
+                                                >
+                                                    <Video className="h-3 w-3" />
+                                                    Live Session
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    disabled={busy}
+                                                    onClick={() =>
+                                                        void handleChangeBattleFormat('submission')
+                                                    }
+                                                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                                                        selectedBattle.battleFormat === 'submission'
+                                                            ? 'bg-sky-500 text-black'
+                                                            : 'text-zinc-400 hover:text-zinc-200'
+                                                    }`}
+                                                >
+                                                    <FileText className="h-3 w-3" />
+                                                    Submission
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                {selectedBattle.battleFormat === 'submission' ? (
+                                    <div className="rounded-lg border border-sky-500/25 bg-zinc-950/70 p-3.5 space-y-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="text-[11px] uppercase tracking-wider text-sky-300 font-medium">
+                                                Battle Submissions
+                                            </div>
+                                            <Badge
+                                                variant="outline"
+                                                className="border-sky-500/30 bg-sky-500/10 text-sky-300 text-[10px]"
+                                            >
+                                                {[
+                                                    selectedBattle.challengerSubmissionUrl,
+                                                    selectedBattle.hostSubmissionUrl,
+                                                ].filter(Boolean).length}
+                                                /2 Submitted
+                                            </Badge>
+                                        </div>
+
+                                        <div className="grid gap-2.5 sm:grid-cols-2">
+                                            <div className="rounded-md border border-primary/20 bg-black p-3 space-y-1.5">
+                                                <div className="flex items-center justify-between gap-2 text-xs">
+                                                    <span className="font-semibold text-amber-300 truncate">
+                                                        Challenger:{' '}
+                                                        {selectedBattle.memberA?.displayName ?? 'Member A'}
+                                                    </span>
+                                                    {selectedBattle.challengerSubmittedAt && (
+                                                        <span className="text-[10px] text-zinc-500 shrink-0">
+                                                            {new Date(
+                                                                selectedBattle.challengerSubmittedAt
+                                                            ).toLocaleDateString()}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {selectedBattle.challengerSubmissionUrl ? (
+                                                    <>
+                                                        <a
+                                                            href={
+                                                                safeHttpUrl(
+                                                                    selectedBattle.challengerSubmissionUrl
+                                                                ) ?? '#'
                                                             }
-                                                            className="bg-black border-primary/25 h-9 text-xs"
-                                                        />
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="block text-xs text-emerald-400 underline break-all"
+                                                        >
+                                                            {selectedBattle.challengerSubmissionUrl}
+                                                        </a>
+                                                        {selectedBattle.challengerSubmissionNote && (
+                                                            <p className="text-[11px] text-zinc-400 whitespace-pre-wrap">
+                                                                {selectedBattle.challengerSubmissionNote}
+                                                            </p>
+                                                        )}
+                                                    </>
+                                                ) : (
+                                                    <p className="text-xs text-zinc-500">
+                                                        Awaiting submission…
+                                                    </p>
+                                                )}
+                                            </div>
+
+                                            <div className="rounded-md border border-primary/20 bg-black p-3 space-y-1.5">
+                                                <div className="flex items-center justify-between gap-2 text-xs">
+                                                    <span className="font-semibold text-emerald-300 truncate">
+                                                        Host:{' '}
+                                                        {selectedBattle.memberB?.displayName ?? 'Member B'}
+                                                    </span>
+                                                    {selectedBattle.hostSubmittedAt && (
+                                                        <span className="text-[10px] text-zinc-500 shrink-0">
+                                                            {new Date(
+                                                                selectedBattle.hostSubmittedAt
+                                                            ).toLocaleDateString()}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {selectedBattle.hostSubmissionUrl ? (
+                                                    <>
+                                                        <a
+                                                            href={
+                                                                safeHttpUrl(
+                                                                    selectedBattle.hostSubmissionUrl
+                                                                ) ?? '#'
+                                                            }
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="block text-xs text-emerald-400 underline break-all"
+                                                        >
+                                                            {selectedBattle.hostSubmissionUrl}
+                                                        </a>
+                                                        {selectedBattle.hostSubmissionNote && (
+                                                            <p className="text-[11px] text-zinc-400 whitespace-pre-wrap">
+                                                                {selectedBattle.hostSubmissionNote}
+                                                            </p>
+                                                        )}
+                                                    </>
+                                                ) : (
+                                                    <p className="text-xs text-zinc-500">
+                                                        Awaiting submission…
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {(modalIsParticipant || isAdmin) &&
+                                            selectedBattle.status === 'scheduled' &&
+                                            !isSeasonCompleted && (
+                                                <div className="space-y-2 border-t border-white/10 pt-2.5">
+                                                    {!modalParticipantSide && isAdmin && (
+                                                        <div className="flex items-center gap-2 text-xs">
+                                                            <span className="text-zinc-400">
+                                                                Submit as:
+                                                            </span>
+                                                            <select
+                                                                value={submissionAdminSide}
+                                                                onChange={(e) =>
+                                                                    setSubmissionAdminSide(
+                                                                        e.target.value as
+                                                                            | 'challenger'
+                                                                            | 'host'
+                                                                    )
+                                                                }
+                                                                className="h-8 rounded border border-primary/25 bg-black px-2 text-xs text-zinc-200"
+                                                            >
+                                                                <option value="challenger">
+                                                                    Challenger (
+                                                                    {selectedBattle.memberA?.displayName ??
+                                                                        'Member A'}
+                                                                    )
+                                                                </option>
+                                                                <option value="host">
+                                                                    Host (
+                                                                    {selectedBattle.memberB?.displayName ??
+                                                                        'Member B'}
+                                                                    )
+                                                                </option>
+                                                            </select>
+                                                        </div>
+                                                    )}
+                                                    <Input
+                                                        placeholder="Paste submission URL (GitHub, doc, video, demo https://...)"
+                                                        value={submissionUrlDraft}
+                                                        onChange={(e) =>
+                                                            setSubmissionUrlDraft(e.target.value)
+                                                        }
+                                                        className="bg-black border-primary/25 h-9 text-xs"
+                                                    />
+                                                    <Textarea
+                                                        placeholder="Optional summary or notes for the anonymous judge..."
+                                                        value={submissionNoteDraft}
+                                                        onChange={(e) =>
+                                                            setSubmissionNoteDraft(e.target.value)
+                                                        }
+                                                        rows={2}
+                                                        maxLength={1000}
+                                                        className="bg-black border-primary/25 text-xs"
+                                                    />
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <p className="text-[11px] text-zinc-400">
+                                                            Your anonymous judge is notified privately when you post.
+                                                        </p>
                                                         <Button
                                                             type="button"
                                                             size="sm"
                                                             disabled={busy}
-                                                            onClick={handleSaveSessionLink}
+                                                            onClick={handleSubmitBattleEntry}
+                                                            className="bg-sky-500 text-black hover:bg-sky-400"
                                                         >
-                                                            Notify Judge
+                                                            Save Submission
                                                         </Button>
                                                     </div>
-                                                    <p className="text-[11px] text-zinc-400">
-                                                        Your anonymous judge is emailed immediately — please drop the link in the OMS group too so anyone can join.
-                                                    </p>
                                                 </div>
                                             )}
                                     </div>
+                                ) : (
+                                    (selectedBattle.sessionUrl || modalIsParticipant || isAdmin) && (
+                                        <div className="rounded-lg border border-primary/25 bg-zinc-950/70 p-3.5 space-y-2.5">
+                                            <div className="text-[11px] uppercase tracking-wider text-zinc-400">
+                                                Live Session / Recording Link
+                                            </div>
+                                            {selectedBattle.sessionUrl && (
+                                                <div className="flex flex-wrap items-center gap-2 text-xs">
+                                                    <a
+                                                        href={selectedBattle.sessionUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="text-emerald-400 underline break-all"
+                                                    >
+                                                        {selectedBattle.sessionUrl}
+                                                    </a>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 text-[11px]"
+                                                        onClick={() => {
+                                                            void navigator.clipboard?.writeText(
+                                                                selectedBattle.sessionUrl!
+                                                            );
+                                                            toast.success(
+                                                                'Copied! Drop this link in the OMS group too.'
+                                                            );
+                                                        }}
+                                                    >
+                                                        Copy for Group
+                                                    </Button>
+                                                </div>
+                                            )}
+                                            {(modalIsParticipant || isAdmin) &&
+                                                selectedBattle.status === 'scheduled' && (
+                                                    <div className="space-y-2">
+                                                        <div className="flex gap-2">
+                                                            <Input
+                                                                placeholder="Paste live call / recording URL (https://...)"
+                                                                value={sessionLinkDraft}
+                                                                onChange={(e) =>
+                                                                    setSessionLinkDraft(
+                                                                        e.target.value
+                                                                    )
+                                                                }
+                                                                className="bg-black border-primary/25 h-9 text-xs"
+                                                            />
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                disabled={busy}
+                                                                onClick={handleSaveSessionLink}
+                                                            >
+                                                                Notify Judge
+                                                            </Button>
+                                                        </div>
+                                                        <p className="text-[11px] text-zinc-400">
+                                                            Your anonymous judge is emailed immediately — please drop the link in the OMS group too so anyone can join.
+                                                        </p>
+                                                    </div>
+                                                )}
+                                        </div>
+                                    )
                                 )}
 
                                 {selectedBattle.status === 'completed' && (
                                     <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3.5 space-y-2">
                                         <div className="flex items-center justify-between text-sm">
                                             <span>
-                                                Average: <strong>{selectedBattle.memberA?.displayName}</strong>{' '}
+                                                {activeSeason?.flowVersion === 2
+                                                    ? 'Score:'
+                                                    : 'Average:'}{' '}
+                                                <strong>{selectedBattle.memberA?.displayName}</strong>{' '}
                                                 {selectedBattle.memberAAvgScore?.toFixed(1)} –{' '}
                                                 {selectedBattle.memberBAvgScore?.toFixed(1)}{' '}
                                                 <strong>{selectedBattle.memberB?.displayName}</strong>
@@ -1836,19 +2229,337 @@ export default function OmsSeason() {
                                             </span>
                                         </div>
                                         <div className="text-[11px] text-zinc-500">
-                                            Judge scores submitted: {selectedBattle.scores.length}/2
+                                            Judge scores submitted: {selectedBattle.scores.length}/
+                                            {activeSeason?.flowVersion === 2 ? 1 : 2}
                                         </div>
                                         {selectedBattle.scores.map((s) => (
                                             <div
                                                 key={s.id}
                                                 className="border-t border-primary/20 pt-2 text-xs text-zinc-400"
                                             >
-                                                <span className="font-medium text-zinc-200">{s.judgeName}</span>{' '}
+                                                <span className="font-medium text-zinc-200">
+                                                    {s.judgeName}
+                                                </span>{' '}
                                                 ({s.memberAScore} / {s.memberBScore}): {s.feedback}
                                             </div>
                                         ))}
                                     </div>
                                 )}
+
+                                {/* Option 1: 10 XP Split-Budget Peer Battle Voting (48h, irreversible) */}
+                                {activeSeason?.flowVersion === 2 &&
+                                    selectedBattle.status === 'completed' &&
+                                    selectedBattle.peerVoting &&
+                                    selectedBattle.peerVoting.opensAt && (
+                                        <div className="rounded-lg border border-teal-500/25 bg-teal-500/5 p-3.5 space-y-3">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <div>
+                                                    <div className="text-xs font-semibold text-teal-300">
+                                                        Peer Battle Voting (10 XP Split Budget)
+                                                    </div>
+                                                    <p className="text-[11px] text-zinc-400">
+                                                        Neutral members anonymously split up to 10 XP total across both participants during the 48-hour window.
+                                                    </p>
+                                                </div>
+                                                <Badge
+                                                    variant="outline"
+                                                    className={
+                                                        selectedBattle.peerVoting.finalizedAt
+                                                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px]'
+                                                            : selectedBattle.peerVoting.isWindowOpen
+                                                            ? 'border-teal-500/40 bg-teal-500/10 text-teal-300 text-[10px]'
+                                                            : 'border-zinc-600 text-zinc-400 text-[10px]'
+                                                    }
+                                                >
+                                                    {selectedBattle.peerVoting.finalizedAt
+                                                        ? 'Finalized'
+                                                        : selectedBattle.peerVoting.isWindowOpen
+                                                        ? '48h Window Open'
+                                                        : 'Window Closed'}
+                                                </Badge>
+                                            </div>
+
+                                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-300 tabular-nums">
+                                                <span>
+                                                    Votes cast:{' '}
+                                                    <strong>{selectedBattle.peerVoting.votesCount}</strong>
+                                                </span>
+                                                {selectedBattle.peerVoting.closesAt &&
+                                                    !selectedBattle.peerVoting.finalizedAt && (
+                                                        <span className="text-zinc-400">
+                                                            Closes:{' '}
+                                                            {new Date(
+                                                                selectedBattle.peerVoting.closesAt
+                                                            ).toLocaleString()}
+                                                        </span>
+                                                    )}
+                                                {selectedBattle.peerVoting.memberATotalPoints !==
+                                                    null &&
+                                                    selectedBattle.peerVoting.memberBTotalPoints !==
+                                                        null && (
+                                                        <span className="text-teal-300 font-medium">
+                                                            Totals:{' '}
+                                                            {selectedBattle.memberA?.displayName ??
+                                                                'Challenger'}{' '}
+                                                            +{selectedBattle.peerVoting.memberATotalPoints}{' '}
+                                                            XP ·{' '}
+                                                            {selectedBattle.memberB?.displayName ??
+                                                                'Host'}{' '}
+                                                            +{selectedBattle.peerVoting.memberBTotalPoints}{' '}
+                                                            XP
+                                                        </span>
+                                                    )}
+                                            </div>
+
+                                            {selectedBattle.peerVoting.myVote && (
+                                                <div className="rounded-md border border-teal-500/20 bg-black/60 px-3 py-2 text-xs text-zinc-300">
+                                                    Your irreversible vote:{' '}
+                                                    <strong>
+                                                        {selectedBattle.memberA?.displayName ??
+                                                            'Challenger'}{' '}
+                                                        +{selectedBattle.peerVoting.myVote.memberAPoints} XP
+                                                    </strong>{' '}
+                                                    ·{' '}
+                                                    <strong>
+                                                        {selectedBattle.memberB?.displayName ??
+                                                            'Host'}{' '}
+                                                        +{selectedBattle.peerVoting.myVote.memberBPoints} XP
+                                                    </strong>
+                                                    {selectedBattle.peerVoting.myVote.note && (
+                                                        <div className="text-[11px] text-zinc-400 mt-1">
+                                                            Note: {selectedBattle.peerVoting.myVote.note}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            )}
+
+                                            {selectedBattle.peerVoting.isWindowOpen &&
+                                                (selectedBattle.peerVoting.canVote ||
+                                                    (activeSeason.isClosedTest && isAdmin)) && (
+                                                    <div className="space-y-3 border-t border-white/10 pt-3">
+                                                        {activeSeason.isClosedTest &&
+                                                            isAdmin &&
+                                                            !selectedBattle.peerVoting.canVote && (
+                                                                <div className="space-y-1">
+                                                                    <label className="text-[11px] text-amber-300">
+                                                                        Closed Test: Vote as neutral tester
+                                                                    </label>
+                                                                    <select
+                                                                        value={peerVoteProxyMemberId}
+                                                                        onChange={(e) =>
+                                                                            setPeerVoteProxyMemberId(
+                                                                                e.target.value
+                                                                            )
+                                                                        }
+                                                                        className="w-full h-8 rounded border border-amber-500/30 bg-black px-2 text-xs text-zinc-200"
+                                                                    >
+                                                                        <option value="">
+                                                                            Select neutral tester…
+                                                                        </option>
+                                                                        {(data?.members ?? [])
+                                                                            .filter(
+                                                                                (m) =>
+                                                                                    m.id !==
+                                                                                        selectedBattle.memberAId &&
+                                                                                    m.id !==
+                                                                                        selectedBattle.memberBId
+                                                                            )
+                                                                            .map((m) => (
+                                                                                <option
+                                                                                    key={m.id}
+                                                                                    value={String(m.id)}
+                                                                                >
+                                                                                    {m.displayName}
+                                                                                </option>
+                                                                            ))}
+                                                                    </select>
+                                                                </div>
+                                                            )}
+
+                                                        <div className="flex items-center justify-between text-xs">
+                                                            <span className="text-zinc-300">
+                                                                Allocated:{' '}
+                                                                <strong className="text-teal-300">
+                                                                    {peerVoteMemberA + peerVoteMemberB}/10 XP
+                                                                </strong>
+                                                            </span>
+                                                            <span className="text-zinc-400">
+                                                                Remaining:{' '}
+                                                                {Math.max(
+                                                                    0,
+                                                                    10 -
+                                                                        (peerVoteMemberA +
+                                                                            peerVoteMemberB)
+                                                                )}{' '}
+                                                                XP
+                                                            </span>
+                                                        </div>
+
+                                                        <div className="grid gap-3 sm:grid-cols-2">
+                                                            <div className="space-y-1">
+                                                                <div className="flex items-center justify-between text-xs">
+                                                                    <span className="text-amber-300 truncate">
+                                                                        {selectedBattle.memberA
+                                                                            ?.displayName ??
+                                                                            'Challenger'}
+                                                                    </span>
+                                                                    <span className="font-mono font-semibold text-white">
+                                                                        +{peerVoteMemberA} XP
+                                                                    </span>
+                                                                </div>
+                                                                <input
+                                                                    type="range"
+                                                                    min={0}
+                                                                    max={10}
+                                                                    step={1}
+                                                                    value={peerVoteMemberA}
+                                                                    onChange={(e) => {
+                                                                        const nextA = Number(
+                                                                            e.target.value
+                                                                        );
+                                                                        setPeerVoteMemberA(nextA);
+                                                                        if (
+                                                                            nextA + peerVoteMemberB >
+                                                                            10
+                                                                        ) {
+                                                                            setPeerVoteMemberB(
+                                                                                10 - nextA
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    className="w-full accent-emerald-400"
+                                                                />
+                                                            </div>
+                                                            <div className="space-y-1">
+                                                                <div className="flex items-center justify-between text-xs">
+                                                                    <span className="text-emerald-300 truncate">
+                                                                        {selectedBattle.memberB
+                                                                            ?.displayName ?? 'Host'}
+                                                                    </span>
+                                                                    <span className="font-mono font-semibold text-white">
+                                                                        +{peerVoteMemberB} XP
+                                                                    </span>
+                                                                </div>
+                                                                <input
+                                                                    type="range"
+                                                                    min={0}
+                                                                    max={10}
+                                                                    step={1}
+                                                                    value={peerVoteMemberB}
+                                                                    onChange={(e) => {
+                                                                        const nextB = Number(
+                                                                            e.target.value
+                                                                        );
+                                                                        setPeerVoteMemberB(nextB);
+                                                                        if (
+                                                                            peerVoteMemberA + nextB >
+                                                                            10
+                                                                        ) {
+                                                                            setPeerVoteMemberA(
+                                                                                10 - nextB
+                                                                            );
+                                                                        }
+                                                                    }}
+                                                                    className="w-full accent-teal-400"
+                                                                />
+                                                            </div>
+                                                        </div>
+
+                                                        <Input
+                                                            placeholder="Optional anonymous note (max 300 chars)..."
+                                                            value={peerVoteNote}
+                                                            maxLength={300}
+                                                            onChange={(e) =>
+                                                                setPeerVoteNote(e.target.value)
+                                                            }
+                                                            className="bg-black border-primary/25 h-8 text-xs"
+                                                        />
+
+                                                        {!confirmPeerVoteOpen ? (
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                disabled={
+                                                                    busy ||
+                                                                    (!selectedBattle.peerVoting
+                                                                        .canVote &&
+                                                                        !peerVoteProxyMemberId)
+                                                                }
+                                                                onClick={() =>
+                                                                    setConfirmPeerVoteOpen(true)
+                                                                }
+                                                                className="bg-teal-500 text-black hover:bg-teal-400"
+                                                            >
+                                                                Cast Anonymous Peer Vote
+                                                            </Button>
+                                                        ) : (
+                                                            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 space-y-2 text-xs text-amber-200">
+                                                                <p>
+                                                                    Confirm{' '}
+                                                                    <strong>
+                                                                        +{peerVoteMemberA} XP
+                                                                    </strong>{' '}
+                                                                    for{' '}
+                                                                    {selectedBattle.memberA
+                                                                        ?.displayName ??
+                                                                        'Challenger'}{' '}
+                                                                    and{' '}
+                                                                    <strong>
+                                                                        +{peerVoteMemberB} XP
+                                                                    </strong>{' '}
+                                                                    for{' '}
+                                                                    {selectedBattle.memberB
+                                                                        ?.displayName ?? 'Host'}
+                                                                    ? Votes are anonymous and cannot be changed.
+                                                                </p>
+                                                                <div className="flex gap-2">
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        disabled={busy}
+                                                                        onClick={
+                                                                            handleCastPeerBattleVote
+                                                                        }
+                                                                        className="bg-teal-500 text-black hover:bg-teal-400 h-7 text-xs"
+                                                                    >
+                                                                        Confirm Vote
+                                                                    </Button>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        disabled={busy}
+                                                                        onClick={() =>
+                                                                            setConfirmPeerVoteOpen(
+                                                                                false
+                                                                            )
+                                                                        }
+                                                                        className="h-7 text-xs"
+                                                                    >
+                                                                        Cancel
+                                                                    </Button>
+                                                                </div>
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                            {isAdmin && !selectedBattle.peerVoting.finalizedAt && (
+                                                <div className="border-t border-white/10 pt-2.5 flex justify-end">
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={busy}
+                                                        onClick={handleFinalizePeerBattleVotes}
+                                                        className="border-teal-500/40 text-teal-300 hover:bg-teal-500/10 h-8 text-xs"
+                                                    >
+                                                        Finalize Peer Votes &amp; Credit XP
+                                                    </Button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
 
                                 {selectedBattle.status === 'forfeit' && (
                                     <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300 space-y-1">

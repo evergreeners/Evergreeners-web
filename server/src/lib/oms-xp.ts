@@ -4,6 +4,8 @@ export const OMS_XP_BATTLE_JUDGE = 30;
 export const OMS_XP_EPISODE = 50;
 
 export const OMS_V2_XP_BATTLE_WIN = 100;
+export const OMS_V2_XP_BATTLE_PEER_MAX_PER_VOTER = 10;
+export const OMS_V2_BATTLE_PEER_VOTING_HOURS = 48;
 export const OMS_V2_XP_JUDGE_SEASON_BONUS = 30;
 export const OMS_V2_XP_OPEN_SESSION_MAX_PER_VOTER = 20;
 export const OMS_V2_OPEN_SESSION_VOTING_HOURS = 48;
@@ -13,6 +15,7 @@ export type OmsXpAwardReason =
     | 'battle_finish'
     | 'battle_win'
     | 'battle_judge'
+    | 'battle_peer'
     | 'episode'
     | 'open_session'
     | 'open_dialogue';
@@ -47,6 +50,10 @@ export function episodeXpKey(episodeId: number, userId: string): string {
 
 export function v2BattleWinXpKey(battleId: number, userId: string): string {
     return `v2:battle:${battleId}:win:${userId}`;
+}
+
+export function v2BattlePeerXpKey(battleId: number, userId: string): string {
+    return `v2:battle:${battleId}:peer:${userId}`;
 }
 
 export function v2SeasonJudgeBonusXpKey(seasonId: number, battleId: number, userId: string): string {
@@ -300,4 +307,57 @@ export function planV2OpenDialogueXp(input: {
         openDialogueId: input.openDialogueId,
         idempotencyKey: v2OpenDialogueXpKey(input.openDialogueId, userId),
     }));
+}
+
+/**
+ * OMS v2 Option 1 Peer Battle Voting XP:
+ * Neutral members anonymously split up to 10 XP total per battle between Challenger (A) and Host (B).
+ * Credits positive sums to each participant idempotently when the 48-hour voting window closes.
+ */
+export function planV2BattlePeerXp(input: {
+    battleId: number;
+    seasonId: number;
+    memberAUserId: string | null | undefined;
+    memberBUserId: string | null | undefined;
+    memberATotalPoints: number;
+    memberBTotalPoints: number;
+}): OmsXpLedgerDraft[] {
+    const entries: OmsXpLedgerDraft[] = [];
+    const pointsA = Math.floor(Number(input.memberATotalPoints));
+    const pointsB = Math.floor(Number(input.memberBTotalPoints));
+
+    if (input.memberAUserId && Number.isFinite(pointsA) && pointsA > 0) {
+        entries.push({
+            userId: input.memberAUserId,
+            seasonId: input.seasonId,
+            amount: pointsA,
+            reason: 'battle_peer',
+            battleId: input.battleId,
+            episodeId: null,
+            openSessionId: null,
+            openDialogueId: null,
+            idempotencyKey: v2BattlePeerXpKey(input.battleId, input.memberAUserId),
+        });
+    }
+
+    if (
+        input.memberBUserId &&
+        input.memberBUserId !== input.memberAUserId &&
+        Number.isFinite(pointsB) &&
+        pointsB > 0
+    ) {
+        entries.push({
+            userId: input.memberBUserId,
+            seasonId: input.seasonId,
+            amount: pointsB,
+            reason: 'battle_peer',
+            battleId: input.battleId,
+            episodeId: null,
+            openSessionId: null,
+            openDialogueId: null,
+            idempotencyKey: v2BattlePeerXpKey(input.battleId, input.memberBUserId),
+        });
+    }
+
+    return entries;
 }

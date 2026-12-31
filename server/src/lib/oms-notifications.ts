@@ -3,6 +3,7 @@ import type {
     OmsBattleResultEmailOptions,
     OmsJudgeBattleLinkEmailOptions,
     OmsJudgeBattleScheduledEmailOptions,
+    OmsJudgeBattleSubmissionEmailOptions,
     OmsMemberAddedEmailOptions,
     OmsRedemptionReviewedEmailOptions,
     OmsSeasonDrawnEmailOptions,
@@ -27,6 +28,7 @@ export interface OmsEmailSenders {
     sendRedemptionReviewed: (opts: OmsRedemptionReviewedEmailOptions) => Promise<unknown>;
     sendJudgeBattleScheduled?: (opts: OmsJudgeBattleScheduledEmailOptions) => Promise<unknown>;
     sendJudgeBattleLink?: (opts: OmsJudgeBattleLinkEmailOptions) => Promise<unknown>;
+    sendJudgeBattleSubmission?: (opts: OmsJudgeBattleSubmissionEmailOptions) => Promise<unknown>;
     sendMemberAdded?: (opts: OmsMemberAddedEmailOptions) => Promise<unknown>;
 }
 
@@ -421,6 +423,52 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                             hostName: params.hostName,
                             topic: params.topic,
                             sessionUrl: params.sessionUrl,
+                            seasonUrl,
+                        }),
+                    { forceEmail: true, skipEmail: params.skipEmail }
+                );
+            }
+        },
+
+        async notifyJudgeBattleSubmission(params: {
+            judgeUserId: string;
+            challengerName: string;
+            hostName: string;
+            submittedByName: string;
+            submittedSide: 'challenger' | 'host';
+            topic?: string | null;
+            submissionUrl: string;
+            note?: string | null;
+            bothSubmitted: boolean;
+            skipEmail?: boolean;
+        }): Promise<void> {
+            const sideLabel = params.submittedSide === 'challenger' ? 'Challenger' : 'Host';
+            await fanOutInApp([params.judgeUserId], {
+                type: 'oms',
+                title: params.bothSubmitted
+                    ? 'Confidential: Both battle submissions ready'
+                    : 'Confidential: Battle submission posted',
+                message: params.bothSubmitted
+                    ? `${params.submittedByName} (${sideLabel}) posted their entry for ${params.challengerName} vs ${params.hostName}. Both entries are in—review and score anonymously.`
+                    : `${params.submittedByName} (${sideLabel}) posted their submission for ${params.challengerName} vs ${params.hostName}. Keep your role anonymous.`,
+                link: '/oms/season',
+            });
+
+            if (deps.emails.sendJudgeBattleSubmission) {
+                await fanOutEmails(
+                    [params.judgeUserId],
+                    (user) =>
+                        deps.emails.sendJudgeBattleSubmission!({
+                            to: user.email,
+                            name: user.name || user.username || 'there',
+                            challengerName: params.challengerName,
+                            hostName: params.hostName,
+                            submittedByName: params.submittedByName,
+                            submittedSide: params.submittedSide,
+                            topic: params.topic,
+                            submissionUrl: params.submissionUrl,
+                            note: params.note,
+                            bothSubmitted: params.bothSubmitted,
                             seasonUrl,
                         }),
                     { forceEmail: true, skipEmail: params.skipEmail }

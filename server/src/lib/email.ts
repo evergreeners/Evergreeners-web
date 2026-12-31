@@ -3294,6 +3294,63 @@ export async function sendOmsJudgeBattleLinkEmail(opts: OmsJudgeBattleLinkEmailO
     });
 }
 
+export interface OmsJudgeBattleSubmissionEmailOptions {
+    to: string;
+    name: string;
+    challengerName: string;
+    hostName: string;
+    submittedByName: string;
+    submittedSide: 'challenger' | 'host';
+    topic?: string | null;
+    submissionUrl: string;
+    note?: string | null;
+    bothSubmitted: boolean;
+    seasonUrl?: string;
+}
+
+export async function sendOmsJudgeBattleSubmissionEmail(
+    opts: OmsJudgeBattleSubmissionEmailOptions
+) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const sideLabel = opts.submittedSide === 'challenger' ? 'Challenger' : 'Host';
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              Battle Submission (${sideLabel})
+            </p>
+            <p class="text-heading" style="margin:0 0 6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#09090b;line-height:1.5;">
+              ${escapeOmsHtml(opts.challengerName)} vs ${escapeOmsHtml(opts.hostName)}
+            </p>
+            ${opts.topic ? `<p style="margin:0 0 6px;font-size:14px;color:#3f3f46;">Topic: &ldquo;${escapeOmsHtml(opts.topic)}&rdquo;</p>` : ''}
+            <p style="margin:0 0 6px;font-size:13px;color:#52525b;">Submitted by: <strong>${escapeOmsHtml(opts.submittedByName)}</strong></p>
+            ${opts.note ? `<p style="margin:0 0 6px;font-size:13px;color:#52525b;">Note: ${escapeOmsHtml(opts.note)}</p>` : ''}
+            <p style="margin:0;font-size:13px;word-break:break-all;"><a href="${escapeOmsHtml(opts.submissionUrl)}" style="color:#059669;">${escapeOmsHtml(opts.submissionUrl)}</a></p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: opts.bothSubmitted ? 'Both Battle Entries Submitted' : 'Battle Entry Submitted',
+        subject: opts.bothSubmitted
+            ? `Ready to judge: ${opts.challengerName} vs ${opts.hostName}`
+            : `Submission posted: ${opts.challengerName} vs ${opts.hostName}`,
+        heading: opts.bothSubmitted
+            ? `Both submissions are in, ${firstName}`
+            : `New battle submission, ${firstName}`,
+        introHtml: opts.bothSubmitted
+            ? `Both participants have submitted their entries for a battle you are judging <strong>anonymously</strong>. Review both submissions and submit your confidential verdict.`
+            : `${escapeOmsHtml(opts.submittedByName)} (${sideLabel}) posted their entry for a battle you are judging <strong>anonymously</strong>.`,
+        detailHtml,
+        ctaLabel: 'Open Season Hub →',
+        ctaUrl: opts.seasonUrl || OMS_DEFAULT_SEASON_URL,
+        logLabel: 'anonymous judge battle submission',
+    });
+}
+
 export interface OmsBattleResultEmailOptions {
     to: string;
     name: string;

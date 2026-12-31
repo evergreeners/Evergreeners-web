@@ -177,8 +177,28 @@ export interface OmsForfeitResult {
     forfeitedByMemberId: number;
 }
 
+export type OmsBattleFormat = 'live_session' | 'submission';
+
+export interface OmsBattlePeerVotingInfo {
+    opensAt: string | null;
+    closesAt: string | null;
+    finalizedAt: string | null;
+    maxBudget: number;
+    votesCount: number;
+    memberATotalPoints: number | null;
+    memberBTotalPoints: number | null;
+    myVote: {
+        memberAPoints: number;
+        memberBPoints: number;
+        note: string | null;
+    } | null;
+    canVote: boolean;
+    isWindowOpen: boolean;
+}
+
 export interface OmsBattleInfo {
     id: number;
+    battleNumber?: number;
     seasonId: number;
     pairingId: number | null;
     challengerMemberId?: number | null;
@@ -191,8 +211,19 @@ export interface OmsBattleInfo {
     matchedSubNicheId?: string | null;
     matchTier?: OmsMatchTier | null;
     suggestedAt?: string | null;
+    battleFormat?: OmsBattleFormat;
     sessionUrl?: string | null;
     sessionUrlUpdatedAt?: string | null;
+    challengerSubmissionUrl?: string | null;
+    challengerSubmissionNote?: string | null;
+    challengerSubmittedAt?: string | null;
+    hostSubmissionUrl?: string | null;
+    hostSubmissionNote?: string | null;
+    hostSubmittedAt?: string | null;
+    peerVotingOpensAt?: string | null;
+    peerVotingClosesAt?: string | null;
+    peerVotesFinalizedAt?: string | null;
+    peerVoting?: OmsBattlePeerVotingInfo | null;
     verificationStatus?: 'pending' | 'verified' | 'rejected';
     verificationNote?: string | null;
     topic: string | null;
@@ -239,6 +270,7 @@ export type OmsXpEntryReason =
     | 'battle_finish'
     | 'battle_win'
     | 'battle_judge'
+    | 'battle_peer'
     | 'episode'
     | 'reward_redemption';
 
@@ -249,6 +281,7 @@ export interface OmsXpEntry {
     amount: number;
     reason: OmsXpEntryReason;
     battleId: number | null;
+    battleNumber?: number | null;
     episodeId: number | null;
     redemptionId: number | null;
     idempotencyKey: string;
@@ -525,6 +558,7 @@ export interface OmsV2DrawPreviewResponse {
         hostName: string;
         judgeMemberId: number | null;
         judgeName: string | null;
+        judgeAssigned?: boolean;
         legNumber: number;
         matchedFocusId: string;
         matchedSubNicheId: string | null;
@@ -753,7 +787,15 @@ export const omsApi = {
             method: 'POST',
         }),
 
-    submitTopic: (battleId: number, payload: { topic: string; category: string; scheduledAt?: string }) =>
+    submitTopic: (
+        battleId: number,
+        payload: {
+            topic: string;
+            category: string;
+            scheduledAt?: string;
+            battleFormat?: OmsBattleFormat;
+        }
+    ) =>
         omsFetch(`/api/oms/battles/${battleId}/topic`, {
             method: 'POST',
             body: JSON.stringify(payload),
@@ -936,6 +978,60 @@ export const omsApi = {
                 body: JSON.stringify({ sessionUrl }),
             }
         ),
+
+    updateBattleFormat: (battleId: number, battleFormat: OmsBattleFormat) =>
+        omsFetch<{ ok: boolean; battleFormat: OmsBattleFormat }>(
+            `/api/oms/battles/${battleId}/format`,
+            {
+                method: 'PATCH',
+                body: JSON.stringify({ battleFormat }),
+            }
+        ),
+
+    submitBattleEntry: (
+        battleId: number,
+        payload: { submissionUrl: string; note?: string; side?: 'challenger' | 'host' }
+    ) =>
+        omsFetch<{
+            ok: boolean;
+            side: 'challenger' | 'host';
+            submissionUrl: string;
+            note: string | null;
+            submittedAt: string;
+            bothSubmitted: boolean;
+            judgeNotified: boolean;
+        }>(`/api/oms/battles/${battleId}/submission`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    voteBattlePeer: (
+        battleId: number,
+        payload: {
+            memberAPoints: number;
+            memberBPoints: number;
+            note?: string;
+            voterMemberId?: number;
+        }
+    ) =>
+        omsFetch<{ ok: boolean; memberAPoints: number; memberBPoints: number }>(
+            `/api/oms/battles/${battleId}/vote`,
+            {
+                method: 'POST',
+                body: JSON.stringify(payload),
+            }
+        ),
+
+    finalizeBattleVotes: (battleId: number) =>
+        omsFetch<{
+            ok: boolean;
+            memberATotalPoints: number;
+            memberBTotalPoints: number;
+            votesCount: number;
+            alreadyFinalized?: boolean;
+        }>(`/api/oms/battles/${battleId}/votes/finalize`, {
+            method: 'POST',
+        }),
 
     upsertOpenSession: (
         seasonId: number,

@@ -30,7 +30,8 @@ function XpEntryRow({ entry, battle, episode, onOpenBattle }: XpEntryRowProps) {
 
     let reference: ReactNode;
     if (entry.battleId != null) {
-        const label = `Battle #${entry.battleId}`;
+        const displayBattleNum = battle?.battleNumber ?? entry.battleNumber ?? entry.battleId;
+        const label = `Battle #${displayBattleNum}`;
         reference =
             battle && onOpenBattle ? (
                 <button

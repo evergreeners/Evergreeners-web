@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, like, lt, not, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, ilike, inArray, isNotNull, isNull, like, lt, not, or, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import * as schema from '../db/schema.js';
 import { getAuthenticatedUser } from '../lib/session.js';
@@ -10,6 +10,7 @@ import {
     sendOmsInviteEmail,
     sendOmsJudgeBattleLinkEmail,
     sendOmsJudgeBattleScheduledEmail,
+    sendOmsJudgeBattleSubmissionEmail,
     sendOmsMemberAddedEmail,
     sendOmsRedemptionReviewedEmail,
     sendOmsSeasonDrawnEmail,
@@ -66,11 +67,24 @@ import {
     OMS_V2_XP_OPEN_SESSION_MAX_PER_VOTER,
     planEpisodeXp,
     planForfeitBattleXp,
+    planV2BattlePeerXp,
     planV2BattleWinnerXp,
     planV2OpenDialogueXp,
     planV2OpenSessionXp,
     planV2SeasonEndJudgeBatchXp,
 } from '../lib/oms-xp.js';
+import {
+    OMS_V2_BATTLE_PEER_VOTE_BUDGET,
+    buildPerSeasonBattleNumberMap,
+    computeBattlePeerVotingWindow,
+    evaluateBattlePeerVotingEligibility,
+    isValidOmsBattleFormat,
+    maskV2BattleJudgeFields,
+    maskV2DrawPreviewForZeroLeak,
+    normalizeOmsBattleFormat,
+    shouldHideV2JudgeIdentity,
+    validateBattlePeerVoteSplit,
+} from '../lib/oms-peer-voting.js';
 import {
     OMS_MOCK_EMAIL_SUFFIX,
     OMS_MOCK_USER_ID_PREFIX,
@@ -257,6 +271,7 @@ const omsNotifier = createOmsNotifier({
         sendRedemptionReviewed: sendOmsRedemptionReviewedEmail,
         sendJudgeBattleScheduled: sendOmsJudgeBattleScheduledEmail,
         sendJudgeBattleLink: sendOmsJudgeBattleLinkEmail,
+        sendJudgeBattleSubmission: sendOmsJudgeBattleSubmissionEmail,
         sendMemberAdded: sendOmsMemberAddedEmail,
     },
 });
@@ -379,13 +394,159 @@ async function finalizeOpenSessionById(
     });
 }
 
+async function autoFinalizeExpiredBattleVotes(seasonId: number): Promise<boolean> {
+    const now = new Date();
+    const expired = await db
+        .select({ id: schema.omsBattles.id })
+        .from(schema.omsBattles)
+        .where(
+            and(
+                eq(schema.omsBattles.seasonId, seasonId),
+                eq(schema.omsBattles.status, 'completed'),
+                lt(schema.omsBattles.peerVotingClosesAt, now),
+                isNull(schema.omsBattles.peerVotesFinalizedAt)
+            )
+        );
+
+    let finalizedAny = false;
+    for (const battle of expired) {
+        await finalizeBattlePeerVotesById(battle.id, { force: false });
+        finalizedAny = true;
+    }
+    return finalizedAny;
+}
+
+async function finalizeBattlePeerVotesById(
+    battleId: number,
+    options: { force: boolean }
+): Promise<
+    | {
+          ok: true;
+          memberATotalPoints: number;
+          memberBTotalPoints: number;
+          votesCount: number;
+          alreadyFinalized?: boolean;
+      }
+    | { error: string; statusCode: 400 | 404 | 409 }
+> {
+    return db.transaction(async (tx) => {
+        const [battle] = await tx
+            .select({
+                id: schema.omsBattles.id,
+                seasonId: schema.omsBattles.seasonId,
+                status: schema.omsBattles.status,
+                challengerMemberId: schema.omsBattles.challengerMemberId,
+                hostMemberId: schema.omsBattles.hostMemberId,
+                peerVotingOpensAt: schema.omsBattles.peerVotingOpensAt,
+                peerVotingClosesAt: schema.omsBattles.peerVotingClosesAt,
+                peerVotesFinalizedAt: schema.omsBattles.peerVotesFinalizedAt,
+            })
+            .from(schema.omsBattles)
+            .where(eq(schema.omsBattles.id, battleId))
+            .for('update');
+
+        if (!battle) return { error: 'Battle not found.', statusCode: 404 as const };
+        if (battle.peerVotesFinalizedAt) {
+            const [agg] = await tx
+                .select({
+                    memberATotalPoints: sql<number>`COALESCE(SUM(${schema.omsBattleVotes.memberAPoints}), 0)::int`,
+                    memberBTotalPoints: sql<number>`COALESCE(SUM(${schema.omsBattleVotes.memberBPoints}), 0)::int`,
+                    votesCount: sql<number>`COUNT(*)::int`,
+                })
+                .from(schema.omsBattleVotes)
+                .where(eq(schema.omsBattleVotes.battleId, battleId));
+            return {
+                ok: true as const,
+                memberATotalPoints: Number(agg?.memberATotalPoints ?? 0),
+                memberBTotalPoints: Number(agg?.memberBTotalPoints ?? 0),
+                votesCount: Number(agg?.votesCount ?? 0),
+                alreadyFinalized: true,
+            };
+        }
+        if (battle.status !== 'completed' || !battle.peerVotingOpensAt) {
+            return {
+                error: 'Peer voting is not open for this battle.',
+                statusCode: 400 as const,
+            };
+        }
+        if (
+            !options.force &&
+            battle.peerVotingClosesAt &&
+            battle.peerVotingClosesAt.getTime() > Date.now()
+        ) {
+            return {
+                error: 'The 48-hour peer voting window is still open.',
+                statusCode: 409 as const,
+            };
+        }
+
+        const [agg] = await tx
+            .select({
+                memberATotalPoints: sql<number>`COALESCE(SUM(${schema.omsBattleVotes.memberAPoints}), 0)::int`,
+                memberBTotalPoints: sql<number>`COALESCE(SUM(${schema.omsBattleVotes.memberBPoints}), 0)::int`,
+                votesCount: sql<number>`COUNT(*)::int`,
+            })
+            .from(schema.omsBattleVotes)
+            .where(eq(schema.omsBattleVotes.battleId, battleId));
+
+        const memberATotalPoints = Number(agg?.memberATotalPoints ?? 0);
+        const memberBTotalPoints = Number(agg?.memberBTotalPoints ?? 0);
+        const votesCount = Number(agg?.votesCount ?? 0);
+
+        const participantIds = [battle.challengerMemberId, battle.hostMemberId].filter(
+            (id): id is number => typeof id === 'number'
+        );
+        const participants =
+            participantIds.length > 0
+                ? await tx
+                      .select({
+                          id: schema.omsMembers.id,
+                          userId: schema.omsMembers.userId,
+                      })
+                      .from(schema.omsMembers)
+                      .where(inArray(schema.omsMembers.id, participantIds))
+                : [];
+
+        const memberAUserId =
+            participants.find((p) => p.id === battle.challengerMemberId)?.userId ?? null;
+        const memberBUserId =
+            participants.find((p) => p.id === battle.hostMemberId)?.userId ?? null;
+
+        const xpEntries = planV2BattlePeerXp({
+            battleId,
+            seasonId: battle.seasonId,
+            memberAUserId,
+            memberBUserId,
+            memberATotalPoints,
+            memberBTotalPoints,
+        });
+        if (xpEntries.length > 0) {
+            await tx.insert(schema.omsXpEntries).values(xpEntries).onConflictDoNothing();
+        }
+
+        await tx
+            .update(schema.omsBattles)
+            .set({ peerVotesFinalizedAt: new Date() })
+            .where(eq(schema.omsBattles.id, battleId));
+
+        return { ok: true as const, memberATotalPoints, memberBTotalPoints, votesCount };
+    });
+}
+
+function nonOrphanedXpCondition() {
+    return or(
+        isNotNull(schema.omsXpEntries.seasonId),
+        eq(schema.omsXpEntries.reason, 'reward_redemption')
+    );
+}
+
 async function getUserXpBalance(userId: string): Promise<number> {
     const [row] = await db
         .select({
             total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
         })
         .from(schema.omsXpEntries)
-        .where(eq(schema.omsXpEntries.userId, userId));
+        .where(and(eq(schema.omsXpEntries.userId, userId), nonOrphanedXpCondition()));
     return Number(row?.total ?? 0);
 }
 
@@ -513,7 +674,12 @@ async function loadSeasonLeaderboard(seasonId: number) {
                       totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
                   })
                   .from(schema.omsXpEntries)
-                  .where(inArray(schema.omsXpEntries.userId, memberUserIds))
+                  .where(
+                      and(
+                          inArray(schema.omsXpEntries.userId, memberUserIds),
+                          nonOrphanedXpCondition()
+                      )
+                  )
                   .groupBy(schema.omsXpEntries.userId)
             : Promise.resolve([]),
         db
@@ -538,6 +704,7 @@ async function loadSeasonLeaderboard(seasonId: number) {
             seasonXpByUserId: new Map(
                 seasonXpRows.map((row) => [row.userId, Number(row.totalXp ?? 0)])
             ),
+            hideJudgeCounts: shouldHideV2JudgeIdentity(season.flowVersion),
         }),
     };
 }
@@ -843,8 +1010,18 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     matchedSubNicheId: schema.omsBattles.matchedSubNicheId,
                     matchTier: schema.omsBattles.matchTier,
                     suggestedAt: schema.omsBattles.suggestedAt,
+                    battleFormat: schema.omsBattles.battleFormat,
                     sessionUrl: schema.omsBattles.sessionUrl,
                     sessionUrlUpdatedAt: schema.omsBattles.sessionUrlUpdatedAt,
+                    challengerSubmissionUrl: schema.omsBattles.challengerSubmissionUrl,
+                    challengerSubmissionNote: schema.omsBattles.challengerSubmissionNote,
+                    challengerSubmittedAt: schema.omsBattles.challengerSubmittedAt,
+                    hostSubmissionUrl: schema.omsBattles.hostSubmissionUrl,
+                    hostSubmissionNote: schema.omsBattles.hostSubmissionNote,
+                    hostSubmittedAt: schema.omsBattles.hostSubmittedAt,
+                    peerVotingOpensAt: schema.omsBattles.peerVotingOpensAt,
+                    peerVotingClosesAt: schema.omsBattles.peerVotingClosesAt,
+                    peerVotesFinalizedAt: schema.omsBattles.peerVotesFinalizedAt,
                     verificationStatus: schema.omsBattles.verificationStatus,
                     verificationNote: schema.omsBattles.verificationNote,
                     topic: schema.omsBattles.topic,
@@ -915,29 +1092,103 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     s.votingClosesAt.getTime() <= nowMs &&
                     s.pointsFinalizedAt === null
             );
+            const hasExpiredBattlePeerVoting = rawBattleRows.some(
+                (b) =>
+                    b.status === 'completed' &&
+                    b.peerVotingClosesAt !== null &&
+                    b.peerVotingClosesAt.getTime() <= nowMs &&
+                    b.peerVotesFinalizedAt === null
+            );
+            let finalizedSessions = false;
+            let finalizedBattleVotes = false;
             if (hasExpiredVotingSession) {
-                const finalized = await autoFinalizeExpiredOpenSessions(activeSeason.id).catch(
+                finalizedSessions = await autoFinalizeExpiredOpenSessions(activeSeason.id).catch(
                     () => false
                 );
-                if (finalized) {
-                    [openSessionRows, seasonXpEntryRows] = await Promise.all([
-                        db
-                            .select()
-                            .from(schema.omsOpenSessions)
-                            .where(eq(schema.omsOpenSessions.seasonId, activeSeason.id))
-                            .orderBy(asc(schema.omsOpenSessions.id)),
-                        db
-                            .select()
-                            .from(schema.omsXpEntries)
-                            .where(eq(schema.omsXpEntries.seasonId, activeSeason.id))
-                            .orderBy(asc(schema.omsXpEntries.createdAt)),
-                    ]);
-                }
+            }
+            if (hasExpiredBattlePeerVoting) {
+                finalizedBattleVotes = await autoFinalizeExpiredBattleVotes(activeSeason.id).catch(
+                    () => false
+                );
+            }
+            if (finalizedSessions || finalizedBattleVotes) {
+                const [refreshedSessions, refreshedBattles, refreshedXp] = await Promise.all([
+                    finalizedSessions
+                        ? db
+                              .select()
+                              .from(schema.omsOpenSessions)
+                              .where(eq(schema.omsOpenSessions.seasonId, activeSeason.id))
+                              .orderBy(asc(schema.omsOpenSessions.id))
+                        : Promise.resolve(openSessionRows),
+                    finalizedBattleVotes
+                        ? db
+                              .select({
+                                  id: schema.omsBattles.id,
+                                  seasonId: schema.omsBattles.seasonId,
+                                  pairingId: schema.omsBattles.pairingId,
+                                  challengerMemberId: schema.omsBattles.challengerMemberId,
+                                  hostMemberId: schema.omsBattles.hostMemberId,
+                                  judgeMemberId: schema.omsBattles.judgeMemberId,
+                                  legNumber: schema.omsBattles.legNumber,
+                                  matchedFocusId: schema.omsBattles.matchedFocusId,
+                                  matchedSubNicheId: schema.omsBattles.matchedSubNicheId,
+                                  matchTier: schema.omsBattles.matchTier,
+                                  suggestedAt: schema.omsBattles.suggestedAt,
+                                  battleFormat: schema.omsBattles.battleFormat,
+                                  sessionUrl: schema.omsBattles.sessionUrl,
+                                  sessionUrlUpdatedAt: schema.omsBattles.sessionUrlUpdatedAt,
+                                  challengerSubmissionUrl: schema.omsBattles.challengerSubmissionUrl,
+                                  challengerSubmissionNote: schema.omsBattles.challengerSubmissionNote,
+                                  challengerSubmittedAt: schema.omsBattles.challengerSubmittedAt,
+                                  hostSubmissionUrl: schema.omsBattles.hostSubmissionUrl,
+                                  hostSubmissionNote: schema.omsBattles.hostSubmissionNote,
+                                  hostSubmittedAt: schema.omsBattles.hostSubmittedAt,
+                                  peerVotingOpensAt: schema.omsBattles.peerVotingOpensAt,
+                                  peerVotingClosesAt: schema.omsBattles.peerVotingClosesAt,
+                                  peerVotesFinalizedAt: schema.omsBattles.peerVotesFinalizedAt,
+                                  verificationStatus: schema.omsBattles.verificationStatus,
+                                  verificationNote: schema.omsBattles.verificationNote,
+                                  topic: schema.omsBattles.topic,
+                                  category: schema.omsBattles.category,
+                                  topicStatus: schema.omsBattles.topicStatus,
+                                  topicApprovedBy: schema.omsBattles.topicApprovedBy,
+                                  scheduledAt: schema.omsBattles.scheduledAt,
+                                  rescheduleCount: schema.omsBattles.rescheduleCount,
+                                  status: schema.omsBattles.status,
+                                  forfeitedByMemberId: schema.omsBattles.forfeitedByMemberId,
+                                  winnerMemberId: schema.omsBattles.winnerMemberId,
+                                  memberAAvgScore: schema.omsBattles.memberAAvgScore,
+                                  memberBAvgScore: schema.omsBattles.memberBAvgScore,
+                                  completedAt: schema.omsBattles.completedAt,
+                                  pairingMemberAId: schema.omsPairings.memberAId,
+                                  pairingMemberBId: schema.omsPairings.memberBId,
+                                  pairingTopicPickerId: schema.omsPairings.topicPickerId,
+                              })
+                              .from(schema.omsBattles)
+                              .leftJoin(
+                                  schema.omsPairings,
+                                  eq(schema.omsBattles.pairingId, schema.omsPairings.id)
+                              )
+                              .where(eq(schema.omsBattles.seasonId, activeSeason.id))
+                              .orderBy(asc(schema.omsBattles.id))
+                        : Promise.resolve(rawBattleRows),
+                    db
+                        .select()
+                        .from(schema.omsXpEntries)
+                        .where(eq(schema.omsXpEntries.seasonId, activeSeason.id))
+                        .orderBy(asc(schema.omsXpEntries.createdAt)),
+                ]);
+                openSessionRows = refreshedSessions;
+                rawBattleRows = refreshedBattles;
+                seasonXpEntryRows = refreshedXp;
             }
         }
 
-        const battleRows = rawBattleRows.map((b) => ({
+        const battleNumberById = buildPerSeasonBattleNumberMap(rawBattleRows);
+        const battleRows = rawBattleRows.map((b, idx) => ({
             ...b,
+            battleNumber: battleNumberById.get(b.id) ?? idx + 1,
+            battleFormat: normalizeOmsBattleFormat(b.battleFormat),
             memberAId: b.pairingMemberAId ?? b.challengerMemberId ?? 0,
             memberBId: b.pairingMemberBId ?? b.hostMemberId ?? 0,
             topicPickerId: b.pairingTopicPickerId ?? b.challengerMemberId ?? 0,
@@ -991,6 +1242,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             sessionVoteAggRows,
             myVoteRows,
             dialogueParticipantRows,
+            battleVoteAggRows,
+            myBattleVoteRows,
         ] = await Promise.all([
             battleIds.length > 0
                 ? db
@@ -1024,7 +1277,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                           judgeName: schema.omsMembers.displayName,
                       })
                       .from(schema.omsScores)
-                      .innerJoin(
+                      .leftJoin(
                           schema.omsMembers,
                           eq(schema.omsScores.judgeMemberId, schema.omsMembers.id)
                       )
@@ -1037,7 +1290,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                           totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
                       })
                       .from(schema.omsXpEntries)
-                      .where(inArray(schema.omsXpEntries.userId, xpLookupUserIds))
+                      .where(
+                          and(
+                              inArray(schema.omsXpEntries.userId, xpLookupUserIds),
+                              nonOrphanedXpCondition()
+                          )
+                      )
                       .groupBy(schema.omsXpEntries.userId)
                 : Promise.resolve([]),
             openSessionIds.length > 0
@@ -1072,6 +1330,34 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       .from(schema.omsOpenDialogueParticipants)
                       .where(
                           inArray(schema.omsOpenDialogueParticipants.dialogueId, openDialogueIds)
+                      )
+                : Promise.resolve([]),
+            isV2Season && battleIds.length > 0
+                ? db
+                      .select({
+                          battleId: schema.omsBattleVotes.battleId,
+                          memberATotalPoints: sql<number>`COALESCE(SUM(${schema.omsBattleVotes.memberAPoints}), 0)::int`,
+                          memberBTotalPoints: sql<number>`COALESCE(SUM(${schema.omsBattleVotes.memberBPoints}), 0)::int`,
+                          votesCount: sql<number>`COUNT(*)::int`,
+                      })
+                      .from(schema.omsBattleVotes)
+                      .where(inArray(schema.omsBattleVotes.battleId, battleIds))
+                      .groupBy(schema.omsBattleVotes.battleId)
+                : Promise.resolve([]),
+            isV2Season && battleIds.length > 0 && currentMember
+                ? db
+                      .select({
+                          battleId: schema.omsBattleVotes.battleId,
+                          memberAPoints: schema.omsBattleVotes.memberAPoints,
+                          memberBPoints: schema.omsBattleVotes.memberBPoints,
+                          note: schema.omsBattleVotes.note,
+                      })
+                      .from(schema.omsBattleVotes)
+                      .where(
+                          and(
+                              inArray(schema.omsBattleVotes.battleId, battleIds),
+                              eq(schema.omsBattleVotes.voterMemberId, currentMember.id)
+                          )
                       )
                 : Promise.resolve([]),
         ]);
@@ -1137,6 +1423,27 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             participants: participantsByDialogueId.get(d.id) ?? [],
         }));
 
+        const battleVoteAggByBattleId = new Map(
+            battleVoteAggRows.map((r) => [
+                r.battleId,
+                {
+                    memberATotalPoints: Number(r.memberATotalPoints ?? 0),
+                    memberBTotalPoints: Number(r.memberBTotalPoints ?? 0),
+                    votesCount: Number(r.votesCount ?? 0),
+                },
+            ])
+        );
+        const myBattleVoteByBattleId = new Map(
+            myBattleVoteRows.map((r) => [
+                r.battleId,
+                {
+                    memberAPoints: r.memberAPoints,
+                    memberBPoints: r.memberBPoints,
+                    note: r.note,
+                },
+            ])
+        );
+
         const battleById = new Map(battleRows.map((b) => [b.id, b]));
         const openSessionById = new Map(openSessionRows.map((s) => [s.id, s]));
         const openDialogueById = new Map(openDialogueRows.map((d) => [d.id, d]));
@@ -1145,12 +1452,11 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const eventBreakdownByUserId = new Map<string, OmsLeaderboardEventItem[]>();
         for (const entry of seasonXpEntryRows) {
             if (entry.reason === 'reward_redemption') continue;
-            // Hide mid-season judge entries from non-admins until season finishes
+            // Strict zero-leak: mask mid-season judge entries for everyone (including admins) on v2 seasons
             if (
                 isV2Season &&
                 entry.reason === 'battle_judge' &&
-                activeSeason.status !== 'completed' &&
-                !isAdmin
+                activeSeason.status !== 'completed'
             ) {
                 continue;
             }
@@ -1167,15 +1473,26 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     mA && userMember && mA.id === userMember.id
                         ? mB?.displayName
                         : mA?.displayName;
+                const battleTag = battle ? `Battle #${battle.battleNumber}` : 'Battle';
                 label =
                     entry.reason === 'battle_win'
                         ? opp
-                            ? `Battle win vs ${opp}`
-                            : 'Battle win'
+                            ? `${battleTag} win vs ${opp}`
+                            : `${battleTag} win`
                         : opp
-                          ? `Battle vs ${opp}`
-                          : 'Battle participation';
+                          ? `${battleTag} vs ${opp}`
+                          : `${battleTag} participation`;
                 meta = battle?.topic ?? null;
+            } else if (entry.reason === 'battle_peer') {
+                stage = 'battle';
+                const battle = entry.battleId ? battleById.get(entry.battleId) : undefined;
+                const agg = entry.battleId ? battleVoteAggByBattleId.get(entry.battleId) : undefined;
+                label = battle
+                    ? `Peer votes — Battle #${battle.battleNumber}`
+                    : 'Battle peer votes';
+                meta = agg
+                    ? `${agg.votesCount} anonymous voter${agg.votesCount === 1 ? '' : 's'}`
+                    : battle?.topic ?? null;
             } else if (entry.reason === 'battle_judge') {
                 stage = 'judge_bonus';
                 label = isV2Season ? 'End-of-season judge bonus' : 'Battle judged';
@@ -1216,6 +1533,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             eventBreakdownByUserId.set(entry.userId, list);
         }
 
+        const hideJudgeIdentity = shouldHideV2JudgeIdentity(activeSeason.flowVersion);
+        const nowForPeerVoting = new Date();
         const enrichedBattles = battleRows.map((b) => {
             const assignedJudges = judgesByBattleId.get(b.id) ?? [];
             const v2JudgeMember =
@@ -1238,7 +1557,6 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             const isAssignedJudge = Boolean(
                 currentMember && fullJudges.some((j) => j.judgeMemberId === currentMember.id)
             );
-            const hideJudgeIdentity = isV2Season && !isAdmin;
 
             const judges = hideJudgeIdentity ? [] : fullJudges;
             const rawScores = scoresByBattleId.get(b.id) ?? [];
@@ -1251,12 +1569,37 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                               judgeMemberId: 0,
                               judgeName: 'Anonymous Judge',
                           }
-                        : rest
+                        : {
+                              ...rest,
+                              judgeMemberId: rest.judgeMemberId ?? 0,
+                              judgeName: rest.judgeName ?? 'Admin Judge',
+                          }
                 );
+
+            const peerAgg = battleVoteAggByBattleId.get(b.id) ?? {
+                memberATotalPoints: 0,
+                memberBTotalPoints: 0,
+                votesCount: 0,
+            };
+            const myPeerVote = myBattleVoteByBattleId.get(b.id) ?? null;
+            const peerElig = evaluateBattlePeerVotingEligibility({
+                flowVersion: activeSeason.flowVersion,
+                battleStatus: b.status,
+                memberAId: b.memberAId,
+                memberBId: b.memberBId,
+                voterMemberId: currentMember?.id ?? null,
+                hasVoted: Boolean(myPeerVote),
+                opensAt: b.peerVotingOpensAt,
+                closesAt: b.peerVotingClosesAt,
+                finalizedAt: b.peerVotesFinalizedAt,
+                now: nowForPeerVoting,
+            });
+            const revealPeerTotals = Boolean(b.peerVotesFinalizedAt) || isAdmin;
 
             return {
                 ...b,
                 judgeMemberId: hideJudgeIdentity ? null : b.judgeMemberId,
+                topicApprovedBy: hideJudgeIdentity ? null : b.topicApprovedBy,
                 isAssignedJudge,
                 judgeAssigned: fullJudges.length > 0,
                 memberA: memberById.get(b.memberAId) ?? null,
@@ -1264,6 +1607,20 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 topicPicker: memberById.get(b.topicPickerId) ?? null,
                 judges,
                 scores,
+                peerVoting: isV2Season
+                    ? {
+                          opensAt: b.peerVotingOpensAt,
+                          closesAt: b.peerVotingClosesAt,
+                          finalizedAt: b.peerVotesFinalizedAt,
+                          maxBudget: OMS_V2_BATTLE_PEER_VOTE_BUDGET,
+                          votesCount: peerAgg.votesCount,
+                          memberATotalPoints: revealPeerTotals ? peerAgg.memberATotalPoints : null,
+                          memberBTotalPoints: revealPeerTotals ? peerAgg.memberBTotalPoints : null,
+                          myVote: myPeerVote,
+                          canVote: peerElig.canVote,
+                          isWindowOpen: peerElig.isWindowOpen,
+                      }
+                    : null,
             };
         });
 
@@ -1274,10 +1631,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             xpTotalByUserId: xpMap,
             seasonXpByUserId: seasonXpMap,
             eventBreakdownByUserId,
-            hideJudgeCounts: isV2Season && !isAdmin && activeSeason.status !== 'completed',
+            hideJudgeCounts: hideJudgeIdentity,
         });
 
-        const awards = computeSeasonAwards(leaderboard, episodes);
+        const rawAwards = computeSeasonAwards(leaderboard, episodes);
+        const awards = hideJudgeIdentity
+            ? { ...rawAwards, bestJudge: null }
+            : rawAwards;
 
         return reply.send({
             seasons: allSeasons,
@@ -2565,17 +2925,21 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             });
 
             const memberNameById = new Map(memberRows.map((m) => [m.memberId, m.displayName]));
-            return reply.send({
-                ok: true,
-                stats: result.stats,
-                warnings: result.warnings,
-                memberSummaries: result.memberSummaries,
+            const maskedPreview = maskV2DrawPreviewForZeroLeak({
                 battles: result.battles.map((b) => ({
                     ...b,
                     challengerName: memberNameById.get(b.challengerMemberId) ?? `#${b.challengerMemberId}`,
                     hostName: memberNameById.get(b.hostMemberId) ?? `#${b.hostMemberId}`,
-                    judgeName: b.judgeMemberId ? memberNameById.get(b.judgeMemberId) ?? null : null,
+                    judgeName: null,
                 })),
+                memberSummaries: result.memberSummaries,
+            });
+            return reply.send({
+                ok: true,
+                stats: result.stats,
+                warnings: result.warnings,
+                memberSummaries: maskedPreview.memberSummaries,
+                battles: maskedPreview.battles,
             });
         }
     );
@@ -3573,6 +3937,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 topic?: string;
                 category?: string;
                 scheduledAt?: string;
+                battleFormat?: string;
             };
 
             const topic = (body.topic ?? '').trim();
@@ -3583,6 +3948,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             if (!OMS_CATEGORY_IDS.includes(category)) {
                 return reply.code(400).send({ error: 'Invalid topic category.' });
             }
+            if (body.battleFormat !== undefined && !isValidOmsBattleFormat(body.battleFormat)) {
+                return reply
+                    .code(400)
+                    .send({ error: 'battleFormat must be "live_session" or "submission".' });
+            }
+            const nextBattleFormat =
+                body.battleFormat !== undefined ? body.battleFormat : undefined;
 
             let parsedScheduledAt: Date | undefined;
             if (body.scheduledAt) {
@@ -3645,6 +4017,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         category,
                         topicStatus: 'submitted',
                         topicApprovedBy: null,
+                        ...(nextBattleFormat ? { battleFormat: nextBattleFormat } : {}),
                         ...(parsedScheduledAt ? { scheduledAt: parsedScheduledAt } : {}),
                     })
                     .where(eq(schema.omsBattles.id, battleId))
@@ -3724,7 +4097,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('battle-topic-submitted');
-            return reply.send({ battle: updated });
+            return reply.send({ battle: maskV2BattleJudgeFields(updated, battleMeta.flowVersion) });
         }
     );
 
@@ -3849,7 +4222,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('battle-topic-approved');
-            return reply.send({ battle: updated });
+            return reply.send({ battle: maskV2BattleJudgeFields(updated, battle.flowVersion) });
         }
     );
 
@@ -3964,7 +4337,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('battle-topic-changes-requested');
-            return reply.send({ battle: updated });
+            return reply.send({ battle: maskV2BattleJudgeFields(updated, battle.flowVersion) });
         }
     );
 
@@ -4094,6 +4467,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     updated,
                     judgeUserId:
                         battle.flowVersion === 2 ? (v2JudgeRows[0]?.userId ?? null) : null,
+                    flowVersion: battle.flowVersion,
                     challengerName,
                     hostName,
                     topic: battle.topic,
@@ -4123,7 +4497,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('battle-scheduled');
-            return reply.send({ battle: result.updated });
+            return reply.send({
+                battle: maskV2BattleJudgeFields(result.updated, result.flowVersion),
+            });
         }
     );
 
@@ -4227,6 +4603,237 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
     );
 
+    // ─── Battle Format (Live Session vs. Submission) ──────────────────────────
+    instance.patch<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/format',
+        { preHandler: requireOmsAccess },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = parsePositiveIntId(req.params.id);
+            if (!battleId) return reply.code(400).send({ error: 'Invalid battle id.' });
+
+            const body = (req.body || {}) as { battleFormat?: string };
+            if (!isValidOmsBattleFormat(body.battleFormat)) {
+                return reply
+                    .code(400)
+                    .send({ error: 'battleFormat must be "live_session" or "submission".' });
+            }
+
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    status: schema.omsBattles.status,
+                    seasonStatus: schema.omsSeasons.status,
+                    challengerMemberId: schema.omsBattles.challengerMemberId,
+                    hostMemberId: schema.omsBattles.hostMemberId,
+                    judgeMemberId: schema.omsBattles.judgeMemberId,
+                    pairingMemberAId: schema.omsPairings.memberAId,
+                    pairingMemberBId: schema.omsPairings.memberBId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
+                .leftJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
+            if (isSeasonCompleted(battle.seasonStatus)) {
+                return reply.code(400).send({ error: 'Season is completed. Battle format is locked.' });
+            }
+            if (battle.status !== 'scheduled') {
+                return reply.code(400).send({ error: 'Battle is already finished.' });
+            }
+
+            const memberAId = battle.pairingMemberAId ?? battle.challengerMemberId;
+            const memberBId = battle.pairingMemberBId ?? battle.hostMemberId;
+            const allowedMemberIds = [memberAId, memberBId, battle.judgeMemberId].filter(
+                (id): id is number => typeof id === 'number'
+            );
+            const allowedMembers =
+                allowedMemberIds.length > 0
+                    ? await db
+                          .select({ userId: schema.omsMembers.userId })
+                          .from(schema.omsMembers)
+                          .where(inArray(schema.omsMembers.id, allowedMemberIds))
+                    : [];
+
+            const isAuthorized =
+                isOmsAdminUser(user) || allowedMembers.some((m) => m.userId === user.id);
+            if (!isAuthorized) {
+                return reply.code(403).send({
+                    error: 'Only battle participants, the assigned judge, or an admin can change the battle format.',
+                });
+            }
+
+            await db
+                .update(schema.omsBattles)
+                .set({ battleFormat: body.battleFormat })
+                .where(eq(schema.omsBattles.id, battleId));
+
+            broadcastOmsUpdate('battle-format-updated');
+            return reply.send({ ok: true, battleFormat: body.battleFormat });
+        }
+    );
+
+    // ─── Battle Participant Submissions (notifies anonymous judge privately) ──
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/submission',
+        { preHandler: requireOmsAccess },
+        async (req, reply) => {
+            const user = getAuthUser(req);
+            const battleId = parsePositiveIntId(req.params.id);
+            if (!battleId) return reply.code(400).send({ error: 'Invalid battle id.' });
+
+            const body = (req.body || {}) as {
+                submissionUrl?: string;
+                note?: string;
+                side?: 'challenger' | 'host';
+            };
+            const rawUrl = typeof body.submissionUrl === 'string' ? body.submissionUrl.trim() : '';
+            const validatedUrl = rawUrl ? validateHttpUrl(rawUrl) : null;
+            if (!validatedUrl) {
+                return reply
+                    .code(400)
+                    .send({ error: 'A valid http(s) submission URL is required.' });
+            }
+            const note = typeof body.note === 'string' ? body.note.trim().slice(0, 1000) : '';
+
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    status: schema.omsBattles.status,
+                    topic: schema.omsBattles.topic,
+                    seasonStatus: schema.omsSeasons.status,
+                    isClosedTest: schema.omsSeasons.isClosedTest,
+                    challengerMemberId: schema.omsBattles.challengerMemberId,
+                    hostMemberId: schema.omsBattles.hostMemberId,
+                    judgeMemberId: schema.omsBattles.judgeMemberId,
+                    challengerSubmissionUrl: schema.omsBattles.challengerSubmissionUrl,
+                    hostSubmissionUrl: schema.omsBattles.hostSubmissionUrl,
+                    pairingMemberAId: schema.omsPairings.memberAId,
+                    pairingMemberBId: schema.omsPairings.memberBId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
+                .leftJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
+            if (isSeasonCompleted(battle.seasonStatus)) {
+                return reply.code(400).send({ error: 'Season is completed. Submissions are locked.' });
+            }
+            if (battle.status !== 'scheduled') {
+                return reply.code(400).send({ error: 'Battle is already finished.' });
+            }
+
+            const memberAId = battle.pairingMemberAId ?? battle.challengerMemberId;
+            const memberBId = battle.pairingMemberBId ?? battle.hostMemberId;
+            const pIds = [memberAId, memberBId].filter((id): id is number => typeof id === 'number');
+            const participants =
+                pIds.length > 0
+                    ? await db
+                          .select({
+                              id: schema.omsMembers.id,
+                              userId: schema.omsMembers.userId,
+                              displayName: schema.omsMembers.displayName,
+                          })
+                          .from(schema.omsMembers)
+                          .where(inArray(schema.omsMembers.id, pIds))
+                    : [];
+
+            const challenger = participants.find((p) => p.id === memberAId);
+            const host = participants.find((p) => p.id === memberBId);
+            const isAdmin = isOmsAdminUser(user);
+
+            let side: 'challenger' | 'host' | null = null;
+            if (challenger?.userId === user.id) {
+                side = 'challenger';
+            } else if (host?.userId === user.id) {
+                side = 'host';
+            } else if (isAdmin && (body.side === 'challenger' || body.side === 'host')) {
+                side = body.side;
+            }
+
+            if (!side) {
+                return reply.code(403).send({
+                    error: isAdmin
+                        ? 'Specify side ("challenger" or "host") when submitting on behalf of a participant.'
+                        : 'Only battle participants can submit an entry.',
+                });
+            }
+
+            const now = new Date();
+            const updatePatch =
+                side === 'challenger'
+                    ? {
+                          battleFormat: 'submission' as const,
+                          challengerSubmissionUrl: validatedUrl,
+                          challengerSubmissionNote: note || null,
+                          challengerSubmittedAt: now,
+                      }
+                    : {
+                          battleFormat: 'submission' as const,
+                          hostSubmissionUrl: validatedUrl,
+                          hostSubmissionNote: note || null,
+                          hostSubmittedAt: now,
+                      };
+
+            await db
+                .update(schema.omsBattles)
+                .set(updatePatch)
+                .where(eq(schema.omsBattles.id, battleId));
+
+            const bothSubmitted =
+                side === 'challenger'
+                    ? Boolean(battle.hostSubmissionUrl)
+                    : Boolean(battle.challengerSubmissionUrl);
+
+            let judgeNotified = false;
+            if (battle.judgeMemberId) {
+                const [judgeMember] = await db
+                    .select({ userId: schema.omsMembers.userId })
+                    .from(schema.omsMembers)
+                    .where(eq(schema.omsMembers.id, battle.judgeMemberId))
+                    .limit(1);
+                if (judgeMember?.userId) {
+                    const submittedByName =
+                        side === 'challenger'
+                            ? (challenger?.displayName ?? 'Challenger')
+                            : (host?.displayName ?? 'Host');
+                    await omsNotifier
+                        .notifyJudgeBattleSubmission({
+                            judgeUserId: judgeMember.userId,
+                            challengerName: challenger?.displayName ?? 'Challenger',
+                            hostName: host?.displayName ?? 'Host',
+                            submittedByName,
+                            submittedSide: side,
+                            topic: battle.topic,
+                            submissionUrl: validatedUrl,
+                            note: note || null,
+                            bothSubmitted,
+                            skipEmail: Boolean(battle.isClosedTest),
+                        })
+                        .catch((err) => {
+                            console.error('Failed to notify anonymous judge of submission:', err);
+                        });
+                    judgeNotified = true;
+                }
+            }
+
+            broadcastOmsUpdate('battle-submission-posted');
+            return reply.send({
+                ok: true,
+                side,
+                submissionUrl: validatedUrl,
+                note: note || null,
+                submittedAt: now.toISOString(),
+                bothSubmitted,
+                judgeNotified,
+            });
+        }
+    );
+
     // ─── Judging, Scores, Results & Forfeits ──────────────────────────────────
     const handleSubmitBattleScore = createSubmitBattleScoreHandler({
         findBattleContext: async (battleId) => {
@@ -4301,8 +4908,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                                 set: { memberAScore, memberBScore, feedback },
                             });
                     },
-                    listBattleScores: async (battleId) =>
-                        tx
+                    listBattleScores: async (battleId) => {
+                        const rows = await tx
                             .select({
                                 judgeMemberId: schema.omsScores.judgeMemberId,
                                 memberAScore: schema.omsScores.memberAScore,
@@ -4310,7 +4917,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                                 feedback: schema.omsScores.feedback,
                             })
                             .from(schema.omsScores)
-                            .where(eq(schema.omsScores.battleId, battleId)),
+                            .where(eq(schema.omsScores.battleId, battleId));
+                        return rows.map((row) => ({
+                            ...row,
+                            judgeMemberId: row.judgeMemberId ?? 0,
+                        }));
+                    },
                     finalizeBattle: async ({
                         battleId,
                         memberAAvgScore,
@@ -4370,14 +4982,18 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         // v2 winner-takes-all, single anonymous judge, irreversible scoring, zero instant judge XP.
         const user = getAuthUser(req);
+        const isAdmin = isOmsAdminUser(user);
         if (isSeasonCompleted(meta.seasonStatus)) {
             return reply.code(400).send({ error: 'Season is completed. Scoring is locked.' });
         }
         if (meta.status !== 'scheduled') {
             return reply.code(409).send({ error: 'Battle is already scored. Points cannot be reversed.' });
         }
-        if (!meta.challengerMemberId || !meta.hostMemberId || !meta.judgeMemberId) {
-            return reply.code(400).send({ error: 'Battle is missing participant or judge assignment.' });
+        if (!meta.challengerMemberId || !meta.hostMemberId) {
+            return reply.code(400).send({ error: 'Battle is missing participant assignment.' });
+        }
+        if (!meta.judgeMemberId && !(meta.isClosedTest && isAdmin)) {
+            return reply.code(400).send({ error: 'Battle is missing judge assignment.' });
         }
 
         const body = (req.body || {}) as {
@@ -4408,16 +5024,16 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             return reply.code(400).send({ error: 'Short feedback is required.' });
         }
 
-        const [judgeMember] = await db
-            .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
-            .from(schema.omsMembers)
-            .where(eq(schema.omsMembers.id, meta.judgeMemberId))
-            .limit(1);
+        const [judgeMember] = meta.judgeMemberId
+            ? await db
+                  .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
+                  .from(schema.omsMembers)
+                  .where(eq(schema.omsMembers.id, meta.judgeMemberId))
+                  .limit(1)
+            : [];
 
         const isAssignedJudge = Boolean(judgeMember && judgeMember.userId === user.id);
-        const isAdmin = isOmsAdminUser(user);
         if (
-            !judgeMember ||
             !canAdminScoreV2BattleInClosedTest({
                 isClosedTest: meta.isClosedTest,
                 isAdmin,
@@ -4429,6 +5045,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         const winnerMemberId =
             memberAScore > memberBScore ? meta.challengerMemberId : meta.hostMemberId;
+        const votingWindow = computeBattlePeerVotingWindow();
 
         const txResult = await db.transaction(async (tx) => {
             const [locked] = await tx
@@ -4442,12 +5059,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
             await tx.insert(schema.omsScores).values({
                 battleId,
-                judgeMemberId: judgeMember.id,
+                judgeMemberId: judgeMember?.id ?? null,
                 memberAScore,
                 memberBScore,
                 feedback,
             });
 
+            const now = new Date();
             await tx
                 .update(schema.omsBattles)
                 .set({
@@ -4455,9 +5073,11 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     memberAAvgScore: memberAScore,
                     memberBAvgScore: memberBScore,
                     winnerMemberId,
-                    completedAt: new Date(),
+                    completedAt: now,
                     verificationStatus: 'verified',
-                    verifiedAt: new Date(),
+                    verifiedAt: now,
+                    peerVotingOpensAt: votingWindow.opensAt,
+                    peerVotingClosesAt: votingWindow.closesAt,
                 })
                 .where(eq(schema.omsBattles.id, battleId));
 
@@ -4512,6 +5132,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             memberBAvgScore: memberBScore,
             winnerMemberId,
             isTie: false,
+            peerVotingOpensAt: votingWindow.opensAt.toISOString(),
+            peerVotingClosesAt: votingWindow.closesAt.toISOString(),
         });
     }
 
@@ -4525,6 +5147,170 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         '/api/oms/battles/:id/score',
         { preHandler: requireAuth },
         handleSubmitBattleScoreDispatch
+    );
+
+    // ─── Option 1: 10 XP Split-Budget Peer Battle Voting (48h, irreversible) ─
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/vote',
+        { preHandler: requireOmsAccess },
+        async (req, reply) => {
+            const battleId = parsePositiveIntId(req.params.id);
+            if (!battleId) return reply.code(400).send({ error: 'Invalid battle id.' });
+            const user = getAuthUser(req);
+
+            const body = (req.body || {}) as {
+                memberAPoints?: number;
+                memberBPoints?: number;
+                note?: string;
+                voterMemberId?: number;
+            };
+            const splitCheck = validateBattlePeerVoteSplit(
+                body.memberAPoints,
+                body.memberBPoints
+            );
+            if (!splitCheck.ok) {
+                return reply.code(400).send({ error: splitCheck.error });
+            }
+            const note = typeof body.note === 'string' ? body.note.trim().slice(0, 300) : '';
+
+            const [battle] = await db
+                .select({
+                    id: schema.omsBattles.id,
+                    seasonId: schema.omsBattles.seasonId,
+                    flowVersion: schema.omsSeasons.flowVersion,
+                    isClosedTest: schema.omsSeasons.isClosedTest,
+                    status: schema.omsBattles.status,
+                    challengerMemberId: schema.omsBattles.challengerMemberId,
+                    hostMemberId: schema.omsBattles.hostMemberId,
+                    peerVotingOpensAt: schema.omsBattles.peerVotingOpensAt,
+                    peerVotingClosesAt: schema.omsBattles.peerVotingClosesAt,
+                    peerVotesFinalizedAt: schema.omsBattles.peerVotesFinalizedAt,
+                    pairingMemberAId: schema.omsPairings.memberAId,
+                    pairingMemberBId: schema.omsPairings.memberBId,
+                })
+                .from(schema.omsBattles)
+                .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
+                .leftJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+                .where(eq(schema.omsBattles.id, battleId))
+                .limit(1);
+
+            if (!battle) return reply.code(404).send({ error: 'Battle not found.' });
+            if (battle.flowVersion !== 2) {
+                return reply
+                    .code(400)
+                    .send({ error: 'Peer battle voting is only available on v2 seasons.' });
+            }
+            if (battle.status !== 'completed' || !battle.peerVotingOpensAt) {
+                return reply
+                    .code(400)
+                    .send({ error: 'Peer voting opens once the battle is scored.' });
+            }
+            if (battle.peerVotesFinalizedAt) {
+                return reply
+                    .code(409)
+                    .send({ error: 'Peer voting has already been finalized for this battle.' });
+            }
+            if (battle.peerVotingClosesAt && battle.peerVotingClosesAt.getTime() <= Date.now()) {
+                await finalizeBattlePeerVotesById(battleId, { force: false }).catch(() => {});
+                return reply
+                    .code(409)
+                    .send({ error: 'The 48-hour peer voting window has closed.' });
+            }
+
+            const memberAId = battle.pairingMemberAId ?? battle.challengerMemberId ?? 0;
+            const memberBId = battle.pairingMemberBId ?? battle.hostMemberId ?? 0;
+            const isAdmin = isOmsAdminUser(user);
+
+            let voterMemberId: number | null = null;
+            if (
+                battle.isClosedTest &&
+                isAdmin &&
+                typeof body.voterMemberId === 'number' &&
+                Number.isInteger(body.voterMemberId) &&
+                body.voterMemberId > 0
+            ) {
+                const [proxyVoter] = await db
+                    .select({ id: schema.omsMembers.id })
+                    .from(schema.omsMembers)
+                    .where(
+                        and(
+                            eq(schema.omsMembers.seasonId, battle.seasonId),
+                            eq(schema.omsMembers.id, body.voterMemberId)
+                        )
+                    )
+                    .limit(1);
+                if (!proxyVoter) {
+                    return reply.code(404).send({ error: 'Selected tester member not found in season.' });
+                }
+                voterMemberId = proxyVoter.id;
+            } else {
+                const [voterMember] = await db
+                    .select({ id: schema.omsMembers.id })
+                    .from(schema.omsMembers)
+                    .where(
+                        and(
+                            eq(schema.omsMembers.seasonId, battle.seasonId),
+                            eq(schema.omsMembers.userId, user.id)
+                        )
+                    )
+                    .limit(1);
+                voterMemberId = voterMember?.id ?? null;
+            }
+
+            if (!voterMemberId) {
+                return reply
+                    .code(403)
+                    .send({ error: 'Only seated season members can cast peer votes.' });
+            }
+            if (voterMemberId === memberAId || voterMemberId === memberBId) {
+                return reply
+                    .code(403)
+                    .send({ error: 'Battle participants cannot vote on their own battle.' });
+            }
+
+            const inserted = await db
+                .insert(schema.omsBattleVotes)
+                .values({
+                    battleId,
+                    voterMemberId,
+                    memberAPoints: splitCheck.memberAPoints,
+                    memberBPoints: splitCheck.memberBPoints,
+                    note: note || null,
+                })
+                .onConflictDoNothing()
+                .returning({ id: schema.omsBattleVotes.id });
+
+            if (inserted.length === 0) {
+                return reply.code(409).send({
+                    error: 'You have already voted on this battle. Votes are irreversible.',
+                });
+            }
+
+            broadcastOmsUpdate('battle-peer-vote');
+            return reply.send({
+                ok: true,
+                memberAPoints: splitCheck.memberAPoints,
+                memberBPoints: splitCheck.memberBPoints,
+            });
+        }
+    );
+
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/battles/:id/votes/finalize',
+        { preHandler: requireOmsAccess },
+        async (req, reply) => {
+            const battleId = parsePositiveIntId(req.params.id);
+            if (!battleId) return reply.code(400).send({ error: 'Invalid battle id.' });
+            const user = getAuthUser(req);
+            const result = await finalizeBattlePeerVotesById(battleId, {
+                force: isOmsAdminUser(user),
+            });
+            if ('error' in result) {
+                return reply.code(result.statusCode).send({ error: result.error });
+            }
+            broadcastOmsUpdate('battle-peer-votes-finalized');
+            return reply.send(result);
+        }
     );
 
     // ─── Stage 2: Open Sessions (48h anonymous 0–20 XP voting, irreversible) ─
@@ -5273,15 +6059,68 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     // ─── XP Ledger & Rewards ──────────────────────────────────────────────────
     async function handleGetMyXp(req: FastifyRequest, reply: FastifyReply) {
         const user = getAuthUser(req);
-        const [balance, entries] = await Promise.all([
+        const [balance, rawEntries] = await Promise.all([
             getUserXpBalance(user.id),
             db
                 .select()
                 .from(schema.omsXpEntries)
-                .where(eq(schema.omsXpEntries.userId, user.id))
+                .where(
+                    and(
+                        eq(schema.omsXpEntries.userId, user.id),
+                        nonOrphanedXpCondition()
+                    )
+                )
                 .orderBy(desc(schema.omsXpEntries.createdAt))
                 .limit(50),
         ]);
+
+        const referencedSeasonIds = Array.from(
+            new Set(
+                rawEntries
+                    .map((e) => e.seasonId)
+                    .filter((id): id is number => typeof id === 'number')
+            )
+        );
+
+        const [seasonMetaRows, seasonBattleRows] =
+            referencedSeasonIds.length > 0
+                ? await Promise.all([
+                      db
+                          .select({
+                              id: schema.omsSeasons.id,
+                              flowVersion: schema.omsSeasons.flowVersion,
+                              status: schema.omsSeasons.status,
+                          })
+                          .from(schema.omsSeasons)
+                          .where(inArray(schema.omsSeasons.id, referencedSeasonIds)),
+                      db
+                          .select({
+                              id: schema.omsBattles.id,
+                              seasonId: schema.omsBattles.seasonId,
+                          })
+                          .from(schema.omsBattles)
+                          .where(inArray(schema.omsBattles.seasonId, referencedSeasonIds))
+                          .orderBy(asc(schema.omsBattles.id)),
+                  ])
+                : [[], []];
+
+        const seasonMetaById = new Map(seasonMetaRows.map((s) => [s.id, s]));
+        const battleNumberById = buildPerSeasonBattleNumberMap(seasonBattleRows);
+
+        const entries = rawEntries
+            .filter((entry) => {
+                if (entry.reason !== 'battle_judge' || !entry.seasonId) return true;
+                const meta = seasonMetaById.get(entry.seasonId);
+                if (meta && meta.flowVersion === 2 && meta.status !== 'completed') {
+                    return false;
+                }
+                return true;
+            })
+            .map((entry) => ({
+                ...entry,
+                battleNumber:
+                    entry.battleId != null ? (battleNumberById.get(entry.battleId) ?? null) : null,
+            }));
 
         return reply.send({ balance, entries });
     }

@@ -10,7 +10,7 @@
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-draw-v2.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts src/lib/oms-xp.test.ts src/lib/oms-episodes.test.ts src/lib/oms-leaderboard.test.ts src/lib/oms-api.test.ts src/lib/oms-notifications.test.ts src/lib/oms-closed-test.test.ts src/lib/oms-purge.test.ts src/lib/oms-invites.test.ts src/lib/oms-niches.test.ts src/lib/github-proxy.test.ts src/lib/programmers-day-token.test.ts src/lib/upload-validation.test.ts src/lib/github-webhook.test.ts src/lib/request-security.test.ts src/lib/auth-hooks.test.ts src/lib/rate-limit-and-gql.test.ts src/lib/backdating.test.ts"
+    "test": "tsx --test src/lib/wrapped-stats.test.ts src/lib/oms-draw.test.ts src/lib/oms-draw-v2.test.ts src/lib/oms-battle.test.ts src/lib/oms-season-awards.test.ts src/lib/oms-rewards.test.ts src/lib/oms-xp.test.ts src/lib/oms-episodes.test.ts src/lib/oms-leaderboard.test.ts src/lib/oms-api.test.ts src/lib/oms-notifications.test.ts src/lib/oms-closed-test.test.ts src/lib/oms-peer-voting.test.ts src/lib/oms-purge.test.ts src/lib/oms-invites.test.ts src/lib/oms-niches.test.ts src/lib/github-proxy.test.ts src/lib/programmers-day-token.test.ts src/lib/upload-validation.test.ts src/lib/github-webhook.test.ts src/lib/request-security.test.ts src/lib/auth-hooks.test.ts src/lib/rate-limit-and-gql.test.ts src/lib/backdating.test.ts"
   },
   "keywords": [],
   "author": "",

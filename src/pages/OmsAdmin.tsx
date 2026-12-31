@@ -1928,7 +1928,7 @@ export default function OmsAdmin() {
                                                 {s.displayName}
                                             </span>
                                             <span className="text-zinc-300 tabular-nums shrink-0">
-                                                C:{s.challengerCount} · H:{s.hostCount} · J:{s.judgeCount}
+                                                C:{s.challengerCount} · H:{s.hostCount}
                                             </span>
                                         </div>
                                     ))}
@@ -1947,6 +1947,9 @@ export default function OmsAdmin() {
                                                 className="px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
                                             >
                                                 <div>
+                                                    <span className="font-mono text-zinc-500 mr-1.5">
+                                                        #{idx + 1}
+                                                    </span>
                                                     <span className="font-semibold text-amber-300">
                                                         {b.challengerName}
                                                     </span>
@@ -1960,7 +1963,11 @@ export default function OmsAdmin() {
                                                         </span>
                                                     )}
                                                     <div className="text-[11px] text-zinc-400 mt-0.5">
-                                                        Judge: {b.judgeName ?? 'Admin judge needed'} ·{' '}
+                                                        Judge:{' '}
+                                                        {b.judgeAssigned
+                                                            ? 'Anonymous (assigned)'
+                                                            : 'Admin judge needed'}{' '}
+                                                        ·{' '}
                                                         {b.matchedSubNicheId
                                                             ? getSubNicheLabel(b.matchedSubNicheId)
                                                             : getFocusLabel(b.matchedFocusId)}
