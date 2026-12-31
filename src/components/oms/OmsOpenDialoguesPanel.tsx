@@ -105,15 +105,15 @@ export function OmsOpenDialoguesPanel({
                         return (
                             <div
                                 key={d.id}
-                                className="rounded-xl border border-primary/20 bg-zinc-950/70 p-5 space-y-4"
+                                className="min-w-0 overflow-hidden rounded-xl border border-primary/20 bg-zinc-950/70 p-4 sm:p-5 space-y-4"
                             >
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="space-y-1">
+                                <div className="flex items-start justify-between gap-2.5">
+                                    <div className="space-y-1 min-w-0 flex-1">
                                         <div className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                                            <Users className="h-3.5 w-3.5 text-emerald-400" />
+                                            <Users className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                                             {d.participants.length === 3 ? 'Trio' : 'Pair'}
                                         </div>
-                                        <h4 className="font-semibold text-white">
+                                        <h4 className="font-semibold text-white break-words leading-snug">
                                             {d.participants.map((p) => p.displayName).join(' & ')}
                                         </h4>
                                     </div>
@@ -121,8 +121,8 @@ export function OmsOpenDialoguesPanel({
                                         variant="outline"
                                         className={
                                             done
-                                                ? 'border-emerald-500/40 text-emerald-300'
-                                                : 'border-white/20 text-zinc-400'
+                                                ? 'border-emerald-500/40 text-emerald-300 shrink-0'
+                                                : 'border-white/20 text-zinc-400 shrink-0'
                                         }
                                     >
                                         {done ? 'completed (+100 XP)' : 'paired'}

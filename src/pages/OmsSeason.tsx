@@ -683,24 +683,24 @@ export default function OmsSeason() {
                 key={battle.id}
                 type="button"
                 onClick={() => openBattleModal(battle)}
-                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-3.5 sm:p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                className="w-full min-w-0 overflow-hidden text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-3.5 sm:p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
-                <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-mono text-zinc-500">
+                <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                        <span className="text-xs font-mono text-zinc-500 shrink-0">
                             #{battle.battleNumber ?? battle.id}
                         </span>
-                        <span className="font-semibold text-white truncate">
+                        <span className="font-semibold text-white break-words leading-snug max-w-full">
                             {battle.memberA?.displayName ?? 'Member A'}
                         </span>
-                        <span className="text-xs text-zinc-500">vs</span>
-                        <span className="font-semibold text-white truncate">
+                        <span className="text-xs text-zinc-500 shrink-0">vs</span>
+                        <span className="font-semibold text-white break-words leading-snug max-w-full">
                             {battle.memberB?.displayName ?? 'Member B'}
                         </span>
                         {isSubmissionFormat && (
                             <Badge
                                 variant="outline"
-                                className="border-sky-500/35 bg-sky-500/10 text-sky-300 text-[10px] h-5 px-1.5"
+                                className="border-sky-500/35 bg-sky-500/10 text-sky-300 text-[10px] h-5 px-1.5 shrink-0"
                             >
                                 Submission
                             </Badge>
@@ -708,24 +708,24 @@ export default function OmsSeason() {
                         {peerVotingOpen && (
                             <Badge
                                 variant="outline"
-                                className="border-teal-500/35 bg-teal-500/10 text-teal-300 text-[10px] h-5 px-1.5"
+                                className="border-teal-500/35 bg-teal-500/10 text-teal-300 text-[10px] h-5 px-1.5 shrink-0"
                             >
                                 Peer Voting Open
                             </Badge>
                         )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
-                        <span className="truncate max-w-md text-zinc-300">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 min-w-0">
+                        <span className="truncate max-w-full sm:max-w-md text-zinc-300">
                             {battle.topic || 'No topic submitted yet'}
                         </span>
-                        {catLabel && <span className="text-zinc-500">· {catLabel}</span>}
+                        {catLabel && <span className="text-zinc-500 shrink-0">· {catLabel}</span>}
                     </div>
-                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
-                        <span>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-500">
+                        <span className="truncate max-w-full">
                             {activeSeason?.flowVersion === 2 ? 'Challenger' : 'Picker'}:{' '}
                             {battle.topicPicker?.displayName ?? 'TBD'}
                         </span>
-                        <span>
+                        <span className="truncate max-w-full">
                             {activeSeason?.flowVersion === 2 ? 'Judge' : 'Judges'}:{' '}
                             {activeSeason?.flowVersion === 2
                                 ? battle.isAssignedJudge
@@ -736,7 +736,7 @@ export default function OmsSeason() {
                                 : battle.judges.map((j) => j.name).join(', ') || 'TBD'}
                         </span>
                         {activeSeason?.flowVersion === 2 && battle.matchTier && (
-                            <span className="text-emerald-400/90">
+                            <span className="text-emerald-400/90 truncate max-w-full">
                                 {getMatchTierLabel(battle.matchTier)}:{' '}
                                 {battle.matchedSubNicheId
                                     ? getSubNicheLabel(battle.matchedSubNicheId)
@@ -744,7 +744,7 @@ export default function OmsSeason() {
                             </span>
                         )}
                         {battle.scheduledAt && (
-                            <span className="inline-flex items-center gap-1">
+                            <span className="inline-flex items-center gap-1 shrink-0">
                                 <Calendar className="h-3 w-3" />
                                 {new Date(battle.scheduledAt).toLocaleDateString()}
                             </span>
@@ -752,13 +752,13 @@ export default function OmsSeason() {
                     </div>
                 </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 w-full sm:w-auto border-t border-white/5 pt-2.5 sm:border-0 sm:pt-0">
+                <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0 w-full sm:w-auto border-t border-white/5 pt-2.5 sm:border-0 sm:pt-0 min-w-0">
                     {battle.status === 'completed' && (
-                        <div className="text-right text-xs tabular-nums">
+                        <div className="text-left sm:text-right text-xs tabular-nums min-w-0 max-w-full">
                             <div className="font-semibold text-white">
                                 {battle.memberAAvgScore?.toFixed(1)} – {battle.memberBAvgScore?.toFixed(1)}
                             </div>
-                            <div className={battle.winnerMemberId ? 'text-emerald-400' : 'text-zinc-400'}>
+                            <div className={`${battle.winnerMemberId ? 'text-emerald-400' : 'text-zinc-400'} truncate max-w-[180px] sm:max-w-none`}>
                                 {battle.winnerMemberId
                                     ? `${
                                           battle.winnerMemberId === battle.memberAId
@@ -770,8 +770,8 @@ export default function OmsSeason() {
                         </div>
                     )}
                     {battle.status === 'forfeit' && (
-                        <div className="text-right text-xs">
-                            <div className="text-red-300">
+                        <div className="text-left sm:text-right text-xs min-w-0 max-w-full">
+                            <div className="text-red-300 truncate max-w-[180px] sm:max-w-none">
                                 {getParticipantName(
                                     battle.forfeitedByMemberId,
                                     battle.memberAId,
@@ -781,7 +781,7 @@ export default function OmsSeason() {
                                 )}{' '}
                                 forfeited
                             </div>
-                            <div className="text-emerald-400">
+                            <div className="text-emerald-400 truncate max-w-[180px] sm:max-w-none">
                                 {getParticipantName(
                                     battle.winnerMemberId,
                                     battle.memberAId,
@@ -793,10 +793,12 @@ export default function OmsSeason() {
                             </div>
                         </div>
                     )}
-                    <Badge variant="outline" className={display.badgeClass}>
-                        {display.label}
-                    </Badge>
-                    <ChevronRight className="h-4 w-4 text-zinc-600 group-hover:text-zinc-300 transition-colors" />
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto sm:ml-0">
+                        <Badge variant="outline" className={`${display.badgeClass} whitespace-nowrap`}>
+                            {display.label}
+                        </Badge>
+                        <ChevronRight className="h-4 w-4 text-zinc-600 group-hover:text-zinc-300 transition-colors shrink-0" />
+                    </div>
                 </div>
             </button>
         );
@@ -1165,31 +1167,31 @@ export default function OmsSeason() {
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
-                                <div className="flex items-center justify-between text-xs text-zinc-500">
-                                    <span>Your XP &amp; Rank</span>
-                                    <Award className="h-3.5 w-3.5 text-emerald-400" />
+                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1 min-w-0 overflow-hidden">
+                                <div className="flex items-center justify-between gap-1 text-xs text-zinc-500">
+                                    <span className="truncate">Your XP &amp; Rank</span>
+                                    <Award className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                                 </div>
-                                <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
+                                <div className="text-lg sm:text-2xl font-bold tabular-nums text-white truncate">
                                     {currentUser ? `${currentUser.xpBalance.toLocaleString()} XP` : 'Guest'}
                                 </div>
-                                <p className="text-[11px] text-zinc-500">
+                                <p className="text-[11px] text-zinc-500 truncate">
                                     {seasonStats.myRank
-                                        ? `Rank #${seasonStats.myRank} in season · includes carry-over`
+                                        ? `Rank #${seasonStats.myRank} in season · carry-over`
                                         : 'Balance includes carry-over XP'}
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
-                                <div className="flex items-center justify-between text-xs text-zinc-500">
-                                    <span>Category Diversity</span>
-                                    <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1 min-w-0 overflow-hidden">
+                                <div className="flex items-center justify-between gap-1 text-xs text-zinc-500">
+                                    <span className="truncate">Category Diversity</span>
+                                    <Sparkles className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                                 </div>
                                 <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {seasonStats.myCategoriesCount}
                                     <span className="text-sm font-normal text-zinc-500"> / 3</span>
                                 </div>
-                                <p className="text-[11px] text-zinc-500">Minimum 3 headings per season</p>
+                                <p className="text-[11px] text-zinc-500 truncate">Minimum 3 headings per season</p>
                             </div>
                         </div>
                     </section>
@@ -1401,9 +1403,9 @@ export default function OmsSeason() {
                                                         key={battle.id}
                                                         type="button"
                                                         onClick={() => openBattleModal(battle)}
-                                                        className="flex items-center justify-between rounded-lg border border-emerald-500/20 bg-black px-4 py-3 text-left hover:border-emerald-500/50 transition-colors"
+                                                        className="w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-lg border border-emerald-500/20 bg-black px-3.5 sm:px-4 py-3 text-left hover:border-emerald-500/50 transition-colors"
                                                     >
-                                                        <div className="min-w-0">
+                                                        <div className="min-w-0 flex-1">
                                                             <div className="text-sm font-medium text-white truncate">
                                                                 <span className="font-mono text-xs text-zinc-500 mr-1.5">
                                                                     #{battle.battleNumber ?? battle.id}
@@ -1414,7 +1416,7 @@ export default function OmsSeason() {
                                                                 {battle.topic || 'Topic not set yet'}
                                                             </div>
                                                         </div>
-                                                        <Badge className="bg-emerald-500 text-black hover:bg-emerald-400 shrink-0 ml-2">
+                                                        <Badge className="bg-emerald-500 text-black hover:bg-emerald-400 shrink-0">
                                                             {actionLabel}
                                                         </Badge>
                                                     </button>
@@ -1822,7 +1824,7 @@ export default function OmsSeason() {
                                         </Badge>
                                     )}
                                 </div>
-                                <DialogTitle className="text-xl text-white pt-1">
+                                <DialogTitle className="text-lg sm:text-xl text-white pt-1 pr-6 break-words leading-snug">
                                     {selectedBattle.memberA?.displayName ?? 'Member A'} vs{' '}
                                     {selectedBattle.memberB?.displayName ?? 'Member B'}
                                 </DialogTitle>
@@ -1915,7 +1917,7 @@ export default function OmsSeason() {
                                         </div>
 
                                         <div className="grid gap-2.5 sm:grid-cols-2">
-                                            <div className="rounded-md border border-primary/20 bg-black p-3 space-y-1.5">
+                                            <div className="min-w-0 overflow-hidden rounded-md border border-primary/20 bg-black p-3 space-y-1.5">
                                                 <div className="flex items-center justify-between gap-2 text-xs">
                                                     <span className="font-semibold text-amber-300 truncate">
                                                         Challenger:{' '}
@@ -1956,7 +1958,7 @@ export default function OmsSeason() {
                                                 )}
                                             </div>
 
-                                            <div className="rounded-md border border-primary/20 bg-black p-3 space-y-1.5">
+                                            <div className="min-w-0 overflow-hidden rounded-md border border-primary/20 bg-black p-3 space-y-1.5">
                                                 <div className="flex items-center justify-between gap-2 text-xs">
                                                     <span className="font-semibold text-emerald-300 truncate">
                                                         Host:{' '}
