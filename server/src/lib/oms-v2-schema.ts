@@ -170,6 +170,15 @@ export const OMS_V2_SCHEMA_SQL: ReadonlyArray<string> = [
     `INSERT INTO "evergreeners"."oms_settings" ("key", "bool_value")
         VALUES ('prizes_finalized', false)
         ON CONFLICT ("key") DO NOTHING`,
+
+    `DO $$
+    BEGIN
+        ALTER TABLE "evergreeners"."oms_member_niches"
+            DROP CONSTRAINT IF EXISTS "oms_member_niches_priority_check";
+        ALTER TABLE "evergreeners"."oms_member_niches"
+            ADD CONSTRAINT "oms_member_niches_priority_check"
+            CHECK ("priority" BETWEEN 1 AND 10);
+    END $$`,
 ];
 
 let schemaReadyPromise: Promise<void> | null = null;

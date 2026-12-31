@@ -4,6 +4,16 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { omsApi, type OmsOpenDialogueDto } from '@/lib/omsApi';
 
 interface OmsOpenDialoguesPanelProps {
@@ -25,6 +35,7 @@ export function OmsOpenDialoguesPanel({
     const [busyId, setBusyId] = useState<number | null>(null);
     const [titles, setTitles] = useState<Record<number, string>>({});
     const [urls, setUrls] = useState<Record<number, string>>({});
+    const [confirmDialogueId, setConfirmDialogueId] = useState<number | null>(null);
 
     const handlePair = async () => {
         setPairing(true);
@@ -159,7 +170,13 @@ export function OmsOpenDialoguesPanel({
                                             <Button
                                                 size="sm"
                                                 disabled={busyId === d.id}
-                                                onClick={() => handleSubmit(d.id)}
+                                                onClick={() => {
+                                                    if (!(titles[d.id] ?? '').trim() || !(urls[d.id] ?? '').trim()) {
+                                                        toast.error('Please enter both a topic title and a discussion link.');
+                                                        return;
+                                                    }
+                                                    setConfirmDialogueId(d.id);
+                                                }}
                                             >
                                                 {busyId === d.id
                                                     ? 'Submitting...'
@@ -173,6 +190,39 @@ export function OmsOpenDialoguesPanel({
                     })}
                 </div>
             )}
+
+            <AlertDialog
+                open={confirmDialogueId !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirmDialogueId(null);
+                }}
+            >
+                <AlertDialogContent className="bg-zinc-950 border-primary/25 text-zinc-100">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Complete Open Dialogue &amp; award +100 XP?</AlertDialogTitle>
+                        <AlertDialogDescription className="text-zinc-400">
+                            This posts +100 XP immediately to every participant in this dialogue.
+                            The submission and points are final and cannot be reversed.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel className="border-white/15 bg-transparent text-zinc-200 hover:bg-white/10">
+                            Cancel
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                if (confirmDialogueId !== null) {
+                                    const id = confirmDialogueId;
+                                    setConfirmDialogueId(null);
+                                    void handleSubmit(id);
+                                }
+                            }}
+                        >
+                            Complete &amp; Award XP
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

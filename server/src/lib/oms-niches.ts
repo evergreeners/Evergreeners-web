@@ -62,10 +62,12 @@ export const OMS_FOCUS_CATALOGUE = [
     },
 ] as const;
 
+export const OMS_MAX_NICHE_PRIORITIES = 10;
+
 export type OmsFocusDefinition = (typeof OMS_FOCUS_CATALOGUE)[number];
 export type OmsFocusId = OmsFocusDefinition['id'];
 export type OmsSubNicheId = OmsFocusDefinition['subNiches'][number]['id'];
-export type OmsNichePriority = 1 | 2 | 3;
+export type OmsNichePriority = number;
 export type OmsMatchTier = 'sub_niche' | 'focus' | 'manual_override';
 
 export interface OmsNicheChoice {
@@ -120,14 +122,17 @@ export type ParseMemberNicheChoicesResult =
     | { ok: false; error: string };
 
 /**
- * Validates and normalizes a member's ranked #1–#3 Focus → Sub-Niche choices.
+ * Validates and normalizes a member's ranked #1–#10 Focus → Sub-Niche choices.
  */
 export function parseMemberNicheChoices(raw: unknown): ParseMemberNicheChoicesResult {
     if (!Array.isArray(raw)) {
         return { ok: false, error: 'choices must be an array.' };
     }
-    if (raw.length < 1 || raw.length > 3) {
-        return { ok: false, error: 'Select between 1 and 3 Focus/Sub-Niche priorities.' };
+    if (raw.length < 1 || raw.length > OMS_MAX_NICHE_PRIORITIES) {
+        return {
+            ok: false,
+            error: `Select between 1 and ${OMS_MAX_NICHE_PRIORITIES} Focus/Sub-Niche priorities.`,
+        };
     }
 
     const seenPriorities = new Set<number>();
@@ -157,8 +162,11 @@ export function parseMemberNicheChoices(raw: unknown): ParseMemberNicheChoicesRe
                 error: `Sub-niche "${subNicheId}" does not belong to focus "${focusId}".`,
             };
         }
-        if (!Number.isInteger(priority) || priority < 1 || priority > 3) {
-            return { ok: false, error: 'Priority must be an integer between 1 and 3.' };
+        if (!Number.isInteger(priority) || priority < 1 || priority > OMS_MAX_NICHE_PRIORITIES) {
+            return {
+                ok: false,
+                error: `Priority must be an integer between 1 and ${OMS_MAX_NICHE_PRIORITIES}.`,
+            };
         }
         if (seenPriorities.has(priority)) {
             return { ok: false, error: `Duplicate priority: ${priority}.` };

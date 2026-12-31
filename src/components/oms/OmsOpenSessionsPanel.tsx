@@ -6,6 +6,16 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { omsApi, type OmsOpenSessionDto } from '@/lib/omsApi';
 
 interface OmsOpenSessionsPanelProps {
@@ -43,6 +53,8 @@ export function OmsOpenSessionsPanel({
     const [busyId, setBusyId] = useState<number | null>(null);
     const [draftPoints, setDraftPoints] = useState<Record<number, number>>({});
     const [draftNotes, setDraftNotes] = useState<Record<number, string>>({});
+    const [confirmEndSessionId, setConfirmEndSessionId] = useState<number | null>(null);
+    const [confirmVoteSession, setConfirmVoteSession] = useState<OmsOpenSessionDto | null>(null);
 
     const handleSaveMySession = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -159,7 +171,7 @@ export function OmsOpenSessionsPanel({
                                 variant="outline"
                                 className="border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10"
                                 disabled={busyId === mySession.id}
-                                onClick={() => handleEndSession(mySession.id)}
+                                onClick={() => setConfirmEndSessionId(mySession.id)}
                             >
                                 End Session &amp; Open 48h Voting
                             </Button>
@@ -322,7 +334,7 @@ export function OmsOpenSessionsPanel({
                                         <Button
                                             size="sm"
                                             disabled={busyId === session.id}
-                                            onClick={() => handleVote(session)}
+                                            onClick={() => setConfirmVoteSession(session)}
                                         >
                                             <Send className="h-3.5 w-3.5 mr-1.5" />
                                             {busyId === session.id
@@ -338,7 +350,7 @@ export function OmsOpenSessionsPanel({
                                         variant="outline"
                                         className="border-emerald-500/40 text-emerald-300"
                                         disabled={busyId === session.id}
-                                        onClick={() => handleEndSession(session.id)}
+                                        onClick={() => setConfirmEndSessionId(session.id)}
                                     >
                                         End Session &amp; Open 48h Voting
                                     </Button>
@@ -361,6 +373,73 @@ export function OmsOpenSessionsPanel({
                     })
                 )}
             </div>
+
+            <AlertDialog
+                open={confirmEndSessionId !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirmEndSessionId(null);
+                }}
+            >
+                <AlertDialogContent className="bg-zinc-950 border-primary/25 text-zinc-100">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>End Open Session &amp; open 48h voting?</AlertDialogTitle>
+                        <AlertDialogDescription className="text-zinc-400">
+                            Once voting opens, the topic is locked and circle members have 48 hours
+                            to award 0–20 XP anonymously. This action cannot be undone.
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel className="border-white/15 bg-transparent text-zinc-200 hover:bg-white/10">
+                            Cancel
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                if (confirmEndSessionId !== null) {
+                                    const id = confirmEndSessionId;
+                                    setConfirmEndSessionId(null);
+                                    void handleEndSession(id);
+                                }
+                            }}
+                        >
+                            Open 48h Voting
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
+
+            <AlertDialog
+                open={confirmVoteSession !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirmVoteSession(null);
+                }}
+            >
+                <AlertDialogContent className="bg-zinc-950 border-primary/25 text-zinc-100">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Confirm anonymous Open Session points</AlertDialogTitle>
+                        <AlertDialogDescription className="text-zinc-400">
+                            {confirmVoteSession
+                                ? `You are awarding ${draftPoints[confirmVoteSession.id] ?? 10} XP anonymously to "${confirmVoteSession.topic}". Votes are final and cannot be changed or reversed.`
+                                : ''}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel className="border-white/15 bg-transparent text-zinc-200 hover:bg-white/10">
+                            Cancel
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                if (confirmVoteSession) {
+                                    const s = confirmVoteSession;
+                                    setConfirmVoteSession(null);
+                                    void handleVote(s);
+                                }
+                            }}
+                        >
+                            Submit Final Vote
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

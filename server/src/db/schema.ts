@@ -349,7 +349,7 @@ export const omsMemberNiches = mySchema.table('oms_member_niches', {
         table.focusId,
         table.subNicheId
     ),
-    priorityCheck: check('oms_member_niches_priority_check', sql`${table.priority} BETWEEN 1 AND 3`),
+    priorityCheck: check('oms_member_niches_priority_check', sql`${table.priority} BETWEEN 1 AND 10`),
     seasonNicheIdx: index('oms_member_niches_season_niche_idx').on(
         table.seasonId,
         table.focusId,
