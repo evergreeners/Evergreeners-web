@@ -662,6 +662,10 @@ export const omsApi = {
             deletedSeasonId: number;
             deletedSeasonName: string;
             deletedInvitesCount: number;
+            reassignedInvitesCount?: number;
+            movedMembersCount?: number;
+            fallbackSeasonId?: number | null;
+            fallbackSeasonName?: string | null;
         }>(`/api/oms/seasons/${seasonId}`, {
             method: 'DELETE',
         }),

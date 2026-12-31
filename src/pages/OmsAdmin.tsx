@@ -504,12 +504,32 @@ export default function OmsAdmin() {
         try {
             const res = await omsApi.deleteDraftSeason(activeSeason.id);
             setConfirmDeleteDraftOpen(false);
-            setSelectedSeasonId(undefined);
+            const nextSeasonId = res.fallbackSeasonId ?? undefined;
+            setSelectedSeasonId(nextSeasonId);
             await queryClient.invalidateQueries({ queryKey: omsKeys.all });
-            toast.success(
-                `Deleted draft ${res.deletedSeasonName} and removed ${res.deletedInvitesCount} linked invite${res.deletedInvitesCount === 1 ? '' : 's'}.`
-            );
-            await loadAll(undefined);
+            if (res.fallbackSeasonName) {
+                const movedParts: string[] = [];
+                if ((res.movedMembersCount ?? 0) > 0) {
+                    movedParts.push(
+                        `${res.movedMembersCount} member${res.movedMembersCount === 1 ? '' : 's'}`
+                    );
+                }
+                if ((res.reassignedInvitesCount ?? 0) > 0) {
+                    movedParts.push(
+                        `${res.reassignedInvitesCount} invite${res.reassignedInvitesCount === 1 ? '' : 's'}`
+                    );
+                }
+                toast.success(
+                    movedParts.length > 0
+                        ? `Deleted ${res.deletedSeasonName} and moved ${movedParts.join(' & ')} to ${res.fallbackSeasonName}.`
+                        : `Deleted draft ${res.deletedSeasonName}. Switched to ${res.fallbackSeasonName}.`
+                );
+            } else {
+                toast.success(
+                    `Deleted draft ${res.deletedSeasonName} and removed ${res.deletedInvitesCount} linked invite${res.deletedInvitesCount === 1 ? '' : 's'}.`
+                );
+            }
+            await loadAll(nextSeasonId);
         } catch (err: unknown) {
             toast.error(getErrorMessage(err, 'Failed to delete draft season'));
         } finally {
@@ -843,8 +863,22 @@ export default function OmsAdmin() {
                                     <h2 className="text-base font-bold text-white">Create Season</h2>
                                 </div>
                                 <p className="text-sm text-zinc-400">
-                                    Start a new season in draft mode. OMS v2 supports any roster size with Focus/Sub-Niche matching.
+                                    Start a new season in draft mode. Only one season can be active at a time.
                                 </p>
+                                {(() => {
+                                    const openSeason = (data?.seasons ?? []).find(
+                                        (s) => s.status !== 'completed'
+                                    );
+                                    if (!openSeason) return null;
+                                    return (
+                                        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                                            <strong className="font-semibold text-amber-100">
+                                                {openSeason.name}
+                                            </strong>{' '}
+                                            ({openSeason.status}) is currently open. Complete or delete it before creating another season.
+                                        </div>
+                                    );
+                                })()}
                                 <div className="space-y-3">
                                     <select
                                         aria-label="Season Flow Version"
@@ -879,7 +913,14 @@ export default function OmsAdmin() {
                                             className="w-24 h-10 bg-black border-primary/25 font-medium"
                                         />
                                         <Button
-                                            disabled={busy}
+                                            disabled={
+                                                busy ||
+                                                Boolean(
+                                                    (data?.seasons ?? []).some(
+                                                        (s) => s.status !== 'completed'
+                                                    )
+                                                )
+                                            }
                                             onClick={handleCreateSeason}
                                             className="h-10 font-semibold"
                                         >
@@ -1699,7 +1740,7 @@ export default function OmsAdmin() {
                             Delete draft {activeSeason?.name ?? 'season'}?
                         </DialogTitle>
                         <DialogDescription className="text-zinc-400">
-                            This permanently deletes {activeSeason?.name ?? 'this draft season'}, its roster rows, saved niches for this season, and any pending or accepted invites linked to it. Only unlocked draft seasons can be deleted.
+                            This permanently deletes {activeSeason?.name ?? 'this draft season'}. If an earlier season exists, its members, saved niches, and linked invites are automatically moved to the most recent remaining season. Only unlocked draft seasons can be deleted.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="gap-2 sm:gap-0">
