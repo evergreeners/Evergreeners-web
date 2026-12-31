@@ -1365,10 +1365,36 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         rawSeasonId: number | null | undefined
     ): Promise<
         | { ok: true; seasonId: number | null; seasonName: string | null; isClosedTest: boolean }
-        | { ok: false; statusCode: 400 | 404; error: string }
+        | { ok: false; statusCode: 400 | 404 | 409; error: string }
     > {
+        const openDraftSeasons = await db
+            .select({
+                id: schema.omsSeasons.id,
+                name: schema.omsSeasons.name,
+                isClosedTest: schema.omsSeasons.isClosedTest,
+                lockedAt: schema.omsSeasons.lockedAt,
+                status: schema.omsSeasons.status,
+            })
+            .from(schema.omsSeasons)
+            .where(
+                and(
+                    eq(schema.omsSeasons.status, 'draft'),
+                    isNull(schema.omsSeasons.lockedAt)
+                )
+            )
+            .orderBy(desc(schema.omsSeasons.number), desc(schema.omsSeasons.id));
+
         if (rawSeasonId === undefined || rawSeasonId === null) {
-            return { ok: true, seasonId: null, seasonName: null, isClosedTest: false };
+            const singleDraft = openDraftSeasons[0];
+            if (!singleDraft) {
+                return { ok: true, seasonId: null, seasonName: null, isClosedTest: false };
+            }
+            return {
+                ok: true,
+                seasonId: singleDraft.id,
+                seasonName: singleDraft.name,
+                isClosedTest: Boolean(singleDraft.isClosedTest),
+            };
         }
         const parsedSeasonId = Number(rawSeasonId);
         if (!Number.isInteger(parsedSeasonId) || parsedSeasonId <= 0) {
@@ -1393,6 +1419,14 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 ok: false,
                 statusCode: 400,
                 error: 'Cannot invite directly into a locked season.',
+            };
+        }
+        const primaryDraft = openDraftSeasons[0];
+        if (primaryDraft && primaryDraft.id !== season.id) {
+            return {
+                ok: false,
+                statusCode: 409,
+                error: `Only one season can be active at a time. Please invite to "${primaryDraft.name}" or delete the extra draft season.`,
             };
         }
         return {
@@ -2078,6 +2112,23 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             endsAt === 'invalid'
         ) {
             return reply.code(400).send({ error: 'One or more season dates are invalid.' });
+        }
+
+        const [existingOpenSeason] = await db
+            .select({
+                id: schema.omsSeasons.id,
+                name: schema.omsSeasons.name,
+                status: schema.omsSeasons.status,
+            })
+            .from(schema.omsSeasons)
+            .where(not(eq(schema.omsSeasons.status, 'completed')))
+            .orderBy(asc(schema.omsSeasons.id))
+            .limit(1);
+
+        if (existingOpenSeason) {
+            return reply.code(409).send({
+                error: `Only one season can be active at a time. "${existingOpenSeason.name}" (${existingOpenSeason.status}) is still open — complete or delete it before creating a new season.`,
+            });
         }
 
         const [created] = await db
@@ -3113,6 +3164,103 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     };
                 }
 
+                const [fallbackSeason] = await tx
+                    .select({
+                        id: schema.omsSeasons.id,
+                        name: schema.omsSeasons.name,
+                        status: schema.omsSeasons.status,
+                        lockedAt: schema.omsSeasons.lockedAt,
+                    })
+                    .from(schema.omsSeasons)
+                    .where(not(eq(schema.omsSeasons.id, seasonId)))
+                    .orderBy(desc(schema.omsSeasons.number), desc(schema.omsSeasons.id))
+                    .limit(1);
+
+                let movedMembersCount = 0;
+                let reassignedInvitesCount = 0;
+                let deletedInvitesCount = 0;
+
+                if (fallbackSeason) {
+                    const reassigned = await tx
+                        .update(schema.omsInvites)
+                        .set({ seasonId: fallbackSeason.id })
+                        .where(eq(schema.omsInvites.seasonId, seasonId))
+                        .returning({ id: schema.omsInvites.id });
+                    reassignedInvitesCount = reassigned.length;
+
+                    if (fallbackSeason.lockedAt === null && fallbackSeason.status === 'draft') {
+                        const oldMembers = await tx
+                            .select({
+                                userId: schema.omsMembers.userId,
+                                displayName: schema.omsMembers.displayName,
+                                addedBy: schema.omsMembers.addedBy,
+                            })
+                            .from(schema.omsMembers)
+                            .where(eq(schema.omsMembers.seasonId, seasonId));
+
+                        if (oldMembers.length > 0) {
+                            const insertedMembers = await tx
+                                .insert(schema.omsMembers)
+                                .values(
+                                    oldMembers.map((m) => ({
+                                        seasonId: fallbackSeason.id,
+                                        userId: m.userId,
+                                        displayName: m.displayName,
+                                        addedBy: m.addedBy,
+                                    }))
+                                )
+                                .onConflictDoNothing({
+                                    target: [schema.omsMembers.seasonId, schema.omsMembers.userId],
+                                })
+                                .returning({ userId: schema.omsMembers.userId });
+                            movedMembersCount = insertedMembers.length;
+                        }
+
+                        const oldNiches = await tx
+                            .select({
+                                userId: schema.omsMemberNiches.userId,
+                                focusId: schema.omsMemberNiches.focusId,
+                                subNicheId: schema.omsMemberNiches.subNicheId,
+                                priority: schema.omsMemberNiches.priority,
+                            })
+                            .from(schema.omsMemberNiches)
+                            .where(eq(schema.omsMemberNiches.seasonId, seasonId));
+
+                        if (oldNiches.length > 0) {
+                            const existingFallbackNiches = await tx
+                                .select({ userId: schema.omsMemberNiches.userId })
+                                .from(schema.omsMemberNiches)
+                                .where(eq(schema.omsMemberNiches.seasonId, fallbackSeason.id));
+                            const usersWithFallbackNiches = new Set(
+                                existingFallbackNiches.map((n) => n.userId)
+                            );
+                            const nichesToMove = oldNiches.filter(
+                                (n) => !usersWithFallbackNiches.has(n.userId)
+                            );
+                            if (nichesToMove.length > 0) {
+                                await tx
+                                    .insert(schema.omsMemberNiches)
+                                    .values(
+                                        nichesToMove.map((n) => ({
+                                            seasonId: fallbackSeason.id,
+                                            userId: n.userId,
+                                            focusId: n.focusId,
+                                            subNicheId: n.subNicheId,
+                                            priority: n.priority,
+                                        }))
+                                    )
+                                    .onConflictDoNothing();
+                            }
+                        }
+                    }
+                } else {
+                    const deletedInvites = await tx
+                        .delete(schema.omsInvites)
+                        .where(eq(schema.omsInvites.seasonId, seasonId))
+                        .returning({ id: schema.omsInvites.id });
+                    deletedInvitesCount = deletedInvites.length;
+                }
+
                 await tx
                     .delete(schema.omsXpEntries)
                     .where(eq(schema.omsXpEntries.seasonId, seasonId));
@@ -3137,10 +3285,6 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 await tx
                     .delete(schema.omsMembers)
                     .where(eq(schema.omsMembers.seasonId, seasonId));
-                const deletedInvites = await tx
-                    .delete(schema.omsInvites)
-                    .where(eq(schema.omsInvites.seasonId, seasonId))
-                    .returning({ id: schema.omsInvites.id });
                 await tx
                     .delete(schema.omsSeasons)
                     .where(eq(schema.omsSeasons.id, seasonId));
@@ -3149,7 +3293,11 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     ok: true as const,
                     deletedSeasonId: seasonId,
                     deletedSeasonName: season.name,
-                    deletedInvitesCount: deletedInvites.length,
+                    deletedInvitesCount,
+                    reassignedInvitesCount,
+                    movedMembersCount,
+                    fallbackSeasonId: fallbackSeason?.id ?? null,
+                    fallbackSeasonName: fallbackSeason?.name ?? null,
                 };
             });
 
