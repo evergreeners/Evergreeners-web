@@ -1,5 +1,6 @@
 import { getApiUrl } from './api-config';
 import { authClient } from './auth-client';
+import type { OmsFocusDefinition, OmsMatchTier, OmsNicheChoice } from './omsNiches';
 
 const SESSION_CACHE_TTL_MS = 60_000;
 
@@ -120,7 +121,11 @@ export interface OmsSeasonInfo {
     number: number;
     name: string;
     status: 'draft' | 'locked' | 'drawn' | 'active' | 'completed';
+    flowVersion?: number;
     lockedAt: string | null;
+    startsAt?: string | null;
+    stage1EndsAt?: string | null;
+    stage2EndsAt?: string | null;
     endsAt: string | null;
     createdAt: string;
 }
@@ -169,7 +174,17 @@ export interface OmsForfeitResult {
 export interface OmsBattleInfo {
     id: number;
     seasonId: number;
-    pairingId: number;
+    pairingId: number | null;
+    challengerMemberId?: number | null;
+    hostMemberId?: number | null;
+    judgeMemberId?: number | null;
+    legNumber?: number;
+    matchedFocusId?: string | null;
+    matchedSubNicheId?: string | null;
+    matchTier?: OmsMatchTier | null;
+    suggestedAt?: string | null;
+    verificationStatus?: 'pending' | 'verified' | 'rejected';
+    verificationNote?: string | null;
     topic: string | null;
     category: string | null;
     topicStatus: 'pending' | 'submitted' | 'approved' | 'changes_requested';
@@ -293,6 +308,9 @@ export interface OmsSeasonPayload {
     leaderboard: OmsLeaderboardRow[];
     awards: OmsSeasonAwards | null;
     categories: OmsCategoryMeta[];
+    focusCatalogue?: ReadonlyArray<OmsFocusDefinition>;
+    myNiches?: OmsNicheChoice[];
+    memberNichesByUserId?: Record<string, OmsNicheChoice[]>;
     currentUser: {
         id: string;
         name: string;
@@ -359,6 +377,49 @@ export interface OmsInviteDto {
     userName: string;
     userUsername: string | null;
     seasonName: string | null;
+}
+
+export interface OmsV2DrawWarning {
+    code: 'insufficient_members' | 'missing_niches' | 'lone_wolf' | 'shortfall' | 'needs_admin_judge';
+    memberId?: number;
+    displayName?: string;
+    message: string;
+}
+
+export interface OmsV2MemberDrawSummary {
+    memberId: number;
+    userId: string;
+    displayName: string;
+    challengerCount: number;
+    hostCount: number;
+    judgeCount: number;
+    nicheCount: number;
+    shortfall: number;
+}
+
+export interface OmsV2DrawPreviewResponse {
+    ok: boolean;
+    stats: {
+        totalBattles: number;
+        subNicheMatches: number;
+        focusMatches: number;
+        manualOverrides: number;
+    };
+    warnings: OmsV2DrawWarning[];
+    memberSummaries: OmsV2MemberDrawSummary[];
+    battles: Array<{
+        challengerMemberId: number;
+        challengerName: string;
+        hostMemberId: number;
+        hostName: string;
+        judgeMemberId: number | null;
+        judgeName: string | null;
+        legNumber: number;
+        matchedFocusId: string;
+        matchedSubNicheId: string | null;
+        matchTier: OmsMatchTier;
+        suggestedAt: string | null;
+    }>;
 }
 
 export interface OmsBulkInviteResponse {
@@ -442,10 +503,58 @@ export const omsApi = {
             }
         ),
 
-    createSeason: (payload: { number: number; name?: string }) =>
+    createSeason: (payload: {
+        number: number;
+        name?: string;
+        flowVersion?: 1 | 2;
+        startsAt?: string | null;
+        stage1EndsAt?: string | null;
+        stage2EndsAt?: string | null;
+        endsAt?: string | null;
+    }) =>
         omsFetch<{ season: OmsSeasonInfo }>('/api/oms/seasons', {
             method: 'POST',
             body: JSON.stringify(payload),
+        }),
+
+    updateSeason: (
+        seasonId: number,
+        payload: {
+            name?: string;
+            flowVersion?: 1 | 2;
+            startsAt?: string | null;
+            stage1EndsAt?: string | null;
+            stage2EndsAt?: string | null;
+            endsAt?: string | null;
+        }
+    ) =>
+        omsFetch<{ season: OmsSeasonInfo }>(`/api/oms/seasons/${seasonId}`, {
+            method: 'PATCH',
+            body: JSON.stringify(payload),
+        }),
+
+    getMyNiches: (seasonId: number) =>
+        omsFetch<{
+            seasonId: number;
+            flowVersion: number;
+            locked: boolean;
+            choices: OmsNicheChoice[];
+            focusCatalogue: ReadonlyArray<OmsFocusDefinition>;
+        }>(`/api/oms/seasons/${seasonId}/my-niches`),
+
+    saveMyNiches: (seasonId: number, choices: OmsNicheChoice[]) =>
+        omsFetch<{ ok: boolean; choices: OmsNicheChoice[] }>(
+            `/api/oms/seasons/${seasonId}/my-niches`,
+            {
+                method: 'PUT',
+                body: JSON.stringify({ choices }),
+            }
+        ),
+
+    previewV2Draw: (seasonId: number, payload?: { allowManualOverrides?: boolean }) =>
+        omsFetch<OmsV2DrawPreviewResponse>(`/api/oms/seasons/${seasonId}/draw-preview`, {
+            method: 'POST',
+            body: JSON.stringify(payload ?? {}),
         }),
 
     addMember: (seasonId: number, userId: string) =>
@@ -459,9 +568,15 @@ export const omsApi = {
             method: 'DELETE',
         }),
 
-    lockSeason: (seasonId: number) =>
-        omsFetch<{ ok: boolean; pairingsCreated: number }>(`/api/oms/seasons/${seasonId}/lock`, {
+    lockSeason: (seasonId: number, payload?: { allowManualOverrides?: boolean }) =>
+        omsFetch<{
+            ok: boolean;
+            pairingsCreated: number;
+            stats?: OmsV2DrawPreviewResponse['stats'];
+            warnings?: OmsV2DrawWarning[];
+        }>(`/api/oms/seasons/${seasonId}/lock`, {
             method: 'POST',
+            body: JSON.stringify(payload ?? {}),
         }),
 
     completeSeason: (seasonId: number) =>

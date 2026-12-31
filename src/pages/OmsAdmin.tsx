@@ -20,6 +20,10 @@ import {
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
+import {
+    OmsV2AnnouncementModal,
+    OmsV2GuideButton,
+} from '@/components/oms/OmsV2AnnouncementModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -39,7 +43,9 @@ import {
     type OmsAdminUserInfo,
     type OmsInviteDto,
     type OmsSeasonPayload,
+    type OmsV2DrawPreviewResponse,
 } from '@/lib/omsApi';
+import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { getMemberInviteStatusMap } from '@/lib/omsInviteStatus';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
@@ -81,6 +87,12 @@ export default function OmsAdmin() {
         user: { id: string; name: string; email?: string; username: string | null };
     } | null>(null);
     const [newSeasonNum, setNewSeasonNum] = useState('1');
+    const [newSeasonFlowVersion, setNewSeasonFlowVersion] = useState<1 | 2>(2);
+    const [guideOpen, setGuideOpen] = useState(false);
+    const [previewOpen, setPreviewOpen] = useState(false);
+    const [previewLoading, setPreviewLoading] = useState(false);
+    const [previewAllowOverrides, setPreviewAllowOverrides] = useState(false);
+    const [drawPreview, setDrawPreview] = useState<OmsV2DrawPreviewResponse | null>(null);
     const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
     const [omsAdmins, setOmsAdmins] = useState<OmsAdminUserInfo[]>([]);
     const [omsInvites, setOmsInvites] = useState<OmsInviteDto[]>([]);
@@ -329,14 +341,48 @@ export default function OmsAdmin() {
         }
         setBusy(true);
         try {
-            const res = await omsApi.createSeason({ number: num, name: `Season ${num}` });
-            toast.success(`Created ${res.season.name}`);
+            const res = await omsApi.createSeason({
+                number: num,
+                name: `Season ${num}`,
+                flowVersion: newSeasonFlowVersion,
+            });
+            toast.success(
+                `Created ${res.season.name} (${newSeasonFlowVersion === 2 ? 'v2 Niche-Matched' : 'v1 Legacy'})`
+            );
             setSelectedSeasonId(res.season.id);
             await loadAll(res.season.id);
         } catch (err: unknown) {
             toast.error(getErrorMessage(err, 'Failed to create season'));
         } finally {
             setBusy(false);
+        }
+    };
+
+    const handleUpgradeSeasonToV2 = async () => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            await omsApi.updateSeason(activeSeason.id, { flowVersion: 2 });
+            toast.success(`${activeSeason.name} switched to OMS v2 (Niche-Matched 3-Stage Flow)`);
+            await loadAll(activeSeason.id);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to switch season to v2'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const runDrawPreview = async (allowManualOverrides: boolean) => {
+        if (!activeSeason) return;
+        setPreviewLoading(true);
+        try {
+            const res = await omsApi.previewV2Draw(activeSeason.id, { allowManualOverrides });
+            setDrawPreview(res);
+            setPreviewOpen(true);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to preview niche draw'));
+        } finally {
+            setPreviewLoading(false);
         }
     };
 
@@ -368,11 +414,15 @@ export default function OmsAdmin() {
         }
     };
 
-    const handleLockAndDraw = async () => {
+    const handleLockAndDraw = async (allowManualOverrides?: boolean) => {
         if (!activeSeason) return;
         setBusy(true);
         try {
-            const res = await omsApi.lockSeason(activeSeason.id);
+            const res = await omsApi.lockSeason(
+                activeSeason.id,
+                allowManualOverrides !== undefined ? { allowManualOverrides } : undefined
+            );
+            setPreviewOpen(false);
             toast.success(`Roster locked & ${res.pairingsCreated} battle fixtures drawn`);
             await loadAll(activeSeason.id);
         } catch (err: unknown) {
@@ -573,20 +623,23 @@ export default function OmsAdmin() {
                         </p>
                     </div>
 
-                    {data && data.seasons.length > 0 && (
-                        <select
-                            aria-label="Select Season"
-                            value={activeSeason?.id ?? ''}
-                            onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
-                            className="h-10 w-full sm:w-auto rounded-lg border border-primary/25 bg-black px-3.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                        >
-                            {data.seasons.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                    {s.name} ({s.status})
-                                </option>
-                            ))}
-                        </select>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {isAdmin && <OmsV2GuideButton onClick={() => setGuideOpen(true)} />}
+                        {data && data.seasons.length > 0 && (
+                            <select
+                                aria-label="Select Season"
+                                value={activeSeason?.id ?? ''}
+                                onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
+                                className="h-10 w-full sm:w-auto rounded-lg border border-primary/25 bg-black px-3.5 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                            >
+                                {data.seasons.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name} ({s.status})
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                    </div>
                 </header>
 
                 {loading ? (
@@ -626,38 +679,78 @@ export default function OmsAdmin() {
                                     <h2 className="text-base font-bold text-white">Create Season</h2>
                                 </div>
                                 <p className="text-sm text-zinc-400">
-                                    Start a new season (Season 1, 2, 3, or 4) in draft mode.
+                                    Start a new season in draft mode. OMS v2 supports any roster size with Focus/Sub-Niche matching.
                                 </p>
-                                <div className="flex flex-wrap items-center gap-2.5">
-                                    <Input
-                                        type="number"
-                                        min={1}
-                                        value={newSeasonNum}
-                                        onChange={(e) => setNewSeasonNum(e.target.value)}
-                                        className="w-24 h-10 bg-black border-primary/25 font-medium"
-                                    />
-                                    <Button
-                                        disabled={busy}
-                                        onClick={handleCreateSeason}
-                                        className="h-10 font-semibold"
+                                <div className="space-y-3">
+                                    <select
+                                        aria-label="Season Flow Version"
+                                        value={String(newSeasonFlowVersion)}
+                                        onChange={(e) =>
+                                            setNewSeasonFlowVersion(Number(e.target.value) === 1 ? 1 : 2)
+                                        }
+                                        className="h-10 w-full rounded-lg border border-primary/25 bg-black px-3 text-sm font-medium text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                                     >
-                                        <Plus className="h-4 w-4 mr-1.5" />
-                                        Create Season
-                                    </Button>
+                                        <option value="2">OMS v2 · Niche-Matched 3-Stage (Recommended)</option>
+                                        <option value="1">OMS v1 · Legacy 10–11 Random Draw</option>
+                                    </select>
+                                    <div className="flex flex-wrap items-center gap-2.5">
+                                        <Input
+                                            type="number"
+                                            min={1}
+                                            value={newSeasonNum}
+                                            onChange={(e) => setNewSeasonNum(e.target.value)}
+                                            className="w-24 h-10 bg-black border-primary/25 font-medium"
+                                        />
+                                        <Button
+                                            disabled={busy}
+                                            onClick={handleCreateSeason}
+                                            className="h-10 font-semibold"
+                                        >
+                                            <Plus className="h-4 w-4 mr-1.5" />
+                                            Create Season
+                                        </Button>
+                                    </div>
                                 </div>
                             </section>
 
                             {activeSeason ? (
                                 <section className="lg:col-span-2 min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-5">
                                     <div className="flex flex-wrap items-center justify-between gap-3">
-                                        <div className="flex items-center gap-2.5">
+                                        <div className="flex flex-wrap items-center gap-2.5">
                                             <Users className="h-4 w-4 text-emerald-400" />
                                             <h2 className="text-base font-bold text-white">
-                                                {activeSeason.name} Roster ({data?.members.length ?? 0}/11)
+                                                {activeSeason.name} Roster (
+                                                {activeSeason.flowVersion === 2
+                                                    ? `${data?.members.length ?? 0} members`
+                                                    : `${data?.members.length ?? 0}/11`}
+                                                )
                                             </h2>
+                                            <Badge
+                                                variant="outline"
+                                                className={
+                                                    activeSeason.flowVersion === 2
+                                                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-xs'
+                                                        : 'border-zinc-600 text-zinc-400 text-xs'
+                                                }
+                                            >
+                                                {activeSeason.flowVersion === 2
+                                                    ? 'v2 Niche-Matched'
+                                                    : 'v1 Legacy'}
+                                            </Badge>
                                         </div>
                                         {!activeSeason.lockedAt ? (
                                             <div className="flex flex-wrap items-center gap-2">
+                                                {activeSeason.flowVersion !== 2 && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={busy}
+                                                        onClick={handleUpgradeSeasonToV2}
+                                                        className="h-9 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10 font-semibold"
+                                                    >
+                                                        Switch to v2 Flow
+                                                    </Button>
+                                                )}
                                                 <Button
                                                     size="sm"
                                                     variant="outline"
@@ -671,18 +764,38 @@ export default function OmsAdmin() {
                                                     <UserPlus className="h-3.5 w-3.5 mr-1.5 text-emerald-400" />
                                                     Add Members ({allUsers.length})
                                                 </Button>
-                                                <Button
-                                                    disabled={
-                                                        busy ||
-                                                        ((data?.members.length ?? 0) !== 11 &&
-                                                            (data?.members.length ?? 0) !== 10)
-                                                    }
-                                                    onClick={handleLockAndDraw}
-                                                    className="h-9 bg-amber-500 text-black hover:bg-amber-400 font-semibold"
-                                                >
-                                                    <Lock className="h-3.5 w-3.5 mr-1.5" />
-                                                    Lock Roster &amp; Run Draw
-                                                </Button>
+                                                {activeSeason.flowVersion === 2 ? (
+                                                    <Button
+                                                        disabled={
+                                                            busy ||
+                                                            previewLoading ||
+                                                            (data?.members.length ?? 0) < 2
+                                                        }
+                                                        onClick={() => {
+                                                            setPreviewAllowOverrides(false);
+                                                            void runDrawPreview(false);
+                                                        }}
+                                                        className="h-9 bg-amber-500 text-black hover:bg-amber-400 font-semibold"
+                                                    >
+                                                        <Lock className="h-3.5 w-3.5 mr-1.5" />
+                                                        {previewLoading
+                                                            ? 'Generating...'
+                                                            : 'Preview & Lock v2 Draw'}
+                                                    </Button>
+                                                ) : (
+                                                    <Button
+                                                        disabled={
+                                                            busy ||
+                                                            ((data?.members.length ?? 0) !== 11 &&
+                                                                (data?.members.length ?? 0) !== 10)
+                                                        }
+                                                        onClick={() => void handleLockAndDraw()}
+                                                        className="h-9 bg-amber-500 text-black hover:bg-amber-400 font-semibold"
+                                                    >
+                                                        <Lock className="h-3.5 w-3.5 mr-1.5" />
+                                                        Lock Roster &amp; Run Draw
+                                                    </Button>
+                                                )}
                                             </div>
                                         ) : (
                                             <Badge className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30">
@@ -691,41 +804,94 @@ export default function OmsAdmin() {
                                         )}
                                     </div>
 
-                                    <div className="grid gap-2.5 sm:grid-cols-2">
-                                        {Array.from({ length: 11 }, (_, idx) => {
-                                            const m = data?.members[idx];
-                                            return (
-                                                <div
-                                                    key={m ? m.id : `empty-${idx}`}
-                                                    className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
-                                                        m
-                                                            ? 'border-primary/25 bg-black text-zinc-100 font-medium'
-                                                            : 'border-dashed border-primary/20 text-zinc-600'
-                                                    }`}
-                                                >
-                                                    <span className="truncate">
-                                                        <span className="text-zinc-500 mr-2 font-semibold">
-                                                            {idx + 1}.
-                                                        </span>
-                                                        {m
-                                                            ? `${m.displayName}${m.username ? ` (@${m.username})` : ''}`
-                                                            : 'Empty slot'}
-                                                    </span>
-                                                    {m && !activeSeason.lockedAt && (
-                                                        <Button
-                                                            size="icon"
-                                                            variant="ghost"
-                                                            disabled={busy}
-                                                            onClick={() => handleRemoveMember(m.userId)}
-                                                            className="h-7 w-7 text-red-400 hover:text-red-300"
+                                    {activeSeason.flowVersion === 2 ? (
+                                        (data?.members.length ?? 0) === 0 ? (
+                                            <p className="text-sm text-zinc-500">
+                                                No members enrolled yet. Click &ldquo;Add Members&rdquo; to build a dynamic roster of any size.
+                                            </p>
+                                        ) : (
+                                            <div className="grid gap-2.5 sm:grid-cols-2">
+                                                {(data?.members ?? []).map((m, idx) => {
+                                                    const niches =
+                                                        data?.memberNichesByUserId?.[m.userId] ?? [];
+                                                    return (
+                                                        <div
+                                                            key={m.id}
+                                                            className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-black px-3.5 py-2.5 text-sm text-zinc-100 font-medium"
                                                         >
-                                                            <Trash2 className="h-3.5 w-3.5" />
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
+                                                            <div className="min-w-0">
+                                                                <span className="truncate block">
+                                                                    <span className="text-zinc-500 mr-2 font-semibold">
+                                                                        {idx + 1}.
+                                                                    </span>
+                                                                    {m.displayName}
+                                                                    {m.username ? ` (@${m.username})` : ''}
+                                                                </span>
+                                                                <span
+                                                                    className={`text-[11px] font-medium ${
+                                                                        niches.length > 0
+                                                                            ? 'text-emerald-400'
+                                                                            : 'text-amber-400'
+                                                                    }`}
+                                                                >
+                                                                    {niches.length > 0
+                                                                        ? `${niches.length}/3 niches · #1 ${getSubNicheLabel(niches[0].subNicheId)}`
+                                                                        : 'No niches selected yet'}
+                                                                </span>
+                                                            </div>
+                                                            {!activeSeason.lockedAt && (
+                                                                <Button
+                                                                    size="icon"
+                                                                    variant="ghost"
+                                                                    disabled={busy}
+                                                                    onClick={() => handleRemoveMember(m.userId)}
+                                                                    className="h-7 w-7 text-red-400 hover:text-red-300 shrink-0"
+                                                                >
+                                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )
+                                    ) : (
+                                        <div className="grid gap-2.5 sm:grid-cols-2">
+                                            {Array.from({ length: 11 }, (_, idx) => {
+                                                const m = data?.members[idx];
+                                                return (
+                                                    <div
+                                                        key={m ? m.id : `empty-${idx}`}
+                                                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
+                                                            m
+                                                                ? 'border-primary/25 bg-black text-zinc-100 font-medium'
+                                                                : 'border-dashed border-primary/20 text-zinc-600'
+                                                        }`}
+                                                    >
+                                                        <span className="truncate">
+                                                            <span className="text-zinc-500 mr-2 font-semibold">
+                                                                {idx + 1}.
+                                                            </span>
+                                                            {m
+                                                                ? `${m.displayName}${m.username ? ` (@${m.username})` : ''}`
+                                                                : 'Empty slot'}
+                                                        </span>
+                                                        {m && !activeSeason.lockedAt && (
+                                                            <Button
+                                                                size="icon"
+                                                                variant="ghost"
+                                                                disabled={busy}
+                                                                onClick={() => handleRemoveMember(m.userId)}
+                                                                className="h-7 w-7 text-red-400 hover:text-red-300"
+                                                            >
+                                                                <Trash2 className="h-3.5 w-3.5" />
+                                                            </Button>
+                                                        )}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </section>
                             ) : (
                                 <section className="lg:col-span-2 min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1362,6 +1528,169 @@ export default function OmsAdmin() {
                             className="bg-sky-500 text-black hover:bg-sky-400 font-semibold"
                         >
                             {busy ? 'Sending...' : `Send ${selectedInviteUsers.length} Invite${selectedInviteUsers.length === 1 ? '' : 's'}`}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* OMS v2 Flash Card Modal (auto-opens once for admins) */}
+            <OmsV2AnnouncementModal
+                userId={currentUser?.id}
+                eligible={isAdmin}
+                seasonName={activeSeason?.name}
+                isAdmin={isAdmin}
+                open={guideOpen}
+                onOpenChange={setGuideOpen}
+            />
+
+            {/* OMS v2 Draw Preview Dialog */}
+            <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
+                <DialogContent className="bg-black border-amber-500/30 text-zinc-100 sm:max-w-3xl max-h-[85vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">
+                            {activeSeason?.name ?? 'Season'} — v2 Niche Draw Preview
+                        </DialogTitle>
+                        <DialogDescription className="text-zinc-400">
+                            Review mutual niche match tiers, per-member Challenger/Host/Judge counts, and warnings before locking the season.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {drawPreview && (
+                        <div className="space-y-4">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                {[
+                                    { label: 'Total Battles', value: drawPreview.stats.totalBattles },
+                                    { label: 'Sub-Niche Matches', value: drawPreview.stats.subNicheMatches },
+                                    { label: 'Focus Matches', value: drawPreview.stats.focusMatches },
+                                    { label: 'Manual Overrides', value: drawPreview.stats.manualOverrides },
+                                ].map((stat) => (
+                                    <div
+                                        key={stat.label}
+                                        className="rounded-xl border border-primary/20 bg-white/[0.02] p-3"
+                                    >
+                                        <div className="text-[11px] text-zinc-400">{stat.label}</div>
+                                        <div className="text-xl font-bold text-white tabular-nums">
+                                            {stat.value}
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {drawPreview.warnings.length > 0 && (
+                                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 space-y-2">
+                                    <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                                        Warnings ({drawPreview.warnings.length})
+                                    </div>
+                                    <ul className="space-y-1 text-xs text-amber-100 list-disc pl-4">
+                                        {drawPreview.warnings.map((w, i) => (
+                                            <li key={`${w.code}-${i}`}>{w.message}</li>
+                                        ))}
+                                    </ul>
+                                    <label className="flex items-center gap-2 pt-1 text-xs text-amber-200 cursor-pointer">
+                                        <Checkbox
+                                            checked={previewAllowOverrides}
+                                            disabled={previewLoading || busy}
+                                            onCheckedChange={(checked) => {
+                                                const next = Boolean(checked);
+                                                setPreviewAllowOverrides(next);
+                                                void runDrawPreview(next);
+                                            }}
+                                        />
+                                        <span>Allow manual overrides for unmatched / lone-wolf members</span>
+                                    </label>
+                                </div>
+                            )}
+
+                            <div className="space-y-2">
+                                <div className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                                    Member Balance (Target: 4 Challenger · 4 Host)
+                                </div>
+                                <div className="grid gap-2 sm:grid-cols-2 max-h-48 overflow-y-auto pr-1">
+                                    {drawPreview.memberSummaries.map((s) => (
+                                        <div
+                                            key={s.memberId}
+                                            className="flex items-center justify-between rounded-lg border border-primary/20 px-3 py-2 text-xs"
+                                        >
+                                            <span className="font-semibold text-white truncate">
+                                                {s.displayName}
+                                            </span>
+                                            <span className="text-zinc-300 tabular-nums shrink-0">
+                                                C:{s.challengerCount} · H:{s.hostCount} · J:{s.judgeCount}
+                                            </span>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {drawPreview.battles.length > 0 && (
+                                <div className="space-y-2">
+                                    <div className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+                                        Fixtures ({drawPreview.battles.length})
+                                    </div>
+                                    <div className="divide-y divide-white/10 rounded-xl border border-primary/20 max-h-56 overflow-y-auto">
+                                        {drawPreview.battles.map((b, idx) => (
+                                            <div
+                                                key={`${b.challengerMemberId}-${b.hostMemberId}-${b.legNumber}-${idx}`}
+                                                className="px-3.5 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+                                            >
+                                                <div>
+                                                    <span className="font-semibold text-amber-300">
+                                                        {b.challengerName}
+                                                    </span>
+                                                    <span className="text-zinc-500 mx-1.5">challenges</span>
+                                                    <span className="font-semibold text-emerald-300">
+                                                        {b.hostName}
+                                                    </span>
+                                                    {b.legNumber > 1 && (
+                                                        <span className="ml-1.5 text-zinc-500">
+                                                            (Leg {b.legNumber})
+                                                        </span>
+                                                    )}
+                                                    <div className="text-[11px] text-zinc-400 mt-0.5">
+                                                        Judge: {b.judgeName ?? 'Admin judge needed'} ·{' '}
+                                                        {b.matchedSubNicheId
+                                                            ? getSubNicheLabel(b.matchedSubNicheId)
+                                                            : getFocusLabel(b.matchedFocusId)}
+                                                    </div>
+                                                </div>
+                                                <Badge
+                                                    variant="outline"
+                                                    className="border-white/15 text-[10px] text-zinc-300"
+                                                >
+                                                    {getMatchTierLabel(b.matchTier)}
+                                                </Badge>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <DialogFooter className="gap-2">
+                        <Button
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => setPreviewOpen(false)}
+                            className="border-primary/25"
+                        >
+                            Close
+                        </Button>
+                        <Button
+                            disabled={
+                                busy ||
+                                !drawPreview ||
+                                drawPreview.battles.length === 0 ||
+                                (!previewAllowOverrides &&
+                                    drawPreview.warnings.some(
+                                        (w) => w.code === 'lone_wolf' || w.code === 'missing_niches'
+                                    ))
+                            }
+                            onClick={() => void handleLockAndDraw(previewAllowOverrides)}
+                            className="bg-amber-500 text-black hover:bg-amber-400 font-semibold"
+                        >
+                            <Lock className="h-3.5 w-3.5 mr-1.5" />
+                            Confirm Lock &amp; Generate Battles
                         </Button>
                     </DialogFooter>
                 </DialogContent>

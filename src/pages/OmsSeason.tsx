@@ -47,6 +47,12 @@ import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { OmsSeasonTree } from '@/components/oms/OmsSeasonTree';
 import { OmsXpHistory } from '@/components/oms/OmsXpHistory';
+import { OmsNichePickerCard } from '@/components/oms/OmsNichePickerCard';
+import {
+    OmsV2AnnouncementModal,
+    OmsV2GuideButton,
+} from '@/components/oms/OmsV2AnnouncementModal';
+import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -141,6 +147,7 @@ export default function OmsSeason() {
     // Fixtures filters
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [fixtureSearch, setFixtureSearch] = useState('');
+    const [guideOpen, setGuideOpen] = useState(false);
 
     // Admin state
     const [userQuery, setUserQuery] = useState('');
@@ -780,8 +787,22 @@ export default function OmsSeason() {
                         {catLabel && <span className="text-zinc-500">· {catLabel}</span>}
                     </div>
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-500">
-                        <span>Picker: {battle.topicPicker?.displayName ?? 'TBD'}</span>
-                        <span>Judges: {battle.judges.map((j) => j.name).join(', ') || 'TBD'}</span>
+                        <span>
+                            {activeSeason?.flowVersion === 2 ? 'Challenger' : 'Picker'}:{' '}
+                            {battle.topicPicker?.displayName ?? 'TBD'}
+                        </span>
+                        <span>
+                            {activeSeason?.flowVersion === 2 ? 'Judge' : 'Judges'}:{' '}
+                            {battle.judges.map((j) => j.name).join(', ') || 'TBD'}
+                        </span>
+                        {activeSeason?.flowVersion === 2 && battle.matchTier && (
+                            <span className="text-emerald-400/90">
+                                {getMatchTierLabel(battle.matchTier)}:{' '}
+                                {battle.matchedSubNicheId
+                                    ? getSubNicheLabel(battle.matchedSubNicheId)
+                                    : getFocusLabel(battle.matchedFocusId)}
+                            </span>
+                        )}
                         {battle.scheduledAt && (
                             <span className="inline-flex items-center gap-1">
                                 <Calendar className="h-3 w-3" />
@@ -918,6 +939,9 @@ export default function OmsSeason() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        {(currentUser || myPendingInvites.length > 0) && (
+                            <OmsV2GuideButton onClick={() => setGuideOpen(true)} />
+                        )}
                         {data && data.seasons.length > 0 && (
                             <Select
                                 value={String(activeSeason?.id ?? (data.seasons[0]?.id ?? ''))}
@@ -987,7 +1011,9 @@ export default function OmsSeason() {
                                 </div>
                                 <div className="text-2xl font-bold tabular-nums text-white">
                                     {data?.members.length ?? 0}
-                                    <span className="text-sm font-normal text-zinc-500"> / 11</span>
+                                    {activeSeason.flowVersion !== 2 && (
+                                        <span className="text-sm font-normal text-zinc-500"> / 11</span>
+                                    )}
                                 </div>
                                 <p className="text-[11px] text-zinc-500">
                                     {activeSeason.lockedAt ? 'Locked for season' : 'Open until lock'}
@@ -1161,6 +1187,18 @@ export default function OmsSeason() {
                         </TabsList>
 
                         <TabsContent value="workspace" className="space-y-6">
+                            {activeSeason && activeSeason.flowVersion === 2 && currentUser && (
+                                <OmsNichePickerCard
+                                    seasonId={activeSeason.id}
+                                    seasonName={activeSeason.name}
+                                    locked={Boolean(
+                                        activeSeason.lockedAt || activeSeason.status !== 'draft'
+                                    )}
+                                    initialChoices={data?.myNiches ?? []}
+                                    focusCatalogue={data?.focusCatalogue}
+                                    onSaved={() => void loadSeason(activeSeason.id, true)}
+                                />
+                            )}
                             {!currentUser ? (
                                 <div className="rounded-xl border border-primary/25 bg-black p-8 text-center space-y-3">
                                     <p className="text-sm text-zinc-300">
@@ -2077,6 +2115,24 @@ export default function OmsSeason() {
                     )}
                 </DialogContent>
             </Dialog>
+
+            <OmsV2AnnouncementModal
+                userId={authSession?.user?.id ?? currentUser?.id}
+                eligible={Boolean(currentUser || myPendingInvites.length > 0)}
+                seasonName={activeSeason?.name ?? myPendingInvites[0]?.seasonName}
+                isAdmin={isAdmin}
+                open={guideOpen}
+                onOpenChange={setGuideOpen}
+                onPickNiches={
+                    activeSeason?.flowVersion === 2 && !activeSeason.lockedAt
+                        ? () => {
+                              document
+                                  .getElementById('oms-niche-picker')
+                                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                          }
+                        : undefined
+                }
+            />
         </div>
     );
 }
