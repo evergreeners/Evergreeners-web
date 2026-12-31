@@ -38,6 +38,7 @@ import {
 } from '../lib/oms-draw.js';
 import {
     getBattleForfeitStateError,
+    getRecommendedBattleFormat,
     isValidJudgePairForBattle,
     resolveForfeitOutcome,
 } from '../lib/oms-battle.js';
@@ -3242,6 +3243,11 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                             matchTier: b.matchTier,
                             suggestedAt: b.suggestedAt,
                             category: b.matchedFocusId,
+                            battleFormat: getRecommendedBattleFormat({
+                                matchedSubNicheId: b.matchedSubNicheId,
+                                matchedFocusId: b.matchedFocusId,
+                                category: b.matchedFocusId,
+                            }),
                             topicStatus: 'pending' as const,
                             status: 'scheduled' as const,
                             verificationStatus: 'pending' as const,

@@ -110,3 +110,41 @@ export function getParticipantName(
     if (memberId === memberBId) return memberBName;
     return 'Unknown member';
 }
+
+const SUBMISSION_SUB_NICHES = new Set([
+    'backend_systems',
+    'frontend_ui',
+    'mobile',
+    'ai_data',
+    'devops_cloud',
+    'security',
+    'design_visual_arts',
+    'writing_storytelling',
+]);
+
+const SUBMISSION_FOCUSES = new Set(['tech_innovation']);
+
+/**
+ * Intelligently recommends 'submission' for build/artifact niches (code, UI, AI,
+ * security, design, writing) and 'live_session' for discussion/debate/strategy niches.
+ * Participants/judges/admins can always override this choice.
+ */
+export function getRecommendedBattleFormat(input: {
+    matchedSubNicheId?: string | null;
+    matchedFocusId?: string | null;
+    category?: string | null;
+}): { format: 'live_session' | 'submission'; reason: string } {
+    if (input.matchedSubNicheId) {
+        if (SUBMISSION_SUB_NICHES.has(input.matchedSubNicheId)) {
+            return { format: 'submission', reason: 'Artifact/build niche' };
+        }
+        return { format: 'live_session', reason: 'Discussion/strategy niche' };
+    }
+    if (input.matchedFocusId && SUBMISSION_FOCUSES.has(input.matchedFocusId)) {
+        return { format: 'submission', reason: 'Tech & Innovation focus' };
+    }
+    if (input.category === 'tech_innovation') {
+        return { format: 'submission', reason: 'Tech & Innovation category' };
+    }
+    return { format: 'live_session', reason: 'Live debate & discussion' };
+}
