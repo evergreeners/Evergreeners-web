@@ -189,6 +189,32 @@ let schemaReadyPromise: Promise<void> | null = null;
 export function ensureOmsV2Schema(db: typeof dbInstance): Promise<void> {
     if (!schemaReadyPromise) {
         schemaReadyPromise = (async () => {
+            try {
+                const checkRows = await db.execute(sql`
+                    SELECT
+                        EXISTS (
+                            SELECT 1 FROM information_schema.columns
+                            WHERE table_schema = 'evergreeners'
+                              AND table_name = 'oms_seasons'
+                              AND column_name = 'is_closed_test'
+                        ) AS has_closed_test,
+                        to_regclass('evergreeners.oms_open_session_votes') IS NOT NULL AS has_votes,
+                        to_regclass('evergreeners.oms_settings') IS NOT NULL AS has_settings
+                `);
+                const row = (
+                    checkRows as Array<{
+                        has_closed_test?: boolean;
+                        has_votes?: boolean;
+                        has_settings?: boolean;
+                    }>
+                )?.[0];
+                if (row?.has_closed_test && row?.has_votes && row?.has_settings) {
+                    return;
+                }
+            } catch {
+                // Fall through to full idempotent DDL statements
+            }
+
             for (const statement of OMS_V2_SCHEMA_SQL) {
                 await db.execute(sql.raw(statement));
             }

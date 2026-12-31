@@ -64,14 +64,14 @@ export default function OmsNiches() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-            <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-32 md:pb-16 space-y-6">
+            <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 pb-28 md:pb-16 space-y-6">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
                         <div className="flex items-center gap-2">
                             <Compass className="h-5 w-5 text-primary" />
-                            <h1 className="text-3xl font-bold tracking-tight text-white">
+                            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                                 Focus &amp; Sub-Niche Priorities
                             </h1>
                         </div>

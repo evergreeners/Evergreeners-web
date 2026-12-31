@@ -18,19 +18,23 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 
-const FLASHCARD_STORAGE_PREFIX = 'oms_v2_flashcard_seen_v1:';
+const FLASHCARD_STORAGE_PREFIX = 'oms_v2_flashcard_seen_v2:';
 
-function readSeenFlag(userId: string): boolean {
+function buildSeenKey(userId: string, seasonId?: number | null): string {
+    return `${FLASHCARD_STORAGE_PREFIX}${userId}:season:${seasonId ?? 'general'}`;
+}
+
+function readSeenFlag(userId: string, seasonId?: number | null): boolean {
     try {
-        return window.localStorage.getItem(`${FLASHCARD_STORAGE_PREFIX}${userId}`) === '1';
+        return window.localStorage.getItem(buildSeenKey(userId, seasonId)) === '1';
     } catch {
         return false;
     }
 }
 
-function writeSeenFlag(userId: string): void {
+function writeSeenFlag(userId: string, seasonId?: number | null): void {
     try {
-        window.localStorage.setItem(`${FLASHCARD_STORAGE_PREFIX}${userId}`, '1');
+        window.localStorage.setItem(buildSeenKey(userId, seasonId), '1');
     } catch {
         // Ignore storage errors in private browsing modes
     }
@@ -62,6 +66,7 @@ export function OmsV2GuideButton({ onClick, className }: OmsV2GuideButtonProps) 
 interface OmsV2AnnouncementModalProps {
     userId?: string | null;
     eligible: boolean;
+    seasonId?: number | null;
     seasonName?: string | null;
     isAdmin?: boolean;
     onPickNiches?: () => void;
@@ -74,6 +79,7 @@ const TOTAL_CARDS = 5;
 export function OmsV2AnnouncementModal({
     userId,
     eligible,
+    seasonId,
     seasonName,
     isAdmin = false,
     onPickNiches,
@@ -90,7 +96,7 @@ export function OmsV2AnnouncementModal({
     const setOpen = useCallback(
         (next: boolean) => {
             if (!next && userId) {
-                writeSeenFlag(userId);
+                writeSeenFlag(userId, seasonId);
             }
             if (isControlled) {
                 onOpenChange?.(next);
@@ -98,19 +104,19 @@ export function OmsV2AnnouncementModal({
                 setUncontrolledOpen(next);
             }
         },
-        [isControlled, onOpenChange, userId]
+        [isControlled, onOpenChange, seasonId, userId]
     );
 
     useEffect(() => {
         if (!eligible || !userId) return;
-        if (readSeenFlag(userId)) return;
+        if (readSeenFlag(userId, seasonId)) return;
         setCardIndex(0);
         if (isControlled) {
             onOpenChange?.(true);
         } else {
             setUncontrolledOpen(true);
         }
-    }, [eligible, userId, isControlled, onOpenChange]);
+    }, [eligible, userId, seasonId, isControlled, onOpenChange]);
 
     const goNext = useCallback(() => {
         setDirection(1);
@@ -148,7 +154,7 @@ export function OmsV2AnnouncementModal({
 
     return (
         <Dialog open={isOpen} onOpenChange={setOpen}>
-            <DialogContent className="max-w-2xl glass-nav border border-primary/20 bg-black/95 p-0 text-foreground font-sans overflow-hidden shadow-2xl shadow-black/70 sm:rounded-3xl">
+            <DialogContent className="w-[calc(100vw-1.25rem)] max-w-2xl max-h-[90dvh] flex flex-col glass-nav border border-primary/20 bg-black/95 p-0 text-foreground font-sans overflow-hidden shadow-2xl shadow-black/70 rounded-2xl sm:rounded-3xl">
                 <DialogTitle className="sr-only">
                     Open Minds Society {labelSeason} — New Model Flash Cards
                 </DialogTitle>
@@ -159,9 +165,9 @@ export function OmsV2AnnouncementModal({
                 {/* Soft ambient radial emerald wash (matches OmsLanding) */}
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.16),transparent_68%)]" />
 
-                <div className="relative flex flex-col">
+                <div className="relative flex flex-col flex-1 min-h-0">
                     {/* Top deck chrome */}
-                    <div className="flex items-center justify-between px-6 pt-5 pb-3.5 border-b border-white/10">
+                    <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3.5 border-b border-white/10">
                         <div className="flex items-center gap-3">
                             <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
                                 <Sparkles className="h-4 w-4" />
@@ -182,7 +188,7 @@ export function OmsV2AnnouncementModal({
                     </div>
 
                     {/* Flash Card Stage */}
-                    <div className="relative min-h-[340px] sm:min-h-[320px] px-6 py-6 sm:px-8 sm:py-7 overflow-hidden">
+                    <div className="relative flex-1 min-h-0 overflow-y-auto px-4 py-4 sm:px-8 sm:py-7">
                         <AnimatePresence mode="wait" custom={direction}>
                             <motion.div
                                 key={cardIndex}
@@ -191,15 +197,15 @@ export function OmsV2AnnouncementModal({
                                 animate={{ opacity: 1, x: 0, scale: 1 }}
                                 exit={{ opacity: 0, x: direction * -36, scale: 0.98 }}
                                 transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                                className="space-y-5"
+                                className="space-y-4 sm:space-y-5"
                             >
                                 {cardIndex === 0 && (
-                                    <div className="space-y-5">
+                                    <div className="space-y-4 sm:space-y-5">
                                         <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
                                             4-Month Dynamic Season
                                         </div>
                                         <div className="space-y-2.5">
-                                            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-[1.12]">
+                                            <h2 className="text-2xl sm:text-4xl font-bold tracking-tight text-white leading-[1.12]">
                                                 Welcome to the new Open Minds Society.
                                             </h2>
                                             <p className="text-sm sm:text-[15px] text-muted-foreground leading-relaxed max-w-xl">
@@ -254,12 +260,12 @@ export function OmsV2AnnouncementModal({
                                             Focus &amp; Sub-Niche Priority
                                         </div>
                                         <div className="space-y-2">
-                                            <h2 className="text-3xl font-bold tracking-tight text-white leading-tight">
+                                            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
                                                 You choose where you compete.
                                             </h2>
                                             <p className="text-sm text-muted-foreground leading-relaxed">
-                                                Before the Season locks, rank up to{' '}
-                                                <strong className="text-white">3 Focus → Sub-Niche</strong> choices. The matcher pairs you strictly inside mutual areas of interest:
+                                                Before the Season locks, tick your{' '}
+                                                <strong className="text-white">Focus &amp; Sub-Niche</strong> choices in priority order. The matcher pairs you strictly inside mutual areas of interest:
                                             </p>
                                         </div>
                                         <ol className="space-y-2.5">
@@ -307,7 +313,7 @@ export function OmsV2AnnouncementModal({
                                             Stage 1 · Months 1–2
                                         </div>
                                         <div className="space-y-2">
-                                            <h2 className="text-3xl font-bold tracking-tight text-white leading-tight">
+                                            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
                                                 8 Battles: 4 Challenger, 4 Host.
                                             </h2>
                                             <p className="text-sm text-muted-foreground leading-relaxed">
@@ -353,7 +359,7 @@ export function OmsV2AnnouncementModal({
                                             Stages 2 &amp; 3 · Months 3–4
                                         </div>
                                         <div className="space-y-2">
-                                            <h2 className="text-3xl font-bold tracking-tight text-white leading-tight">
+                                            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
                                                 Teach the circle. Close in dialogue.
                                             </h2>
                                             <p className="text-sm text-muted-foreground leading-relaxed">
@@ -403,7 +409,7 @@ export function OmsV2AnnouncementModal({
                                             Standings &amp; Position Prizes
                                         </div>
                                         <div className="space-y-2">
-                                            <h2 className="text-3xl font-bold tracking-tight text-white leading-tight">
+                                            <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
                                                 Live rankings. Position-based swag.
                                             </h2>
                                             <p className="text-sm text-muted-foreground leading-relaxed">
@@ -457,7 +463,7 @@ export function OmsV2AnnouncementModal({
                     </div>
 
                     {/* Footer controls & progress dots */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-white/10 bg-black/60">
+                    <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4 border-t border-white/10 bg-black/60">
                         <div className="flex items-center gap-1.5" role="tablist" aria-label="Flash card slides">
                             {Array.from({ length: TOTAL_CARDS }, (_, idx) => (
                                 <button

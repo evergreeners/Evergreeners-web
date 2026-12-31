@@ -42,7 +42,7 @@ export function OmsEntryOverlay() {
         const prefersReducedMotion =
             typeof window.matchMedia === 'function' &&
             window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const durationMs = prefersReducedMotion ? 250 : 1050;
+        const durationMs = prefersReducedMotion ? 150 : 400;
 
         const timer = window.setTimeout(dismiss, durationMs);
         const onKeyDown = (e: KeyboardEvent) => {
@@ -64,7 +64,7 @@ export function OmsEntryOverlay() {
                     role="status"
                     aria-label="Open Minds Society"
                     initial={{ opacity: 1 }}
-                    exit={{ opacity: 0, transition: { duration: 0.35, ease: 'easeOut' } }}
+                    exit={{ opacity: 0, transition: { duration: 0.2, ease: 'easeOut' } }}
                     onClick={dismiss}
                     className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background/95 backdrop-blur-2xl text-foreground cursor-pointer px-6"
                 >
@@ -76,7 +76,7 @@ export function OmsEntryOverlay() {
                     <motion.div
                         initial={{ opacity: 0, scale: 0.94, y: 8 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
-                        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                        transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
                         className="relative flex flex-col items-center gap-7"
                     >
                         <OmsLogo size="xl" showFullName />
@@ -86,7 +86,7 @@ export function OmsEntryOverlay() {
                                 aria-hidden="true"
                                 initial={{ scaleX: 0 }}
                                 animate={{ scaleX: 1 }}
-                                transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
+                                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
                                 style={{ transformOrigin: 'left center' }}
                                 className="h-full w-full bg-primary"
                             />

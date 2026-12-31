@@ -24,7 +24,6 @@ import {
     omsApi,
     type OmsMyInviteDto,
     type OmsPublicLeaderboardPayload,
-    type OmsSeasonPayload,
 } from '@/lib/omsApi';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { getMainSiteUrl, getOmsRoutePath } from '@/lib/omsSubdomain';
@@ -65,8 +64,6 @@ const CIRCLE_CHARTER = [
     'The friendship always comes first.',
 ] as const;
 
-const STARTED_SEASON_STATUSES = new Set(['drawn', 'active', 'completed']);
-
 const STANDING_PILLARS = [
     {
         title: 'Head-to-Head Battles',
@@ -84,7 +81,10 @@ const STANDING_PILLARS = [
 
 export default function OmsLanding() {
     const { data: session, isPending } = useSession();
-    const [seasonData, setSeasonData] = useState<OmsSeasonPayload | null>(null);
+    const [meIdentity, setMeIdentity] = useState<{
+        xpBalance: number | null;
+        isAdmin: boolean;
+    } | null>(null);
     const [publicLeaderboard, setPublicLeaderboard] =
         useState<OmsPublicLeaderboardPayload | null>(null);
     const [accessState, setAccessState] = useState<'loading' | 'member' | 'restricted' | 'guest'>(
@@ -114,40 +114,32 @@ export default function OmsLanding() {
         if (isPending) return;
         if (!session?.user) {
             setAccessState('guest');
-            setSeasonData(null);
+            setMeIdentity(null);
+            setPendingInvites([]);
             return;
         }
 
         let cancelled = false;
         setAccessState('loading');
         omsApi
-            .getSeason()
-            .then((payload) => {
+            .getMe()
+            .then((me) => {
                 if (cancelled) return;
-                setSeasonData(payload);
-                setAccessState('member');
-                if (payload.currentUser) {
-                    setCachedOmsIdentity({
-                        xpBalance: payload.currentUser.xpBalance,
-                        isAdmin: Boolean(
-                            payload.currentUser.isOmsAdmin ||
-                                payload.currentUser.role === 'admin'
-                        ),
-                    });
-                }
+                setMeIdentity({
+                    xpBalance: me.xpBalance,
+                    isAdmin: me.isAdmin,
+                });
+                setPendingInvites(me.pendingInvites ?? []);
+                setAccessState(me.hasAccess ? 'member' : 'restricted');
+                setCachedOmsIdentity({
+                    xpBalance: me.xpBalance,
+                    isAdmin: me.isAdmin,
+                });
             })
             .catch((err: unknown) => {
                 if (cancelled) return;
                 const status = (err as { status?: number })?.status;
-                if (status === 403) {
-                    setAccessState('restricted');
-                    omsApi
-                        .getMyInvites()
-                        .then((res) => {
-                            if (!cancelled) setPendingInvites(res.invites);
-                        })
-                        .catch(() => {});
-                } else if (status === 401) {
+                if (status === 401) {
                     setAccessState('guest');
                 } else {
                     setAccessState('restricted');
@@ -164,10 +156,10 @@ export default function OmsLanding() {
         try {
             await omsApi.acceptInvite({ inviteId });
             toast.success('Evergreeners account linked to OMS');
-            const payload = await omsApi.getSeason();
-            setSeasonData(payload);
-            setPendingInvites([]);
-            setAccessState('member');
+            const me = await omsApi.getMe();
+            setMeIdentity({ xpBalance: me.xpBalance, isAdmin: me.isAdmin });
+            setPendingInvites(me.pendingInvites ?? []);
+            setAccessState(me.hasAccess ? 'member' : 'restricted');
         } catch (err: unknown) {
             toast.error(err instanceof Error ? err.message : 'Failed to accept invite');
         } finally {
@@ -175,8 +167,7 @@ export default function OmsLanding() {
         }
     };
 
-    const currentUser = seasonData?.currentUser ?? null;
-    const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
+    const isAdmin = Boolean(meIdentity?.isAdmin);
     const seasonHref = getOmsRoutePath('/oms/season');
     const rewardsHref = getOmsRoutePath('/oms/rewards');
     const loginHref = `/login?redirect=${encodeURIComponent(seasonHref)}`;
@@ -184,39 +175,7 @@ export default function OmsLanding() {
     const primaryCtaLabel =
         accessState === 'member' ? 'Open Season Hub' : 'Sign in with Evergreeners';
 
-    const fallbackFromSession: OmsPublicLeaderboardPayload | null =
-        seasonData?.activeSeason &&
-        STARTED_SEASON_STATUSES.has(seasonData.activeSeason.status) &&
-        seasonData.leaderboard.length > 0
-            ? {
-                  started: true,
-                  season: {
-                      id: seasonData.activeSeason.id,
-                      number: seasonData.activeSeason.number,
-                      name: seasonData.activeSeason.name,
-                      status: seasonData.activeSeason.status,
-                      memberCount: seasonData.leaderboard.length,
-                      startsAt: seasonData.activeSeason.startsAt ?? null,
-                      endsAt: seasonData.activeSeason.endsAt ?? null,
-                  },
-                  leaderboard: seasonData.leaderboard.map((row, idx) => ({
-                      rank: idx + 1,
-                      name: row.name,
-                      username: row.username,
-                      image: row.image,
-                      points: row.totalXp,
-                      seasonXp: row.seasonXp ?? row.totalXp,
-                      wins: row.wins,
-                      battlesCompleted: row.battlesCompleted,
-                  })),
-              }
-            : null;
-
-    const standings =
-        publicLeaderboard?.started && publicLeaderboard.leaderboard.length > 0
-            ? publicLeaderboard
-            : fallbackFromSession ?? publicLeaderboard;
-
+    const standings = publicLeaderboard;
     const visibleStandings = standings?.started ? standings.leaderboard.slice(0, 10) : [];
     const standingsCtaLabel =
         accessState === 'member' ? 'Open Season Hub' : 'Sign in to compete';
@@ -233,17 +192,17 @@ export default function OmsLanding() {
             </div>
 
             <div className="relative z-20">
-                <div className="container mx-auto px-4 max-w-7xl pt-6">
-                    <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
+                <div className="container mx-auto px-3 sm:px-4 max-w-7xl pt-4 sm:pt-6">
+                    <OmsNav xpBalance={meIdentity?.xpBalance ?? null} isAdmin={isAdmin} />
                 </div>
 
-                <main className="pt-20 md:pt-28 pb-24 md:pb-0">
+                <main className="pt-10 md:pt-24 pb-28 md:pb-0">
                     {/* --- Hero Section --- */}
-                    <section className="container mx-auto px-4 max-w-7xl mb-28 lg:mb-36 relative">
-                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
+                    <section className="container mx-auto px-4 max-w-7xl mb-16 lg:mb-32 relative">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 lg:gap-20 items-center">
                             {/* Left Column */}
-                            <div className="space-y-8 relative z-20">
-                                <div className="flex items-center gap-4">
+                            <div className="space-y-6 sm:space-y-8 relative z-20">
+                                <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                                     <OmsLogo size="md" className="text-white" />
                                     <div className="h-8 w-px bg-white/15" aria-hidden="true" />
                                     <div className="space-y-0.5">
@@ -256,19 +215,19 @@ export default function OmsLanding() {
                                     </div>
                                 </div>
 
-                                <h1 className="text-5xl md:text-7xl font-bold tracking-tighter leading-[1.08]">
+                                <h1 className="text-4xl sm:text-5xl md:text-7xl font-bold tracking-tighter leading-[1.08]">
                                     Open Minds.
                                     <span className="text-primary block">Sharper Craft.</span>
                                 </h1>
 
-                                <p className="text-xl text-muted-foreground/80 leading-relaxed max-w-xl">
+                                <p className="text-base sm:text-xl text-muted-foreground/80 leading-relaxed max-w-xl">
                                     A private intellectual and craft society hosted under
                                     Evergreeners. We bring builders and thinkers together to
                                     challenge ideas, teach what we learn, and grow through honest
                                     conversation.
                                 </p>
 
-                                <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
                                     <Link to={primaryCtaHref}>
                                         <CosmicButton>{primaryCtaLabel}</CosmicButton>
                                     </Link>
@@ -303,22 +262,22 @@ export default function OmsLanding() {
                             {/* Right Column: Circle Charter Card */}
                             <div className="relative z-10">
                                 <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[320px] h-[320px] bg-primary/15 blur-[100px] rounded-full opacity-45 pointer-events-none" />
-                                <div className="glass-nav relative rounded-3xl border border-primary/20 bg-primary/[0.04] p-8 md:p-10 shadow-2xl shadow-black/50 overflow-hidden">
+                                <div className="glass-nav relative rounded-3xl border border-primary/20 bg-primary/[0.04] p-5 sm:p-8 md:p-10 shadow-2xl shadow-black/50 overflow-hidden">
                                     <div className="relative z-10 space-y-6">
                                         <div className="space-y-1.5 pb-2">
                                             <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
                                                 Circle Charter
                                             </div>
-                                            <h2 className="text-2xl font-bold text-white tracking-tight">
+                                            <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
                                                 Principles that guide every gathering
                                             </h2>
                                         </div>
 
-                                        <ol className="space-y-3">
+                                        <ol className="space-y-2.5 sm:space-y-3">
                                             {CIRCLE_CHARTER.map((rule, idx) => (
                                                 <li
                                                     key={rule}
-                                                    className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-4 py-3.5 flex items-start gap-4 text-base text-zinc-200 transition-colors hover:border-primary/25 hover:bg-primary/[0.04]"
+                                                    className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-start gap-3 sm:gap-4 text-sm sm:text-base text-zinc-200 transition-colors hover:border-primary/25 hover:bg-primary/[0.04]"
                                                 >
                                                     <span className="font-mono text-xs text-primary pt-1 shrink-0">
                                                         0{idx + 1}
@@ -334,18 +293,18 @@ export default function OmsLanding() {
                     </section>
 
                     {/* --- Contrast Section ("Why the Society Exists") --- */}
-                    <section className="relative overflow-hidden py-24">
+                    <section className="relative overflow-hidden py-14 md:py-24">
                         <div className="container mx-auto px-4 max-w-7xl relative z-10">
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 lg:gap-24 items-center">
-                                <div className="space-y-8">
-                                    <h2 className="text-4xl md:text-5xl font-bold tracking-tight">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-24 items-center">
+                                <div className="space-y-6 sm:space-y-8">
+                                    <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight">
                                         Depth is the new <br />
                                         <span className="text-primary/50 line-through decoration-primary">
                                             noise
                                         </span>{' '}
                                         <span className="text-white">superpower.</span>
                                     </h2>
-                                    <p className="text-xl text-muted-foreground leading-relaxed">
+                                    <p className="text-base sm:text-xl text-muted-foreground leading-relaxed">
                                         Most online spaces reward speed and shallow takes. Open
                                         Minds Society is built for slow thinking, honest inquiry,
                                         and learning alongside people who push you to be sharper.
@@ -403,8 +362,8 @@ export default function OmsLanding() {
                     </section>
 
                     {/* --- Workflow Section ("What the Society Does") --- */}
-                    <section className="py-24 lg:py-28 container mx-auto px-4 max-w-7xl relative">
-                        <h2 className="text-center text-4xl font-bold mb-14 tracking-tight">
+                    <section className="py-14 md:py-24 lg:py-28 container mx-auto px-4 max-w-7xl relative">
+                        <h2 className="text-center text-3xl sm:text-4xl font-bold mb-10 sm:mb-14 tracking-tight">
                             What the Society Does
                         </h2>
 
@@ -484,14 +443,14 @@ export default function OmsLanding() {
                                                 <li
                                                     key={`${entry.rank}-${entry.username ?? entry.name}`}
                                                     className={cn(
-                                                        'rounded-2xl border px-4 py-3.5 flex items-center justify-between gap-4 transition-colors',
+                                                        'rounded-2xl border px-3 py-3 sm:px-4 sm:py-3.5 flex items-center justify-between gap-2.5 sm:gap-4 transition-colors',
                                                         rowTone
                                                     )}
                                                 >
-                                                    <div className="flex items-center gap-3.5 min-w-0">
+                                                    <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
                                                         <span
                                                             className={cn(
-                                                                'font-mono text-sm w-12 shrink-0',
+                                                                'font-mono text-xs sm:text-sm w-9 sm:w-12 shrink-0',
                                                                 entry.rank <= 3
                                                                     ? 'text-primary font-semibold'
                                                                     : 'text-muted-foreground'
@@ -504,12 +463,12 @@ export default function OmsLanding() {
                                                             <img
                                                                 src={entry.image}
                                                                 alt={entry.name}
-                                                                className="h-9 w-9 rounded-full object-cover border border-primary/25 shrink-0"
+                                                                className="h-8 w-8 sm:h-9 sm:w-9 rounded-full object-cover border border-primary/25 shrink-0"
                                                             />
                                                         ) : (
                                                             <div
                                                                 aria-hidden="true"
-                                                                className="h-9 w-9 rounded-full border border-primary/25 bg-primary/10 text-primary text-xs font-semibold flex items-center justify-center shrink-0"
+                                                                className="h-8 w-8 sm:h-9 sm:w-9 rounded-full border border-primary/25 bg-primary/10 text-primary text-xs font-semibold flex items-center justify-center shrink-0"
                                                             >
                                                                 {initials || 'OM'}
                                                             </div>
@@ -612,9 +571,9 @@ export default function OmsLanding() {
                     </section>
 
                     {/* --- Bento Grid Section --- */}
-                    <section className="py-24 container mx-auto px-4 max-w-7xl">
-                        <div className="flex items-end justify-between mb-12">
-                            <h2 className="text-4xl md:text-5xl font-bold tracking-tight">
+                    <section className="py-14 md:py-24 container mx-auto px-4 max-w-7xl">
+                        <div className="flex items-end justify-between mb-8 sm:mb-12">
+                            <h2 className="text-3xl sm:text-4xl md:text-5xl font-bold tracking-tight">
                                 Built for <span className="text-white">Real Growth</span>
                             </h2>
                         </div>
@@ -654,15 +613,15 @@ export default function OmsLanding() {
                     </section>
 
                     {/* --- Closing CTA & Footer --- */}
-                    <section className="relative overflow-hidden mt-12">
+                    <section className="relative overflow-hidden mt-8 sm:mt-12">
                         <div className="container mx-auto px-4 max-w-5xl">
-                            <div className="glass-nav relative overflow-hidden rounded-[2rem] border border-primary/20 bg-primary/[0.05] px-6 py-16 md:px-14 md:py-20 text-center shadow-2xl shadow-black/50">
+                            <div className="glass-nav relative overflow-hidden rounded-[2rem] border border-primary/20 bg-primary/[0.05] px-5 py-12 sm:px-8 sm:py-16 md:px-14 md:py-20 text-center shadow-2xl shadow-black/50">
                                 <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.16),transparent_65%)]" />
                                 <div className="relative z-10">
-                                    <h2 className="text-5xl md:text-7xl font-bold tracking-tight mb-8">
+                                    <h2 className="text-3xl sm:text-5xl md:text-7xl font-bold tracking-tight mb-5 sm:mb-8">
                                         Ready to think <span className="text-primary">deeper?</span>
                                     </h2>
-                                    <p className="text-xl text-muted-foreground mb-12 max-w-2xl mx-auto">
+                                    <p className="text-base sm:text-xl text-muted-foreground mb-8 sm:mb-12 max-w-2xl mx-auto">
                                         Open Minds Society is invite-only under Evergreeners. Sign
                                         in with your existing account to step inside the circle.
                                     </p>
@@ -675,10 +634,10 @@ export default function OmsLanding() {
                             </div>
                         </div>
 
-                        <footer className="py-12 mt-20 bg-transparent relative z-20 border-t border-white/10">
+                        <footer className="py-12 mt-16 sm:mt-20 bg-transparent relative z-20 border-t border-white/10">
                             <div className="container mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-4 text-sm text-white/60">
                                 <div>© 2026 Evergreeners · Open Minds Society</div>
-                                <div className="flex flex-wrap justify-center gap-8">
+                                <div className="flex flex-wrap justify-center gap-x-5 gap-y-3 sm:gap-8">
                                     <Link
                                         to={seasonHref}
                                         className="hover:text-primary transition-colors"
@@ -735,7 +694,7 @@ function WorkflowStep({
     description: string;
 }) {
     return (
-        <div className="glass-nav rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-left space-y-5 transition-all duration-300 hover:border-primary/35 hover:bg-primary/[0.05] shadow-xl shadow-black/40 group">
+        <div className="glass-nav rounded-3xl border border-white/10 bg-white/[0.03] p-5 sm:p-8 text-left space-y-4 sm:space-y-5 transition-all duration-300 hover:border-primary/35 hover:bg-primary/[0.05] shadow-xl shadow-black/40 group">
             <div className="flex items-center justify-between">
                 <div className="w-12 h-12 rounded-2xl border border-primary/25 bg-primary/10 text-primary flex items-center justify-center transition-colors group-hover:border-primary/40 group-hover:bg-primary/15 [&>svg]:w-6 [&>svg]:h-6">
                     {icon}
@@ -762,7 +721,7 @@ function BentoItem({
     return (
         <div
             className={cn(
-                'glass-nav rounded-3xl border border-white/10 bg-white/[0.03] p-8 transition-all duration-300 hover:border-primary/35 hover:bg-primary/[0.05] shadow-xl shadow-black/30 group flex flex-col',
+                'glass-nav rounded-3xl border border-white/10 bg-white/[0.03] p-5 sm:p-8 transition-all duration-300 hover:border-primary/35 hover:bg-primary/[0.05] shadow-xl shadow-black/30 group flex flex-col',
                 className
             )}
         >

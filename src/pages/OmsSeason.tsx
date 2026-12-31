@@ -212,20 +212,15 @@ export default function OmsSeason() {
             setXpLoading(true);
         }
         setXpError(false);
+
+        const xpPromise = omsApi.getMyXp();
+
         try {
-            const [seasonRes, xpRes] = await Promise.allSettled([
-                omsApi.getSeason(seasonId),
-                omsApi.getMyXp(),
-            ]);
-
-            if (seasonRes.status === 'rejected') {
-                throw seasonRes.reason;
-            }
-
-            const payload = seasonRes.value;
+            const payload = await omsApi.getSeason(seasonId);
             setData(payload);
             queryClient.setQueryData(omsKeys.season(seasonId), payload);
             setAccessError(null);
+            setLoading(false);
 
             if (payload.currentUser) {
                 setCachedOmsIdentity({
@@ -234,19 +229,26 @@ export default function OmsSeason() {
                         payload.currentUser.isOmsAdmin || payload.currentUser.role === 'admin'
                     ),
                 });
-                if (xpRes.status === 'fulfilled') {
-                    setXpData(xpRes.value);
-                    queryClient.setQueryData(omsKeys.xp(), xpRes.value);
-                } else {
-                    setXpData(null);
-                    setXpError(true);
-                }
+                void xpPromise
+                    .then((xpPayload) => {
+                        setXpData(xpPayload);
+                        queryClient.setQueryData(omsKeys.xp(), xpPayload);
+                    })
+                    .catch(() => {
+                        setXpData(null);
+                        setXpError(true);
+                    })
+                    .finally(() => {
+                        setXpLoading(false);
+                    });
             } else {
                 setXpData(null);
+                setXpLoading(false);
             }
         } catch (err: any) {
             setData(null);
             setXpData(null);
+            setXpLoading(false);
             if (err.status === 401) {
                 setAccessError('unauthenticated');
             } else if (err.status === 403) {
@@ -260,7 +262,6 @@ export default function OmsSeason() {
             }
         } finally {
             setLoading(false);
-            setXpLoading(false);
         }
     }, [queryClient]);
 
@@ -793,7 +794,7 @@ export default function OmsSeason() {
                 key={battle.id}
                 type="button"
                 onClick={() => openBattleModal(battle)}
-                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                className="w-full text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-3.5 sm:p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
                 <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -844,7 +845,7 @@ export default function OmsSeason() {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 w-full sm:w-auto border-t border-white/5 pt-2.5 sm:border-0 sm:pt-0">
                     {battle.status === 'completed' && (
                         <div className="text-right text-xs tabular-nums">
                             <div className="font-semibold text-white">
@@ -967,14 +968,14 @@ export default function OmsSeason() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-            <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-6 pb-28 md:pb-16">
+            <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 space-y-5 sm:space-y-6 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 {/* Season Header */}
                 <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-3">
-                            <h1 className="font-serif text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                            <h1 className="font-serif text-2xl font-bold tracking-tight text-white sm:text-4xl">
                                 {activeSeason ? activeSeason.name : 'Season Hub'}
                             </h1>
                             {activeSeason && (
@@ -1021,7 +1022,7 @@ export default function OmsSeason() {
                                     if (!isNaN(id)) setSelectedSeasonId(id);
                                 }}
                             >
-                                <SelectTrigger className="w-auto h-9 border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40" aria-label="Select season">
+                                <SelectTrigger className="w-full sm:w-auto h-9 border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40" aria-label="Select season">
                                     <SelectValue placeholder="Select a season" />
                                 </SelectTrigger>
                                 <SelectContent className="bg-black border-primary/25">
@@ -1081,13 +1082,13 @@ export default function OmsSeason() {
                             })}
                         </div>
 
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
+                        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span>Roster</span>
                                     <Users className="h-3.5 w-3.5 text-emerald-400" />
                                 </div>
-                                <div className="text-2xl font-bold tabular-nums text-white">
+                                <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {data?.members.length ?? 0}
                                     {activeSeason.flowVersion !== 2 && (
                                         <span className="text-sm font-normal text-zinc-500"> / 11</span>
@@ -1098,12 +1099,12 @@ export default function OmsSeason() {
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span>Battles Progress</span>
                                     <Swords className="h-3.5 w-3.5 text-emerald-400" />
                                 </div>
-                                <div className="text-2xl font-bold tabular-nums text-white">
+                                <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {seasonStats.completedBattles}
                                     <span className="text-sm font-normal text-zinc-500">
                                         {' '}
@@ -1115,27 +1116,27 @@ export default function OmsSeason() {
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
-                                    <span>Your XP Balance &amp; Rank</span>
+                                    <span>Your XP &amp; Rank</span>
                                     <Award className="h-3.5 w-3.5 text-emerald-400" />
                                 </div>
-                                <div className="text-2xl font-bold tabular-nums text-white">
+                                <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {currentUser ? `${currentUser.xpBalance.toLocaleString()} XP` : 'Guest'}
                                 </div>
                                 <p className="text-[11px] text-zinc-500">
                                     {seasonStats.myRank
                                         ? `Rank #${seasonStats.myRank} in season · includes carry-over`
-                                        : 'Balance includes XP carried over from previous seasons'}
+                                        : 'Balance includes carry-over XP'}
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span>Category Diversity</span>
                                     <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
                                 </div>
-                                <div className="text-2xl font-bold tabular-nums text-white">
+                                <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {seasonStats.myCategoriesCount}
                                     <span className="text-sm font-normal text-zinc-500"> / 3</span>
                                 </div>
@@ -1232,10 +1233,10 @@ export default function OmsSeason() {
                     </div>
                 ) : (
                     <Tabs defaultValue="workspace" className="space-y-6">
-                        <TabsList className="bg-black border border-primary/25 p-1 h-auto w-full sm:w-auto grid grid-cols-2 sm:inline-flex gap-1">
+                        <TabsList className="bg-black border border-primary/25 p-1 h-auto flex w-full overflow-x-auto justify-start sm:inline-flex sm:w-auto gap-1">
                             <TabsTrigger
                                 value="workspace"
-                                className="gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
                             >
                                 My Workspace
                                 {actionQueue.length > 0 && (
@@ -1246,7 +1247,7 @@ export default function OmsSeason() {
                             </TabsTrigger>
                             <TabsTrigger
                                 value="fixtures"
-                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
                             >
                                 All Fixtures ({data?.battles.length ?? 0})
                             </TabsTrigger>
@@ -1254,13 +1255,13 @@ export default function OmsSeason() {
                                 <>
                                     <TabsTrigger
                                         value="sessions"
-                                        className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
                                     >
                                         Open Sessions
                                     </TabsTrigger>
                                     <TabsTrigger
                                         value="dialogues"
-                                        className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
                                     >
                                         Open Dialogues
                                     </TabsTrigger>
@@ -1268,13 +1269,13 @@ export default function OmsSeason() {
                             )}
                             <TabsTrigger
                                 value="tree"
-                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
                             >
                                 Season Tree
                             </TabsTrigger>
                             <TabsTrigger
                                 value="standings"
-                                className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
                             >
                                 Standings & Finale
                             </TabsTrigger>
@@ -1615,7 +1616,62 @@ export default function OmsSeason() {
                                         — rewards run by final position; tied members receive the same prize.
                                     </div>
                                 )}
-                                <div className="overflow-x-auto">
+                                {/* Mobile Leaderboard Cards */}
+                                <div className="sm:hidden divide-y divide-zinc-800/70">
+                                    {(data?.leaderboard ?? []).map((row, idx) => {
+                                        const rank = row.rank ?? idx + 1;
+                                        return (
+                                            <div key={row.userId} className="p-3.5 space-y-2.5">
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <span className="font-mono text-xs text-primary font-semibold">
+                                                                #{rank}
+                                                            </span>
+                                                            {row.tied ? (
+                                                                <span className="text-[10px] text-amber-300 font-medium">
+                                                                    Tied
+                                                                </span>
+                                                            ) : null}
+                                                            <span className="font-semibold text-white text-sm truncate">
+                                                                {row.name}
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                                                            {activeSeason?.flowVersion === 2
+                                                                ? `Battles ${(row.battleXp ?? 0).toLocaleString()} · Session ${(row.openSessionXp ?? 0).toLocaleString()} · Dialogue ${(row.openDialogueXp ?? 0).toLocaleString()}`
+                                                                : `${row.wins}W · ${row.battlesCompleted}B · ${row.judgedCount}J`}
+                                                        </div>
+                                                    </div>
+                                                    <div className="text-right shrink-0">
+                                                        <div className="text-sm font-bold text-emerald-400 tabular-nums">
+                                                            {row.totalXp.toLocaleString()} XP
+                                                        </div>
+                                                        <div className="text-[10px] text-zinc-500 tabular-nums">
+                                                            {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <span className="text-[11px] text-zinc-400 truncate">
+                                                        {activeSeason?.flowVersion === 2
+                                                            ? getClientPrizeBracketForRank(rank)
+                                                            : `${row.categoriesCovered.length}/3 categories`}
+                                                    </span>
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-7 text-xs border-primary/30 shrink-0"
+                                                        onClick={() => setBreakdownRow(row)}
+                                                    >
+                                                        Breakdown
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                <div className="hidden sm:block overflow-x-auto">
                                     <table className="w-full text-left text-sm">
                                         <thead className="border-b border-primary/25 text-xs uppercase text-zinc-500">
                                             <tr>
@@ -1787,7 +1843,7 @@ export default function OmsSeason() {
                     if (!open) setSelectedBattleId(null);
                 }}
             >
-                <DialogContent className="bg-black border-primary/25 text-zinc-100 max-w-xl max-h-[90vh] overflow-y-auto">
+                <DialogContent className="w-[calc(100vw-1.25rem)] bg-black border-primary/25 text-zinc-100 max-w-xl max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
                     {selectedBattle && (
                         <>
                             <DialogHeader>
@@ -2424,8 +2480,12 @@ export default function OmsSeason() {
 
             <OmsV2AnnouncementModal
                 userId={authSession?.user?.id ?? currentUser?.id}
-                eligible={Boolean(currentUser || myPendingInvites.length > 0)}
-                seasonName={activeSeason?.name ?? myPendingInvites[0]?.seasonName}
+                eligible={Boolean(myPendingInvites.some((inv) => inv.seasonId !== null))}
+                seasonId={myPendingInvites.find((inv) => inv.seasonId !== null)?.seasonId}
+                seasonName={
+                    myPendingInvites.find((inv) => inv.seasonId !== null)?.seasonName ??
+                    activeSeason?.name
+                }
                 isAdmin={isAdmin}
                 open={guideOpen}
                 onOpenChange={setGuideOpen}

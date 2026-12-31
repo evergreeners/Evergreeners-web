@@ -11,6 +11,7 @@ import {
     type OmsBadgeUser,
 } from '@/components/oms/OmsMemberPassBadge';
 import { OmsInviteEnvelopeAccept, OmsWrappedLetterTrigger } from '@/components/oms/OmsLetterModal';
+import { OmsV2AnnouncementModal } from '@/components/oms/OmsV2AnnouncementModal';
 import { GlyphMoundTextReveal } from '@/components/ui/glyph-mound-voice-input';
 import { SlideActionButton } from '@/components/ui/slide-action-button';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,10 @@ export default function OmsInvite() {
 
     const [accepting, setAccepting] = useState(false);
     const [accepted, setAccepted] = useState(false);
+    const [invitedSeason, setInvitedSeason] = useState<{
+        id: number;
+        name: string | null;
+    } | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [introDone, setIntroDone] = useState(false);
     const [downloading, setDownloading] = useState(false);
@@ -55,11 +60,17 @@ export default function OmsInvite() {
         setAccepting(true);
         setError(null);
         try {
-            await omsApi.acceptInvite({ token });
+            const res = await omsApi.acceptInvite({ token });
+            if (res.seasonId !== null) {
+                setInvitedSeason({
+                    id: res.seasonId,
+                    name: res.seasonName ?? null,
+                });
+            }
             setAccepted(true);
             toast.success('Evergreeners account linked to Open Minds Society.');
-        } catch (err: any) {
-            const msg = err?.message || 'Unable to accept invite.';
+        } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : 'Unable to accept invite.';
             setError(msg);
             toast.error(msg);
         } finally {
@@ -252,6 +263,14 @@ export default function OmsInvite() {
                     </AnimatePresence>
                 )}
             </div>
+
+            <OmsV2AnnouncementModal
+                userId={user?.id}
+                eligible={Boolean(user && accepted && introDone && invitedSeason?.id)}
+                seasonId={invitedSeason?.id}
+                seasonName={invitedSeason?.name}
+                onPickNiches={() => navigate(getOmsRoutePath('/oms/niches'))}
+            />
         </div>
     );
 }

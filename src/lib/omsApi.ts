@@ -816,7 +816,12 @@ export const omsApi = {
     getMyInvites: () => omsFetch<{ invites: OmsMyInviteDto[] }>('/api/oms/invites/mine'),
 
     acceptInvite: (payload: { token?: string; inviteId?: number }) =>
-        omsFetch<{ ok: boolean; seasonId: number | null; addedToSeason: boolean }>(
+        omsFetch<{
+            ok: boolean;
+            seasonId: number | null;
+            seasonName?: string | null;
+            addedToSeason: boolean;
+        }>(
             '/api/oms/invites/accept',
             {
                 method: 'POST',

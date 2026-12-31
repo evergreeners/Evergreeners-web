@@ -118,15 +118,13 @@ export default function OmsAdmin() {
             setLoading(true);
         }
         try {
-            const [seasonResult, adminsRes, invitesRes, holidayRes, usersRes] = await Promise.all([
+            const [seasonResult, adminsRes, invitesRes] = await Promise.all([
                 omsApi.getSeason(seasonId).then(
                     (value) => ({ ok: true as const, value }),
                     (error: unknown) => ({ ok: false as const, error })
                 ),
                 omsApi.getAdmins().catch(() => null),
                 omsApi.getInvites().catch(() => null),
-                omsApi.getHolidayMode().catch(() => ({ holidayEnabled: getOmsHolidayEnabled() })),
-                omsApi.searchUsers('').catch(() => null),
             ]);
 
             if (!seasonResult.ok) {
@@ -155,11 +153,20 @@ export default function OmsAdmin() {
                 setOmsInvites(invitesRes.invites);
                 queryClient.setQueryData(omsKeys.invites(), invitesRes);
             }
-            setHolidayEnabled(holidayRes.holidayEnabled);
-            setOmsHolidayEnabled(holidayRes.holidayEnabled);
-            if (usersRes) {
-                setAllUsers(usersRes.users);
-            }
+            // Fetch holiday mode and full user directory in the background without blocking first paint
+            void omsApi
+                .getHolidayMode()
+                .then((res) => {
+                    setHolidayEnabled(res.holidayEnabled);
+                    setOmsHolidayEnabled(res.holidayEnabled);
+                })
+                .catch(() => {});
+            void omsApi
+                .searchUsers('')
+                .then((res) => {
+                    setAllUsers(res.users);
+                })
+                .catch(() => {});
         } catch (err: unknown) {
             const status = (err as { status?: number })?.status;
             if (status === 401) {
@@ -685,12 +692,12 @@ export default function OmsAdmin() {
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-            <div className="mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-8 pb-28 md:pb-16">
+            <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 space-y-6 sm:space-y-8 pb-28 md:pb-16">
                 <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
 
                 <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
-                        <h1 className="text-3xl font-bold tracking-tight text-white">
+                        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
                             OMS Admin
                         </h1>
                         <p className="text-sm font-medium text-zinc-400">
@@ -1095,7 +1102,7 @@ export default function OmsAdmin() {
                                         return (
                                             <div
                                                 key={u.id}
-                                                className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-2.5 text-sm transition-colors ${
+                                                className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 rounded-xl border px-3 sm:px-4 py-3 text-sm transition-colors ${
                                                     isSelectedForInvite
                                                         ? 'border-sky-500/50 bg-sky-500/5'
                                                         : 'border-primary/20 bg-black'
@@ -1467,7 +1474,7 @@ export default function OmsAdmin() {
 
             {/* Add Members to Season Roster Modal (loads ALL Evergreeners members) */}
             <Dialog open={rosterModalOpen} onOpenChange={setRosterModalOpen}>
-                <DialogContent className="bg-black border-primary/25 text-zinc-100 sm:max-w-2xl">
+                <DialogContent className="w-[calc(100vw-1.25rem)] max-h-[88dvh] overflow-y-auto bg-black border-primary/25 text-zinc-100 sm:max-w-2xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             Add Members to {activeSeason?.name ?? 'Season'} ({data?.members.length ?? 0}/11)
@@ -1566,7 +1573,7 @@ export default function OmsAdmin() {
 
             {/* Confirm Purge Mock Data & Reset Seasons Dialog */}
             <Dialog open={confirmPurgeOpen} onOpenChange={setConfirmPurgeOpen}>
-                <DialogContent className="bg-black border-red-500/30 text-zinc-100">
+                <DialogContent className="w-[calc(100vw-1.25rem)] max-h-[88dvh] overflow-y-auto bg-black border-red-500/30 text-zinc-100">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             Purge Mock Members &amp; Reset OMS Seasons?
@@ -1597,7 +1604,7 @@ export default function OmsAdmin() {
 
             {/* Confirm Bulk OMS Invites Dialog */}
             <Dialog open={confirmBulkInviteOpen} onOpenChange={setConfirmBulkInviteOpen}>
-                <DialogContent className="bg-black border-primary/25 text-zinc-100">
+                <DialogContent className="w-[calc(100vw-1.25rem)] max-h-[88dvh] overflow-y-auto bg-black border-primary/25 text-zinc-100">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             Send {selectedInviteUsers.length} OMS Email Invite
@@ -1645,10 +1652,11 @@ export default function OmsAdmin() {
                 </DialogContent>
             </Dialog>
 
-            {/* OMS v2 Flash Card Modal (auto-opens once for admins) */}
+            {/* OMS v2 Flash Card Modal (manual open only on Admin; auto-opens on season invites) */}
             <OmsV2AnnouncementModal
                 userId={currentUser?.id}
-                eligible={isAdmin}
+                eligible={false}
+                seasonId={activeSeason?.id}
                 seasonName={activeSeason?.name}
                 isAdmin={isAdmin}
                 open={guideOpen}
@@ -1658,7 +1666,7 @@ export default function OmsAdmin() {
 
             {/* OMS v2 Draw Preview Dialog */}
             <Dialog open={previewOpen} onOpenChange={setPreviewOpen}>
-                <DialogContent className="bg-black border-amber-500/30 text-zinc-100 sm:max-w-3xl max-h-[85vh] overflow-y-auto">
+                <DialogContent className="w-[calc(100vw-1.25rem)] max-h-[88dvh] overflow-y-auto bg-black border-amber-500/30 text-zinc-100 sm:max-w-3xl">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             {activeSeason?.name ?? 'Season'} — v2 Niche Draw Preview
@@ -1815,7 +1823,7 @@ export default function OmsAdmin() {
                     if (!open) setPendingAction(null);
                 }}
             >
-                <DialogContent className="bg-black border-primary/25 text-zinc-100">
+                <DialogContent className="w-[calc(100vw-1.25rem)] max-h-[88dvh] overflow-y-auto bg-black border-primary/25 text-zinc-100">
                     <DialogHeader>
                         <DialogTitle className="text-white">
                             {pendingAction?.type === 'admin'
