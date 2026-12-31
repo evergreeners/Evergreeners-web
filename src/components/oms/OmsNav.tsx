@@ -87,7 +87,7 @@ export function OmsNav({
     const showMobileBottomNav = !minimal && isSignedIn;
 
     const isSeasonRoute = pathname === getOmsRoutePath('/oms/season') || pathname === '/oms/season' || pathname === '/season';
-    const activeSeasonTab = isSeasonRoute ? new URLSearchParams(search).get('tab') || 'standings' : null;
+    const activeSeasonTab = isSeasonRoute ? new URLSearchParams(search).get('tab') || 'workspace' : null;
     const isAdminRoute = pathname.startsWith(adminHref) || pathname.startsWith('/oms/admin');
 
     const isSectionActive = (item: (typeof desktopNavSections)[number]) => {
