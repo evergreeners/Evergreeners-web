@@ -191,20 +191,22 @@ export default function OmsAdmin() {
                 setOmsInvites(invitesRes.invites);
                 queryClient.setQueryData(omsKeys.invites(), invitesRes);
             }
-            // Fetch holiday mode and full user directory in the background without blocking first paint
-            void omsApi
-                .getHolidayMode()
-                .then((res) => {
-                    setHolidayEnabled(res.holidayEnabled);
-                    setOmsHolidayEnabled(res.holidayEnabled);
-                })
-                .catch(() => {});
-            void omsApi
-                .searchUsers('')
-                .then((res) => {
-                    setAllUsers(res.users);
-                })
-                .catch(() => {});
+            // Fetch holiday mode and full user directory on initial/explicit load only (not background SSE syncs)
+            if (!background) {
+                void omsApi
+                    .getHolidayMode()
+                    .then((res) => {
+                        setHolidayEnabled(res.holidayEnabled);
+                        setOmsHolidayEnabled(res.holidayEnabled);
+                    })
+                    .catch(() => {});
+                void omsApi
+                    .searchUsers('')
+                    .then((res) => {
+                        setAllUsers(res.users);
+                    })
+                    .catch(() => {});
+            }
         } catch (err: unknown) {
             const status = (err as { status?: number })?.status;
             if (status === 401) {

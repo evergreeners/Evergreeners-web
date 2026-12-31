@@ -224,20 +224,31 @@ export default function OmsSeason() {
     const [breakdownRow, setBreakdownRow] = useState<OmsLeaderboardRow | null>(null);
     const [confirmV2ScoreOpen, setConfirmV2ScoreOpen] = useState(false);
 
-    const loadXp = useCallback(async () => {
-        setXpLoading(true);
-        setXpError(false);
-        try {
-            const payload = await omsApi.getMyXp();
-            setXpData(payload);
-            queryClient.setQueryData(omsKeys.xp(), payload);
-        } catch {
-            setXpData(null);
-            setXpError(true);
-        } finally {
-            setXpLoading(false);
-        }
-    }, [queryClient]);
+    const loadXp = useCallback(
+        async (silent = false) => {
+            if (!silent) {
+                setXpLoading((prev) => (queryClient.getQueryData(omsKeys.xp()) ? prev : true));
+            }
+            setXpError(false);
+            try {
+                const payload = await omsApi.getMyXp();
+                setXpData(payload);
+                queryClient.setQueryData(omsKeys.xp(), payload);
+            } catch {
+                if (!silent) {
+                    setXpData(null);
+                    setXpError(true);
+                }
+            } finally {
+                setXpLoading(false);
+            }
+        },
+        [queryClient]
+    );
+
+    const activeTabRef = useRef(activeTab);
+    activeTabRef.current = activeTab;
+    const loadedSeasonKeyRef = useRef<string | null>(null);
 
     const loadSeason = useCallback(
         async (seasonId?: number, background = false) => {
@@ -247,10 +258,12 @@ export default function OmsSeason() {
             if (existing && !background) {
                 setData(existing);
                 setLoading(false);
-            } else if (!existing) {
+            } else if (!existing && !background) {
                 setLoading(true);
             }
-            setXpError(false);
+            if (!background) {
+                setXpError(false);
+            }
 
             try {
                 const payload = await omsApi.getSeason(seasonId);
@@ -271,13 +284,15 @@ export default function OmsSeason() {
                             payload.currentUser.isOmsAdmin || payload.currentUser.role === 'admin'
                         ),
                     });
-                    // Defer XP history fetch until after season renders so it never competes for DB connections
-                    const xpState = queryClient.getQueryState(omsKeys.xp());
-                    const xpFresh =
-                        Boolean(xpState?.data) &&
-                        Date.now() - (xpState?.dataUpdatedAt ?? 0) < 30_000;
-                    if (!xpFresh || background) {
-                        void loadXp();
+                    // Only fetch XP history when the user is viewing the Workspace tab where it renders
+                    if (activeTabRef.current === 'workspace') {
+                        const xpState = queryClient.getQueryState(omsKeys.xp());
+                        const xpFresh =
+                            Boolean(xpState?.data) &&
+                            Date.now() - (xpState?.dataUpdatedAt ?? 0) < 30_000;
+                        if (!xpFresh || background) {
+                            void loadXp(background);
+                        }
                     }
                 } else {
                     setXpData(null);
@@ -287,6 +302,10 @@ export default function OmsSeason() {
                 const status = (err as { status?: number })?.status;
                 if (status === 401 && sessionPendingRef.current) {
                     // Wait for auth session resolution before showing sign-in gate
+                    return;
+                }
+                if (background) {
+                    // Keep existing UI stable if a silent background sync fails transiently
                     return;
                 }
                 setData(null);
@@ -319,17 +338,20 @@ export default function OmsSeason() {
 
     useEffect(() => {
         if (sessionPending && !canFetchImmediately) return;
-        // Skip redundant refetch if fresh season data (< 15s old) is already in React Query cache
+        const seasonKey = String(selectedSeasonId ?? 'active');
         const state = queryClient.getQueryState(omsKeys.season(selectedSeasonId));
-        if (
-            state?.data &&
-            Date.now() - state.dataUpdatedAt < 15_000 &&
-            !authSession?.session?.token
-        ) {
+        const isFresh = Boolean(state?.data) && Date.now() - (state?.dataUpdatedAt ?? 0) < 15_000;
+        if (isFresh && state?.data) {
             setData(state.data as OmsSeasonPayload);
             setLoading(false);
+            loadedSeasonKeyRef.current = seasonKey;
             return;
         }
+        // Avoid firing a duplicate fetch when useSession() resolves right after the initial cookie fetch
+        if (loadedSeasonKeyRef.current === seasonKey && data && !accessError) {
+            return;
+        }
+        loadedSeasonKeyRef.current = seasonKey;
         void loadSeason(selectedSeasonId);
     }, [
         loadSeason,
@@ -338,7 +360,20 @@ export default function OmsSeason() {
         canFetchImmediately,
         authSession?.session?.token,
         queryClient,
+        data,
+        accessError,
     ]);
+
+    // Lazily load XP history when switching to the Workspace tab
+    useEffect(() => {
+        if (activeTab !== 'workspace' || !data?.currentUser) return;
+        const xpState = queryClient.getQueryState(omsKeys.xp());
+        const xpFresh =
+            Boolean(xpState?.data) && Date.now() - (xpState?.dataUpdatedAt ?? 0) < 60_000;
+        if (!xpFresh) {
+            void loadXp(Boolean(xpData));
+        }
+    }, [activeTab, data?.currentUser, loadXp, queryClient, xpData]);
 
     const syncSeason = useCallback(() => {
         void loadSeason(selectedSeasonId, true);

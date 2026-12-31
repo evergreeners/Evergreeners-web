@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { omsApi } from '@/lib/omsApi';
 import { getApiUrl } from '@/lib/api-config';
@@ -66,46 +66,99 @@ export function prefetchOmsRoute(queryClient: QueryClient, path: string): void {
     });
 }
 
+const SSE_DEBOUNCE_MS = 500;
+const MIN_SYNC_GAP_MS = 3_000;
+const VISIBILITY_STALE_MS = 2 * 60_000;
+const MAX_SSE_CONSECUTIVE_ERRORS = 3;
+
 /**
- * Subscribes to /api/oms/stream SSE events (with periodic fallback) and invalidates
- * cached OMS queries whenever any battle, score, XP, invite, or reward changes.
+ * Subscribes to /api/oms/stream SSE events and silently syncs cached OMS data
+ * when another member mutates a battle, score, XP, invite, or reward.
+ *
+ * Avoids disruptive periodic polling and closes SSE cleanly if the server/proxy
+ * does not support streaming, falling back to a gentle visibility-return check
+ * only after > 2 minutes away.
  */
 export function useOmsRealtimeSync(enabled = true, onSync?: () => void): void {
     const queryClient = useQueryClient();
+    const onSyncRef = useRef(onSync);
+    onSyncRef.current = onSync;
 
     useEffect(() => {
         if (!enabled || typeof window === 'undefined') return;
 
         let es: EventSource | null = null;
         let sseConnected = false;
-        const triggerRefresh = () => {
-            void queryClient.invalidateQueries({ queryKey: omsKeys.all });
-            onSync?.();
+        let consecutiveErrors = 0;
+        let debounceTimer: number | null = null;
+        let lastSyncAt = Date.now();
+        let hiddenSince: number | null = null;
+
+        const runSync = () => {
+            if (document.visibilityState !== 'visible') return;
+            const now = Date.now();
+            if (now - lastSyncAt < MIN_SYNC_GAP_MS) return;
+            lastSyncAt = now;
+            if (onSyncRef.current) {
+                onSyncRef.current();
+            } else {
+                void queryClient.invalidateQueries({ queryKey: omsKeys.all });
+            }
+        };
+
+        const scheduleSync = () => {
+            if (debounceTimer !== null) {
+                window.clearTimeout(debounceTimer);
+            }
+            debounceTimer = window.setTimeout(() => {
+                debounceTimer = null;
+                runSync();
+            }, SSE_DEBOUNCE_MS);
         };
 
         try {
             es = new EventSource(getApiUrl('/api/oms/stream'), { withCredentials: true });
             es.onopen = () => {
                 sseConnected = true;
+                consecutiveErrors = 0;
             };
             es.onerror = () => {
                 sseConnected = false;
+                consecutiveErrors += 1;
+                if (consecutiveErrors >= MAX_SSE_CONSECUTIVE_ERRORS && es) {
+                    es.close();
+                    es = null;
+                }
             };
-            es.addEventListener('oms-update', triggerRefresh);
+            es.addEventListener('oms-update', scheduleSync);
         } catch {
-            // EventSource unavailable in some environments; fallback interval handles sync
+            // EventSource unavailable in some environments; visibility fallback handles sync
         }
 
-        // Only poll as a fallback when SSE is not connected
-        const interval = window.setInterval(() => {
-            if (!sseConnected && document.visibilityState === 'visible') {
-                triggerRefresh();
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') {
+                hiddenSince = Date.now();
+                return;
             }
-        }, 30_000);
+            if (
+                document.visibilityState === 'visible' &&
+                !sseConnected &&
+                hiddenSince !== null &&
+                Date.now() - hiddenSince >= VISIBILITY_STALE_MS
+            ) {
+                hiddenSince = null;
+                runSync();
+            }
+        };
+
+        document.addEventListener('visibilitychange', handleVisibilityChange);
 
         return () => {
             es?.close();
-            window.clearInterval(interval);
+            if (debounceTimer !== null) {
+                window.clearTimeout(debounceTimer);
+            }
+            document.removeEventListener('visibilitychange', handleVisibilityChange);
         };
-    }, [enabled, queryClient, onSync]);
+    }, [enabled, queryClient]);
 }

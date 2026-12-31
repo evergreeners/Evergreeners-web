@@ -23,6 +23,7 @@ export default function OmsNiches() {
         queryFn: () => omsApi.getNiches(selectedSeasonId),
         enabled: Boolean(user),
         staleTime: 60_000,
+        refetchOnWindowFocus: false,
         retry: (failureCount, err: unknown) => {
             const status = (err as { status?: number } | null)?.status;
             if (status === 401 || status === 403) return false;

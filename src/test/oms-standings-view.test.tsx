@@ -65,9 +65,32 @@ describe("OmsStandingsView", () => {
 describe("OmsFixturesBoard", () => {
   it("groups fixtures by stage with progress indicators and opens battle on click", () => {
     const onOpenBattle = vi.fn();
+    const memberA = {
+      id: 1,
+      seasonId: 1,
+      userId: "u1",
+      displayName: "Amina",
+      createdAt: "2026-01-01T00:00:00Z",
+      name: "Amina",
+      username: "amina",
+      image: null,
+      role: "member",
+    };
+    const memberB = {
+      id: 2,
+      seasonId: 1,
+      userId: "u2",
+      displayName: "Bola",
+      createdAt: "2026-01-01T00:00:00Z",
+      name: "Bola",
+      username: "bola",
+      image: null,
+      role: "member",
+    };
     const battles: OmsBattleInfo[] = [
       {
         id: 10,
+        battleNumber: 1,
         seasonId: 1,
         pairingId: 1,
         topic: null,
@@ -79,16 +102,17 @@ describe("OmsFixturesBoard", () => {
         status: "scheduled",
         forfeitedByMemberId: null,
         winnerMemberId: null,
-        finalScoreA: null,
-        finalScoreB: null,
+        memberAAvgScore: null,
+        memberBAvgScore: null,
         completedAt: null,
         memberAId: 1,
         memberBId: 2,
         topicPickerId: 1,
-        memberA: { id: 1, displayName: "Amina", userId: "u1" },
-        memberB: { id: 2, displayName: "Bola", userId: "u2" },
-        topicPicker: { id: 1, displayName: "Amina", userId: "u1" },
+        memberA,
+        memberB,
+        topicPicker: memberA,
         judges: [],
+        scores: [],
       },
     ];
 
@@ -101,7 +125,7 @@ describe("OmsFixturesBoard", () => {
     );
 
     expect(screen.getByLabelText("Fixture progress: 1/3 Topic")).toBeInTheDocument();
-    fireEvent.click(screen.getByText("Amina vs Bola"));
-    expect(onOpenBattle).toHaveBeenCalledWith(10);
+    fireEvent.click(screen.getByText(/Amina vs Bola/));
+    expect(onOpenBattle).toHaveBeenCalledWith(battles[0]);
   });
 });
