@@ -50,7 +50,11 @@ import {
     parseUpdateRewardInput,
 } from '../lib/oms-rewards.js';
 import { findDuplicateEpisode, parseEpisodeInput } from '../lib/oms-episodes.js';
-import { buildOmsLeaderboardRows } from '../lib/oms-leaderboard.js';
+import {
+    buildOmsLeaderboardRows,
+    buildPublicOmsLeaderboardPayload,
+    isOmsSeasonStartedStatus,
+} from '../lib/oms-leaderboard.js';
 import { planEpisodeXp, planForfeitBattleXp } from '../lib/oms-xp.js';
 import {
     OMS_MOCK_EMAIL_SUFFIX,
@@ -352,6 +356,46 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     });
 
     // ─── Season Overview ──────────────────────────────────────────────────────
+    // ─── Public Read-Only Season Leaderboard ──────────────────────────────────
+    instance.get('/api/oms/leaderboard/public', async (_req, reply) => {
+        await ensureOmsMockDataPurged();
+        const [latestSeason] = await db
+            .select()
+            .from(schema.omsSeasons)
+            .orderBy(desc(schema.omsSeasons.number))
+            .limit(1);
+
+        if (!latestSeason) {
+            return reply.send(
+                buildPublicOmsLeaderboardPayload({ season: null, memberCount: 0, rows: [] })
+            );
+        }
+
+        if (!isOmsSeasonStartedStatus(latestSeason.status)) {
+            const [cntRow] = await db
+                .select({ cnt: sql<number>`COUNT(*)::int` })
+                .from(schema.omsMembers)
+                .where(eq(schema.omsMembers.seasonId, latestSeason.id));
+            return reply.send(
+                buildPublicOmsLeaderboardPayload({
+                    season: latestSeason,
+                    memberCount: Number(cntRow?.cnt ?? 0),
+                    rows: [],
+                })
+            );
+        }
+
+        const result = await loadSeasonLeaderboard(latestSeason.id);
+        const rows = result?.leaderboard ?? [];
+        return reply.send(
+            buildPublicOmsLeaderboardPayload({
+                season: latestSeason,
+                memberCount: rows.length,
+                rows,
+            })
+        );
+    });
+
     instance.get('/api/oms/season', { preHandler: requireOmsAccess }, async (req, reply) => {
         await ensureOmsMockDataPurged();
         const query = (req.query || {}) as { seasonId?: string };

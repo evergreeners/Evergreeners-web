@@ -42,6 +42,100 @@ export interface BuildOmsLeaderboardInput {
     seasonXpByUserId?: ReadonlyMap<string, number>;
 }
 
+export const OMS_STARTED_SEASON_STATUSES = new Set(['drawn', 'active', 'completed']);
+
+export function isOmsSeasonStartedStatus(status: string | null | undefined): boolean {
+    return Boolean(status && OMS_STARTED_SEASON_STATUSES.has(status));
+}
+
+export interface OmsPublicLeaderboardEntry {
+    rank: number;
+    name: string;
+    username: string | null;
+    image: string | null;
+    points: number;
+    seasonXp: number;
+    wins: number;
+    battlesCompleted: number;
+}
+
+export interface OmsPublicLeaderboardSeason {
+    id: number;
+    number: number;
+    name: string;
+    status: 'draft' | 'locked' | 'drawn' | 'active' | 'completed';
+    memberCount: number;
+    startsAt: string | null;
+    endsAt: string | null;
+}
+
+export interface OmsPublicLeaderboardPayload {
+    started: boolean;
+    season: OmsPublicLeaderboardSeason | null;
+    leaderboard: OmsPublicLeaderboardEntry[];
+}
+
+function toIsoOrNull(value: Date | string | null | undefined): string | null {
+    if (!value) return null;
+    if (value instanceof Date) return value.toISOString();
+    return value;
+}
+
+export function buildPublicOmsLeaderboardPayload(input: {
+    season: {
+        id: number;
+        number: number;
+        name: string;
+        status: string;
+        startsAt?: Date | string | null;
+        endsAt?: Date | string | null;
+    } | null;
+    memberCount: number;
+    rows: OmsLeaderboardRow[];
+}): OmsPublicLeaderboardPayload {
+    if (!input.season) {
+        return {
+            started: false,
+            season: null,
+            leaderboard: [],
+        };
+    }
+
+    const started = isOmsSeasonStartedStatus(input.season.status) && input.rows.length > 0;
+    const season: OmsPublicLeaderboardSeason = {
+        id: input.season.id,
+        number: input.season.number,
+        name: input.season.name,
+        status: input.season.status as OmsPublicLeaderboardSeason['status'],
+        memberCount: input.memberCount,
+        startsAt: toIsoOrNull(input.season.startsAt),
+        endsAt: toIsoOrNull(input.season.endsAt),
+    };
+
+    if (!started) {
+        return {
+            started: false,
+            season,
+            leaderboard: [],
+        };
+    }
+
+    return {
+        started: true,
+        season,
+        leaderboard: input.rows.map((row, idx) => ({
+            rank: idx + 1,
+            name: row.name,
+            username: row.username,
+            image: row.image,
+            points: row.totalXp,
+            seasonXp: row.seasonXp,
+            wins: row.wins,
+            battlesCompleted: row.battlesCompleted,
+        })),
+    };
+}
+
 /**
  * Builds season standings using ledger-summed XP balances (which carry over
  * across seasons) and season-specific battle/judging activity.

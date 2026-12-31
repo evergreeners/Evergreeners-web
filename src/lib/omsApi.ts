@@ -299,6 +299,33 @@ export interface OmsSeasonAwards {
     bestEpisode: OmsBestEpisodeAward | null;
 }
 
+export interface OmsPublicLeaderboardEntry {
+    rank: number;
+    name: string;
+    username: string | null;
+    image: string | null;
+    points: number;
+    seasonXp: number;
+    wins: number;
+    battlesCompleted: number;
+}
+
+export interface OmsPublicLeaderboardSeason {
+    id: number;
+    number: number;
+    name: string;
+    status: 'draft' | 'locked' | 'drawn' | 'active' | 'completed';
+    memberCount: number;
+    startsAt: string | null;
+    endsAt: string | null;
+}
+
+export interface OmsPublicLeaderboardPayload {
+    started: boolean;
+    season: OmsPublicLeaderboardSeason | null;
+    leaderboard: OmsPublicLeaderboardEntry[];
+}
+
 export interface OmsSeasonPayload {
     seasons: OmsSeasonInfo[];
     activeSeason: OmsSeasonInfo | null;
@@ -705,6 +732,9 @@ export const omsApi = {
                 body: JSON.stringify(payload),
             }
         ),
+
+    getPublicLeaderboard: () =>
+        omsFetch<OmsPublicLeaderboardPayload>('/api/oms/leaderboard/public', { skipAuth: true }),
 
     getHolidayMode: () => omsFetch<{ holidayEnabled: boolean }>('/api/oms/holiday', { skipAuth: true }),
 
