@@ -135,7 +135,7 @@ export function OmsNichePickerCard({
     return (
         <section
             id="oms-niche-picker"
-            className="glass-nav rounded-3xl border border-primary/20 bg-primary/[0.04] p-5 sm:p-6 space-y-5 shadow-xl shadow-black/40"
+            className="glass-nav rounded-3xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-6 space-y-5 shadow-xl shadow-black/40"
         >
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1.5">
@@ -295,7 +295,7 @@ export function OmsNichePickerCard({
                             type="button"
                             disabled={saving}
                             onClick={handleSave}
-                            className="font-semibold"
+                            className="w-full sm:w-auto font-semibold"
                         >
                             <Save className="h-4 w-4 mr-1.5" />
                             {saving

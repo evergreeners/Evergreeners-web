@@ -219,7 +219,12 @@ const omsNotifier = createOmsNotifier({
     },
 });
 
+let prizesFinalizedCache: boolean | null = null;
+
 async function getPrizesFinalizedSetting(): Promise<boolean> {
+    if (prizesFinalizedCache !== null) {
+        return prizesFinalizedCache;
+    }
     try {
         const rows = await db.execute(sql`
             SELECT bool_value
@@ -227,7 +232,9 @@ async function getPrizesFinalizedSetting(): Promise<boolean> {
             WHERE key = 'prizes_finalized'
             LIMIT 1
         `);
-        return Boolean((rows as Array<{ bool_value?: boolean }>)?.[0]?.bool_value ?? false);
+        const val = Boolean((rows as Array<{ bool_value?: boolean }>)?.[0]?.bool_value ?? false);
+        prizesFinalizedCache = val;
+        return val;
     } catch {
         return false;
     }
@@ -464,6 +471,9 @@ export function broadcastOmsUpdate(topic = 'refresh'): void {
 }
 
 export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> {
+    // Warm up schema guard & mock purge in the background before the first request arrives
+    void ensureOmsMockDataPurged();
+
     // ─── Real-time SSE Stream ─────────────────────────────────────────────────
     instance.get('/api/oms/stream', { preHandler: requireOmsAccess }, async (req, reply) => {
         reply.raw.writeHead(200, {
@@ -539,6 +549,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         const result = await loadSeasonLeaderboard(latestSeason.id);
         const rows = result?.leaderboard ?? [];
+        reply.header('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
         return reply.send(
             buildPublicOmsLeaderboardPayload({
                 season: latestSeason,
@@ -555,22 +566,21 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const query = (req.query || {}) as { seasonId?: string };
         const currentUser = getAuthUser(req);
 
-        const rawAllSeasons = await db
-            .select()
-            .from(schema.omsSeasons)
-            .orderBy(asc(schema.omsSeasons.number));
-
         const isRequestAdmin = isOmsAdminUser(currentUser);
-        const memberSeasonIds = new Set<number>();
-        if (!isRequestAdmin && currentUser) {
-            const memberships = await db
-                .select({ seasonId: schema.omsMembers.seasonId })
-                .from(schema.omsMembers)
-                .where(eq(schema.omsMembers.userId, currentUser.id));
-            for (const row of memberships) {
-                memberSeasonIds.add(row.seasonId);
-            }
-        }
+        const [rawAllSeasons, membershipRows] = await Promise.all([
+            db
+                .select()
+                .from(schema.omsSeasons)
+                .orderBy(asc(schema.omsSeasons.number)),
+            !isRequestAdmin && currentUser
+                ? db
+                      .select({ seasonId: schema.omsMembers.seasonId })
+                      .from(schema.omsMembers)
+                      .where(eq(schema.omsMembers.userId, currentUser.id))
+                : Promise.resolve([]),
+        ]);
+
+        const memberSeasonIds = new Set<number>(membershipRows.map((row) => row.seasonId));
         const allSeasons = filterVisibleOmsSeasons(rawAllSeasons, {
             isAdmin: isRequestAdmin,
             memberSeasonIds,
@@ -601,11 +611,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             });
         }
 
-        if (activeSeason.flowVersion === 2) {
-            await autoFinalizeExpiredOpenSessions(activeSeason.id).catch(() => false);
-        }
-
-        const [
+        let [
             memberRows,
             rawBattleRows,
             episodes,
@@ -700,6 +706,36 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .orderBy(asc(schema.omsXpEntries.createdAt)),
         ]);
 
+        if (activeSeason.flowVersion === 2) {
+            const nowMs = Date.now();
+            const hasExpiredVotingSession = openSessionRows.some(
+                (s) =>
+                    s.status === 'voting' &&
+                    s.votingClosesAt !== null &&
+                    s.votingClosesAt.getTime() <= nowMs &&
+                    s.pointsFinalizedAt === null
+            );
+            if (hasExpiredVotingSession) {
+                const finalized = await autoFinalizeExpiredOpenSessions(activeSeason.id).catch(
+                    () => false
+                );
+                if (finalized) {
+                    [openSessionRows, seasonXpEntryRows] = await Promise.all([
+                        db
+                            .select()
+                            .from(schema.omsOpenSessions)
+                            .where(eq(schema.omsOpenSessions.seasonId, activeSeason.id))
+                            .orderBy(asc(schema.omsOpenSessions.id)),
+                        db
+                            .select()
+                            .from(schema.omsXpEntries)
+                            .where(eq(schema.omsXpEntries.seasonId, activeSeason.id))
+                            .orderBy(asc(schema.omsXpEntries.createdAt)),
+                    ]);
+                }
+            }
+        }
+
         const battleRows = rawBattleRows.map((b) => ({
             ...b,
             memberAId: b.pairingMemberAId ?? b.challengerMemberId ?? 0,
@@ -719,12 +755,28 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
         const myNiches = currentUser ? memberNichesByUserId[currentUser.id] ?? [] : [];
 
+        const memberById = new Map(memberRows.map((m) => [m.id, m]));
+        const memberByUserId = new Map(memberRows.map((m) => [m.userId, m]));
+        const isAdmin = isOmsAdminUser(currentUser);
+        const isV2Season = activeSeason.flowVersion === 2;
+        const currentMember = currentUser ? memberByUserId.get(currentUser.id) : undefined;
+
         const battleIds = battleRows.map((b) => b.id);
         const memberUserIds = memberRows.map((m) => m.userId);
         const xpLookupUserIds = currentUser
             ? Array.from(new Set([...memberUserIds, currentUser.id]))
             : memberUserIds;
-        const [judgeRows, scoreRows, xpRows, seasonXpRows] = await Promise.all([
+        const openSessionIds = openSessionRows.map((s) => s.id);
+        const openDialogueIds = openDialogueRows.map((d) => d.id);
+
+        const [
+            judgeRows,
+            scoreRows,
+            xpRows,
+            sessionVoteAggRows,
+            myVoteRows,
+            dialogueParticipantRows,
+        ] = await Promise.all([
             battleIds.length > 0
                 ? db
                       .select({
@@ -773,51 +825,6 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       .where(inArray(schema.omsXpEntries.userId, xpLookupUserIds))
                       .groupBy(schema.omsXpEntries.userId)
                 : Promise.resolve([]),
-            db
-                .select({
-                    userId: schema.omsXpEntries.userId,
-                    totalXp: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
-                })
-                .from(schema.omsXpEntries)
-                .where(eq(schema.omsXpEntries.seasonId, activeSeason.id))
-                .groupBy(schema.omsXpEntries.userId),
-        ]);
-
-        const xpMap = new Map<string, number>();
-        for (const r of xpRows) {
-            xpMap.set(r.userId, Number(r.totalXp));
-        }
-
-        const seasonXpMap = new Map<string, number>();
-        for (const r of seasonXpRows) {
-            seasonXpMap.set(r.userId, Number(r.totalXp));
-        }
-
-        const memberById = new Map(memberRows.map((m) => [m.id, m]));
-        const memberByUserId = new Map(memberRows.map((m) => [m.userId, m]));
-
-        const judgesByBattleId = new Map<number, typeof judgeRows>();
-        for (const j of judgeRows) {
-            const list = judgesByBattleId.get(j.battleId) ?? [];
-            list.push(j);
-            judgesByBattleId.set(j.battleId, list);
-        }
-
-        const scoresByBattleId = new Map<number, typeof scoreRows>();
-        for (const s of scoreRows) {
-            const list = scoresByBattleId.get(s.battleId) ?? [];
-            list.push(s);
-            scoresByBattleId.set(s.battleId, list);
-        }
-
-        const isAdmin = isOmsAdminUser(currentUser);
-        const isV2Season = activeSeason.flowVersion === 2;
-        const currentMember = currentUser ? memberByUserId.get(currentUser.id) : undefined;
-
-        const openSessionIds = openSessionRows.map((s) => s.id);
-        const openDialogueIds = openDialogueRows.map((d) => d.id);
-
-        const [sessionVoteAggRows, myVoteRows, dialogueParticipantRows] = await Promise.all([
             openSessionIds.length > 0
                 ? db
                       .select({
@@ -853,6 +860,31 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                       )
                 : Promise.resolve([]),
         ]);
+
+        const xpMap = new Map<string, number>();
+        for (const r of xpRows) {
+            xpMap.set(r.userId, Number(r.totalXp));
+        }
+
+        // Compute seasonXpMap directly in memory from already-fetched seasonXpEntryRows
+        const seasonXpMap = new Map<string, number>();
+        for (const entry of seasonXpEntryRows) {
+            seasonXpMap.set(entry.userId, (seasonXpMap.get(entry.userId) ?? 0) + Number(entry.amount ?? 0));
+        }
+
+        const judgesByBattleId = new Map<number, typeof judgeRows>();
+        for (const j of judgeRows) {
+            const list = judgesByBattleId.get(j.battleId) ?? [];
+            list.push(j);
+            judgesByBattleId.set(j.battleId, list);
+        }
+
+        const scoresByBattleId = new Map<number, typeof scoreRows>();
+        for (const s of scoreRows) {
+            const list = scoresByBattleId.get(s.battleId) ?? [];
+            list.push(s);
+            scoresByBattleId.set(s.battleId, list);
+        }
 
         const voteAggBySessionId = new Map(
             sessionVoteAggRows.map((r) => [
@@ -1817,21 +1849,21 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     .where(eq(schema.omsSeasons.id, invite.seasonId))
                     .for('update');
 
-                if (season && season.lockedAt === null && season.status === 'draft') {
-                    const [insertedMember] = await tx
-                        .insert(schema.omsMembers)
-                        .values({
-                            seasonId: season.id,
-                            userId: user.id,
-                            displayName: (user.name || user.username || 'Member').trim().slice(0, 80),
-                            addedBy: invite.invitedBy,
-                        })
-                        .onConflictDoNothing()
-                        .returning();
-                    addedToSeason = Boolean(insertedMember);
-                    if (addedToSeason) {
-                        addedSeasonName = season.name;
-                        addedSeasonIsClosedTest = Boolean(season.isClosedTest);
+                if (season) {
+                    addedSeasonName = season.name;
+                    addedSeasonIsClosedTest = Boolean(season.isClosedTest);
+                    if (season.lockedAt === null && season.status === 'draft') {
+                        const [insertedMember] = await tx
+                            .insert(schema.omsMembers)
+                            .values({
+                                seasonId: season.id,
+                                userId: user.id,
+                                displayName: (user.name || user.username || 'Member').trim().slice(0, 80),
+                                addedBy: invite.invitedBy,
+                            })
+                            .onConflictDoNothing()
+                            .returning();
+                        addedToSeason = Boolean(insertedMember);
                     }
                 }
             }
@@ -1839,6 +1871,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             return {
                 ok: true,
                 seasonId: invite.seasonId,
+                seasonName: addedSeasonName,
                 addedToSeason,
                 addedSeasonName,
                 addedSeasonIsClosedTest,
@@ -1860,6 +1893,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         return reply.send({
             ok: true,
             seasonId: result.seasonId,
+            seasonName: result.seasonName,
             addedToSeason: result.addedToSeason,
         });
     });
@@ -4808,6 +4842,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             ON CONFLICT (key) DO UPDATE
             SET bool_value = ${prizesFinalized}, updated_at = NOW()
         `);
+        prizesFinalizedCache = prizesFinalized;
         broadcastOmsUpdate('prizes-status');
         return reply.send({ ok: true, prizesFinalized });
     });

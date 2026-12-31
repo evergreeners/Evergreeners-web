@@ -70,10 +70,11 @@ export default function OmsProfile() {
 
     const me = meQuery.data;
     const pendingInvites = me?.pendingInvites ?? [];
+    const pendingSeasonInvite = pendingInvites.find((inv) => inv.seasonId !== null) ?? null;
 
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-            <div className="mx-auto w-full max-w-[1440px] px-4 pt-6 sm:px-8 lg:px-10 pb-32 md:pb-16">
+            <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 pb-28 md:pb-16">
                 <OmsNav xpBalance={me?.xpBalance} isAdmin={me?.isAdmin} />
 
                 {isPending || (user && meQuery.isLoading) ? (
@@ -143,7 +144,7 @@ export default function OmsProfile() {
                                 <p className="text-xs font-bold uppercase tracking-widest text-primary">
                                     Member Profile
                                 </p>
-                                <h1 className="font-serif text-3xl sm:text-5xl font-semibold tracking-tight text-white leading-tight">
+                                <h1 className="font-serif text-2xl sm:text-5xl font-semibold tracking-tight text-white leading-tight">
                                     Your OMS ID Pass
                                 </h1>
                                 <p className="text-sm sm:text-base text-zinc-400 leading-relaxed">
@@ -248,8 +249,9 @@ export default function OmsProfile() {
 
             <OmsV2AnnouncementModal
                 userId={user?.id}
-                eligible={Boolean(me && (me.hasAccess || pendingInvites.length > 0))}
-                seasonName={pendingInvites[0]?.seasonName}
+                eligible={Boolean(pendingSeasonInvite)}
+                seasonId={pendingSeasonInvite?.seasonId}
+                seasonName={pendingSeasonInvite?.seasonName}
                 isAdmin={Boolean(me?.isAdmin)}
                 open={guideOpen}
                 onOpenChange={setGuideOpen}

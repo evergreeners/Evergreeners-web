@@ -272,7 +272,7 @@ export default function OmsRewards() {
           <OmsHolidayBackdrop isLight={false} />
         </Suspense>
       )}
-      <div className="relative mx-auto w-full max-w-[1440px] px-4 py-8 sm:px-8 lg:px-10 space-y-6 pb-28 md:pb-16">
+      <div className="relative mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 space-y-6 pb-28 md:pb-16">
         <OmsNav xpBalance={liveUser ? availableXp : null} isAdmin={isAdmin} />
 
         {accessError === "unauthenticated" ? (
@@ -323,7 +323,7 @@ export default function OmsRewards() {
             <header className="flex flex-col gap-6 border-b border-primary/25 pb-6 lg:flex-row lg:items-end lg:justify-between">
               <div className="space-y-2 max-w-xl">
                 <div className="flex flex-wrap items-center gap-3">
-                  <h1 className="font-serif text-3xl font-bold tracking-tight text-white sm:text-4xl">
+                  <h1 className="font-serif text-2xl sm:text-4xl font-bold tracking-tight text-white">
                     Swag & Rewards
                   </h1>
                   {isAdmin && (

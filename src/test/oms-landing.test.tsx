@@ -3,9 +3,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockUseSession, mockGetSeason, mockGetPublicLeaderboard } = vi.hoisted(() => ({
+const { mockUseSession, mockGetMe, mockGetPublicLeaderboard } = vi.hoisted(() => ({
   mockUseSession: vi.fn(),
-  mockGetSeason: vi.fn(),
+  mockGetMe: vi.fn(),
   mockGetPublicLeaderboard: vi.fn(),
 }));
 
@@ -17,9 +17,8 @@ vi.mock("@/lib/auth-client", () => ({
 vi.mock("@/lib/omsApi", () => ({
   resetOmsAuthTokenCache: vi.fn(),
   omsApi: {
-    getSeason: () => mockGetSeason(),
+    getMe: () => mockGetMe(),
     getPublicLeaderboard: () => mockGetPublicLeaderboard(),
-    getMyInvites: vi.fn().mockResolvedValue({ invites: [] }),
     acceptInvite: vi.fn(),
   },
 }));
@@ -40,7 +39,7 @@ function renderLanding() {
 describe("OmsLanding", () => {
   beforeEach(() => {
     mockUseSession.mockReset();
-    mockGetSeason.mockReset();
+    mockGetMe.mockReset();
     mockGetPublicLeaderboard.mockReset();
     mockGetPublicLeaderboard.mockResolvedValue({
       started: false,
@@ -202,25 +201,13 @@ describe("OmsLanding", () => {
       data: { user: { id: "u1", name: "Amina" } },
       isPending: false,
     });
-    mockGetSeason.mockResolvedValue({
-      seasons: [],
-      activeSeason: null,
-      members: [],
-      battles: [],
-      episodes: [],
-      leaderboard: [],
-      awards: null,
-      categories: [],
-      currentUser: {
-        id: "u1",
-        name: "Amina",
-        username: "amina",
-        image: null,
-        role: "user",
-        isOmsAdmin: false,
-        xpBalance: 420,
-        memberId: 1,
-      },
+    mockGetMe.mockResolvedValue({
+      hasAccess: true,
+      isAdmin: false,
+      isMember: true,
+      hasAcceptedInvite: true,
+      xpBalance: 420,
+      pendingInvites: [],
     });
 
     renderLanding();

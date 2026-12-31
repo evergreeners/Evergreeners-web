@@ -126,7 +126,7 @@ export function OmsNav({
             <header
                 aria-label="OMS Navigation"
                 className={cn(
-                    'font-oms relative z-40 flex items-center justify-between gap-2 sm:gap-4 rounded-full border px-4 sm:px-6 py-2.5 min-w-0 transition-all duration-300',
+                    'font-oms relative z-40 flex items-center justify-between gap-1.5 sm:gap-4 rounded-full border px-3 sm:px-6 py-2 sm:py-2.5 min-w-0 transition-all duration-300',
                     isLight
                         ? 'bg-white/85 backdrop-blur-xl border-stone-200/90 shadow-lg shadow-stone-900/10 hover:border-stone-300'
                         : 'glass-nav border-white/10 bg-black/60 shadow-2xl shadow-black/50 hover:border-primary/25 hover:bg-black/70',
@@ -138,7 +138,7 @@ export function OmsNav({
                     to={landingHref}
                     style={{ fontFamily: "'Caveat', cursive" }}
                     className={cn(
-                        'text-xl sm:text-2xl lg:text-3xl font-bold tracking-wide transition-colors whitespace-nowrap shrink-0',
+                        'text-lg sm:text-2xl lg:text-3xl font-bold tracking-wide transition-colors whitespace-nowrap truncate min-w-0',
                         isLight ? 'text-stone-950' : 'text-white'
                     )}
                 >
@@ -196,7 +196,7 @@ export function OmsNav({
                                 <Link
                                     to={rewardsHref}
                                     className={cn(
-                                        'inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-bold tabular-nums whitespace-nowrap transition-colors',
+                                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] sm:px-2.5 sm:py-1 sm:text-xs font-bold tabular-nums whitespace-nowrap transition-colors',
                                         isLight
                                             ? 'border-emerald-600/30 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20'
                                             : 'border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 hover:text-emerald-300'
@@ -316,11 +316,11 @@ export function OmsNav({
                     {/* Mobile Floating Nav (shown on all OMS pages including Admin) */}
                     <nav
                         aria-label="OMS Mobile Navigation"
-                        className="md:hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none max-w-[calc(100vw-1.5rem)]"
+                        className="md:hidden fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
                     >
                         <div
                             className={cn(
-                                'pointer-events-auto relative flex items-center gap-1 rounded-full border p-1.5 shadow-2xl shadow-black/50',
+                                'pointer-events-auto relative flex w-full max-w-md items-center justify-between gap-0.5 rounded-full border p-1 shadow-2xl shadow-black/50',
                                 isLight
                                     ? 'oms-liquid-glass-light border-primary/45'
                                     : 'glass-nav border-primary/20 bg-primary/10'
@@ -336,7 +336,7 @@ export function OmsNav({
                                         to={targetTo}
                                         onTouchStart={() => prefetchOmsRoute(queryClient, item.to)}
                                         className={cn(
-                                            'relative flex items-center gap-1.5 rounded-full px-3 sm:px-4 py-2 text-xs font-semibold whitespace-nowrap transition-all duration-200 border',
+                                            'flex-1 min-w-0 relative flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 px-1 text-[10px] font-semibold leading-tight whitespace-nowrap transition-all duration-200 border',
                                             active
                                                 ? isLight
                                                     ? 'border-primary/70 bg-primary/15 text-stone-950'
@@ -348,11 +348,11 @@ export function OmsNav({
                                     >
                                         <Icon
                                             className={cn(
-                                                'h-3.5 w-3.5 shrink-0',
+                                                'h-4 w-4 shrink-0',
                                                 active && 'text-primary'
                                             )}
                                         />
-                                        <span>{item.label}</span>
+                                        <span className="truncate max-w-full">{item.label}</span>
                                     </Link>
                                 );
                             })}
