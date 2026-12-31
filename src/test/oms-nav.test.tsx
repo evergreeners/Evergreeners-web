@@ -72,7 +72,7 @@ describe("OmsNav", () => {
     expect(getCachedOmsIdentity()).toEqual({ xpBalance: null, isAdmin: false });
   });
 
-  it("keeps mobile bottom nav visible on /oms/admin with Admin link for admins", () => {
+  it("places Admin in the top header (not mobile bottom nav) for admins", () => {
     mockUseSession.mockReturnValue({
       data: { user: { id: "admin-1", name: "Admin" } },
       isPending: false,
@@ -80,13 +80,16 @@ describe("OmsNav", () => {
 
     renderNav("/oms/admin", { isAdmin: true });
 
+    const header = screen.getByRole("banner", { name: "OMS Navigation" });
     const mobileNav = screen.getByRole("navigation", { name: "OMS Mobile Navigation" });
+    const adminLinks = within(header).getAllByRole("link", { name: "Admin" });
+    expect(adminLinks.length).toBeGreaterThanOrEqual(1);
+    expect(adminLinks[0]).toHaveAttribute("href", "/oms/admin");
     expect(within(mobileNav).getByText("Season")).toBeInTheDocument();
     expect(within(mobileNav).getByText("Leaderboard")).toBeInTheDocument();
-    expect(within(mobileNav).queryByText("Niches")).not.toBeInTheDocument();
     expect(within(mobileNav).getByText("Swag")).toBeInTheDocument();
     expect(within(mobileNav).getByText("Profile")).toBeInTheDocument();
-    expect(within(mobileNav).getByText("Admin")).toBeInTheDocument();
+    expect(within(mobileNav).queryByText("Admin")).not.toBeInTheDocument();
   });
 
   it("renders Leaderboard (not Niches) in both desktop and mobile navigation", () => {

@@ -391,6 +391,18 @@ export default function OmsSeason() {
 
     useOmsRealtimeSync(!accessError && Boolean(data), syncSeason);
 
+    // Warm lazy tab chunks on idle after initial data arrives so tab switching is instantaneous
+    useEffect(() => {
+        if (!data || typeof window === 'undefined') return;
+        const timer = window.setTimeout(() => {
+            void import('@/components/oms/OmsXpHistory').catch(() => {});
+            void import('@/components/oms/OmsSeasonTree').catch(() => {});
+            void import('@/components/oms/OmsOpenSessionsPanel').catch(() => {});
+            void import('@/components/oms/OmsOpenDialoguesPanel').catch(() => {});
+        }, 400);
+        return () => window.clearTimeout(timer);
+    }, [data]);
+
     const currentUser = data?.currentUser ?? null;
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
     const activeSeason = data?.activeSeason ?? null;
@@ -1092,8 +1104,8 @@ export default function OmsSeason() {
                     </div>
                 )}
 
-                {/* Season Phase Stepper & KPI Strip (Season Members & Admins only) */}
-                {activeSeason && canViewFullSeason && (
+                {/* Season Phase Stepper & KPI Strip (Workspace/Fixtures/Tree only — keeps Leaderboard clean) */}
+                {activeSeason && canViewFullSeason && activeTab !== 'standings' && (
                     <section className="space-y-4">
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-primary/25 bg-black p-2">
                             {[
@@ -1343,13 +1355,13 @@ export default function OmsSeason() {
                         <TabsList className="bg-black border border-primary/25 p-1 h-auto flex w-full overflow-x-auto justify-start sm:inline-flex sm:w-auto gap-1">
                             <TabsTrigger
                                 value="standings"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                             >
                                 Standings &amp; Finale
                             </TabsTrigger>
                             <TabsTrigger
                                 value="workspace"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                             >
                                 My Workspace
                                 {actionQueue.length > 0 && (
@@ -1360,7 +1372,7 @@ export default function OmsSeason() {
                             </TabsTrigger>
                             <TabsTrigger
                                 value="fixtures"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                             >
                                 All Fixtures ({data?.battles.length ?? 0})
                             </TabsTrigger>
@@ -1368,13 +1380,13 @@ export default function OmsSeason() {
                                 <>
                                     <TabsTrigger
                                         value="sessions"
-                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                                     >
                                         Open Sessions
                                     </TabsTrigger>
                                     <TabsTrigger
                                         value="dialogues"
-                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                                     >
                                         Open Dialogues
                                     </TabsTrigger>
@@ -1382,7 +1394,7 @@ export default function OmsSeason() {
                             )}
                             <TabsTrigger
                                 value="tree"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                             >
                                 Season Tree
                             </TabsTrigger>
@@ -1552,25 +1564,25 @@ export default function OmsSeason() {
                                         <Button
                                             key={val}
                                             size="sm"
-                                            variant={statusFilter === val ? 'default' : 'outline'}
+                                            variant="outline"
                                             onClick={() => setStatusFilter(val)}
                                             className={
                                                 statusFilter === val
-                                                    ? 'bg-emerald-500 text-black hover:bg-emerald-400 h-8 text-xs'
-                                                    : 'border-primary/25 bg-black text-zinc-300 h-8 text-xs'
+                                                    ? 'border-[1.5px] border-primary bg-transparent text-white hover:bg-transparent h-8 text-xs'
+                                                    : 'border-white/15 bg-black text-zinc-400 hover:text-white h-8 text-xs'
                                             }
                                         >
                                             {label}
                                         </Button>
                                     ))}
-                                    <div className="ml-auto flex items-center rounded-lg border border-primary/25 bg-black p-0.5">
+                                    <div className="ml-auto flex items-center rounded-lg border border-white/15 bg-black p-0.5">
                                         <button
                                             type="button"
                                             onClick={() => setFixturesView('board')}
-                                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                            className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors ${
                                                 fixturesView === 'board'
-                                                    ? 'bg-primary text-black'
-                                                    : 'text-zinc-400 hover:text-white'
+                                                    ? 'border-primary text-white bg-transparent'
+                                                    : 'border-transparent text-zinc-400 hover:text-white'
                                             }`}
                                         >
                                             Board
@@ -1578,10 +1590,10 @@ export default function OmsSeason() {
                                         <button
                                             type="button"
                                             onClick={() => setFixturesView('list')}
-                                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                            className={`px-2.5 py-1 text-xs font-semibold rounded-md border transition-colors ${
                                                 fixturesView === 'list'
-                                                    ? 'bg-primary text-black'
-                                                    : 'text-zinc-400 hover:text-white'
+                                                    ? 'border-primary text-white bg-transparent'
+                                                    : 'border-transparent text-zinc-400 hover:text-white'
                                             }`}
                                         >
                                             List

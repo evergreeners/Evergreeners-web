@@ -200,10 +200,10 @@ export function OmsStandingsView({
             {myEntry && (
                 <section
                     aria-label="Your current standing"
-                    className="rounded-2xl border border-primary/35 bg-gradient-to-r from-primary/12 via-black to-emerald-500/5 p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4"
+                    className="rounded-2xl border border-primary/40 bg-zinc-950/90 p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4"
                 >
                     <div className="flex items-center gap-3 min-w-0">
-                        <div className="h-11 w-11 rounded-xl border border-primary/40 bg-primary/15 flex items-center justify-center font-mono text-sm font-bold text-primary shrink-0">
+                        <div className="h-11 w-11 rounded-xl border border-primary/50 bg-transparent flex items-center justify-center font-mono text-sm font-bold text-primary shrink-0">
                             #{myEntry.rank}
                         </div>
                         <div className="min-w-0 flex-1 space-y-1">
@@ -214,7 +214,7 @@ export function OmsStandingsView({
                                 {flowVersion === 2 && (
                                     <Badge
                                         variant="outline"
-                                        className="border-primary/40 bg-primary/10 text-primary text-[10px] shrink-0"
+                                        className="border-primary/40 bg-transparent text-primary text-[10px] shrink-0"
                                     >
                                         {getClientPrizeBracketForRank(myEntry.rank)}
                                     </Badge>
@@ -257,39 +257,51 @@ export function OmsStandingsView({
                                 {(myEntry.row.seasonXp ?? myEntry.row.totalXp).toLocaleString()} this season
                             </div>
                         </div>
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-9 border-primary/35 text-xs font-semibold shrink-0"
-                            onClick={() => onSelectBreakdown(myEntry.row)}
-                        >
-                            Breakdown
-                        </Button>
+                        {!readOnly && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-9 border-primary/40 bg-transparent text-xs font-semibold shrink-0 hover:border-primary"
+                                onClick={() => onSelectBreakdown(myEntry.row)}
+                            >
+                                Breakdown
+                            </Button>
+                        )}
                     </div>
                 </section>
             )}
 
-            {/* Top-3 Podium Cards */}
+            {/* Top-3 Editorial Podium Stage (#1 elevated center on desktop, #1→#2→#3 on mobile) */}
             {topThree.length > 0 && mode === 'overall' && (
-                <section aria-label="Top 3 Podium" className="grid gap-3 sm:grid-cols-3">
+                <section aria-label="Top 3 Podium" className="grid gap-3 sm:grid-cols-3 sm:items-end pt-1">
                     {topThree.map((row, idx) => {
                         const rank = row.rank ?? idx + 1;
                         const pct = Math.min(100, Math.round((row.totalXp / maxMetric) * 100));
 
+                        const desktopOrder =
+                            idx === 0
+                                ? 'sm:order-2 sm:-translate-y-1.5'
+                                : idx === 1
+                                ? 'sm:order-1'
+                                : 'sm:order-3';
+
                         const tone =
                             rank === 1
-                                ? 'border-amber-400/50 bg-gradient-to-br from-amber-500/15 via-black to-black shadow-lg shadow-amber-500/5'
+                                ? 'border-amber-400/60 bg-zinc-950 shadow-[0_0_28px_-12px_rgba(251,191,36,0.35)]'
                                 : rank === 2
-                                ? 'border-zinc-400/40 bg-gradient-to-br from-zinc-400/10 via-black to-black'
-                                : 'border-orange-500/40 bg-gradient-to-br from-orange-500/10 via-black to-black';
+                                ? 'border-zinc-400/45 bg-zinc-950/90'
+                                : 'border-orange-400/40 bg-zinc-950/90';
+
+                        const Wrapper = readOnly ? 'div' : 'button';
 
                         return (
-                            <button
+                            <Wrapper
                                 key={row.userId}
-                                type="button"
-                                onClick={() => onSelectBreakdown(row)}
+                                {...(!readOnly ? { type: 'button' as const, onClick: () => onSelectBreakdown(row) } : {})}
                                 className={cn(
-                                    'min-w-0 text-left rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-all hover:border-primary/60',
+                                    'min-w-0 text-left rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-all',
+                                    !readOnly && 'hover:border-primary/70 cursor-pointer',
+                                    desktopOrder,
                                     tone
                                 )}
                             >
@@ -299,16 +311,31 @@ export function OmsStandingsView({
                                             <img
                                                 src={row.image}
                                                 alt={row.name}
-                                                className="h-9 w-9 rounded-full object-cover border border-white/15 shrink-0"
+                                                className={cn(
+                                                    'h-10 w-10 rounded-full object-cover border shrink-0',
+                                                    rank === 1 ? 'border-amber-400/70' : 'border-white/20'
+                                                )}
                                             />
                                         ) : (
-                                            <div className="h-9 w-9 rounded-full border border-primary/30 bg-primary/10 text-primary text-xs font-bold flex items-center justify-center shrink-0">
+                                            <div
+                                                className={cn(
+                                                    'h-10 w-10 rounded-full border text-xs font-bold flex items-center justify-center shrink-0',
+                                                    rank === 1
+                                                        ? 'border-amber-400/60 text-amber-300 bg-transparent'
+                                                        : 'border-primary/40 text-primary bg-transparent'
+                                                )}
+                                            >
                                                 {getInitials(row.name) || 'OM'}
                                             </div>
                                         )}
                                         <div className="min-w-0 flex-1">
                                             <div className="flex items-center gap-1.5 min-w-0">
-                                                <span className="font-mono text-xs font-bold text-primary shrink-0">
+                                                <span
+                                                    className={cn(
+                                                        'font-mono text-xs font-bold shrink-0',
+                                                        rank === 1 ? 'text-amber-300' : 'text-primary'
+                                                    )}
+                                                >
                                                     #{rank}
                                                     {row.tied ? ' =' : ''}
                                                 </span>
@@ -370,7 +397,7 @@ export function OmsStandingsView({
                                         </div>
                                     )}
                                 </div>
-                            </button>
+                            </Wrapper>
                         );
                     })}
                 </section>
@@ -380,7 +407,7 @@ export function OmsStandingsView({
             {flowVersion === 2 && circleXpSummary && circleXpSummary.totalXp > 0 && mode === 'overall' && (
                 <section
                     aria-label="Season XP distribution"
-                    className="rounded-xl border border-primary/25 bg-black p-3.5 sm:p-4 space-y-2.5"
+                    className="rounded-xl border border-white/15 bg-black p-3.5 sm:p-4 space-y-2.5"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-white">
@@ -440,15 +467,15 @@ export function OmsStandingsView({
             )}
 
             {/* Main Leaderboard Card with Mode Switcher */}
-            <section className="rounded-xl border border-primary/25 bg-black overflow-hidden">
-                <div className="flex flex-col gap-3 border-b border-primary/25 px-3.5 sm:px-5 py-4">
+            <section className="rounded-xl border border-white/15 bg-black overflow-hidden">
+                <div className="flex flex-col gap-3 border-b border-white/10 px-3.5 sm:px-5 py-4">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div className="flex items-center gap-2">
                             <Trophy className="h-4 w-4 text-emerald-400 shrink-0" />
                             <h2 className="font-semibold text-white">XP Leaderboard</h2>
                         </div>
 
-                        {/* Interactive Leaderboard Mode Switcher */}
+                        {/* Interactive Leaderboard Mode Switcher (Stroked active style) */}
                         <div
                             role="tablist"
                             aria-label="Leaderboard view mode"
@@ -465,10 +492,10 @@ export function OmsStandingsView({
                                         aria-selected={active}
                                         onClick={() => setMode(opt.id)}
                                         className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-full border px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors min-h-[34px] sm:min-h-[36px]',
+                                            'inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors min-h-[34px] sm:min-h-[36px] bg-transparent',
                                             active
-                                                ? 'border-primary/60 bg-primary/15 text-white'
-                                                : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white hover:border-white/20'
+                                                ? 'border-primary text-white'
+                                                : 'border-white/10 text-zinc-400 hover:text-white hover:border-white/25'
                                         )}
                                     >
                                         <Icon className={cn('h-3.5 w-3.5 shrink-0', active && 'text-primary')} />
