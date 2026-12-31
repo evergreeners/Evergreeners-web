@@ -37,18 +37,40 @@ export default defineConfig(({ mode }) => ({
     mode === "development" && componentTagger(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'favicon.ico', 'robots.txt', 'icon.png'],
+      includeAssets: ['favicon.png'],
       workbox: {
         // Ensure new deploys take control immediately and evict stale precached bundles
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        // Exclude server-proxied routes from the Service Worker's navigation fallback
-        // This ensures the browser actually hits the network for auth callbacks, OG shares, and labs
+        // Only precache the lightweight app shell; never download 170+ lazy chunks upfront on mobile
+        globPatterns: ['index.html', 'manifest.webmanifest'],
         navigateFallbackDenylist: [/^\/api/, /^\/w\//, /^\/learn-git-branching/],
-        // Keep large media assets out of the upfront precache manifest
-        globIgnores: ['audio/**', 'videos/**'],
+        runtimeCaching: [
+          {
+            // Content-hashed Vite JS/CSS chunks are immutable and cached on demand per visited route
+            urlPattern: ({ url }) => url.pathname.startsWith('/assets/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'evergreeners-assets-v1',
+              expiration: {
+                maxEntries: 80,
+                maxAgeSeconds: 30 * 24 * 60 * 60,
+              },
+            },
+          },
+          {
+            urlPattern: ({ url }) => url.pathname.startsWith('/images/'),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'evergreeners-images-v1',
+              expiration: {
+                maxEntries: 40,
+                maxAgeSeconds: 14 * 24 * 60 * 60,
+              },
+            },
+          },
+        ],
       },
       manifest: {
         name: 'Evergreeners',
@@ -83,10 +105,19 @@ export default defineConfig(({ mode }) => ({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          three: ["three"],
-          motion: ["framer-motion"],
-          charts: ["recharts"],
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (id.includes("/node_modules/three/")) return "three";
+          if (id.includes("/node_modules/framer-motion/") || id.includes("/node_modules/motion-dom/") || id.includes("/node_modules/motion-utils/")) return "motion";
+          if (
+            id.includes("/node_modules/react/") ||
+            id.includes("/node_modules/react-dom/") ||
+            id.includes("/node_modules/scheduler/") ||
+            id.includes("/node_modules/react-router/") ||
+            id.includes("/node_modules/react-router-dom/")
+          ) {
+            return "react-vendor";
+          }
         },
       },
     },

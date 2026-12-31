@@ -1,3 +1,4 @@
+import omsLogoMaskUrl from '@/assets/oms-logo-mask.png';
 import { cn } from '@/lib/utils';
 
 export type OmsLogoSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -28,7 +29,7 @@ const LABEL_CLASSES: Record<OmsLogoSize, string> = {
 /**
  * Adaptive transparent OMS logo mark rendered via CSS mask + currentColor
  * so it automatically adapts to any light, dark, or tinted background.
- * Asset aspect ratio matches public/images/oms/oms-logo-mask.png (640x251).
+ * Uses an optimized 2.5KB alpha-mask asset inlined by Vite for 0ms render.
  */
 export function OmsLogo({
     size = 'md',
@@ -38,6 +39,7 @@ export function OmsLogo({
     markClassName,
     fullNameClassName,
 }: OmsLogoProps) {
+    const maskValue = `url('${omsLogoMaskUrl}')`;
     return (
         <div
             className={cn(
@@ -51,8 +53,8 @@ export function OmsLogo({
                 style={{
                     aspectRatio: '640 / 251',
                     backgroundColor: 'currentColor',
-                    maskImage: "url('/images/oms/oms-logo-mask.png')",
-                    WebkitMaskImage: "url('/images/oms/oms-logo-mask.png')",
+                    maskImage: maskValue,
+                    WebkitMaskImage: maskValue,
                     maskSize: 'contain',
                     WebkitMaskSize: 'contain',
                     maskRepeat: 'no-repeat',
