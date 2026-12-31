@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Award, Crown, Gavel, MessageSquare, Presentation, Swords, Trophy } from 'lucide-react';
+import { Award, Crown, Gavel, Presentation, Search, Swords, Trophy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import type { OmsLeaderboardRow } from '@/lib/omsApi';
 import { getClientPrizeBracketForRank } from '@/data/omsRewards';
 import { cn } from '@/lib/utils';
@@ -51,6 +52,61 @@ function getMetricValue(row: OmsLeaderboardRow, mode: LeaderboardMode, flowVersi
     }
 }
 
+function StackedXpBar({
+    row,
+    maxMetric,
+    heightClass = 'h-1.5',
+}: {
+    row: OmsLeaderboardRow;
+    maxMetric: number;
+    heightClass?: string;
+}) {
+    const totalPct = Math.min(100, Math.round((row.totalXp / maxMetric) * 100));
+    const battle = Math.max(0, row.battleXp ?? 0);
+    const session = Math.max(0, row.openSessionXp ?? 0);
+    const dialogue = Math.max(0, row.openDialogueXp ?? 0);
+    const categorized = battle + session + dialogue;
+    const other = Math.max(0, row.totalXp - categorized);
+    const denom = Math.max(1, row.totalXp);
+
+    const battleW = (battle / denom) * totalPct;
+    const sessionW = (session / denom) * totalPct;
+    const dialogueW = (dialogue / denom) * totalPct;
+    const otherW = (other / denom) * totalPct;
+
+    return (
+        <div
+            className={cn('w-full rounded-full bg-white/10 overflow-hidden flex', heightClass)}
+            title={`Battles ${battle.toLocaleString()} XP · Sessions ${session.toLocaleString()} XP · Dialogues ${dialogue.toLocaleString()} XP${other > 0 ? ` · Other ${other.toLocaleString()} XP` : ''}`}
+        >
+            {battleW > 0 && (
+                <div
+                    className="h-full bg-emerald-400 transition-all duration-300"
+                    style={{ width: `${battleW}%` }}
+                />
+            )}
+            {sessionW > 0 && (
+                <div
+                    className="h-full bg-sky-400 transition-all duration-300"
+                    style={{ width: `${sessionW}%` }}
+                />
+            )}
+            {dialogueW > 0 && (
+                <div
+                    className="h-full bg-amber-400 transition-all duration-300"
+                    style={{ width: `${dialogueW}%` }}
+                />
+            )}
+            {otherW > 0 && (
+                <div
+                    className="h-full bg-zinc-400/70 transition-all duration-300"
+                    style={{ width: `${otherW}%` }}
+                />
+            )}
+        </div>
+    );
+}
+
 export function OmsStandingsView({
     leaderboard,
     flowVersion,
@@ -59,6 +115,7 @@ export function OmsStandingsView({
     onSelectBreakdown,
 }: OmsStandingsViewProps) {
     const [mode, setMode] = useState<LeaderboardMode>('overall');
+    const [memberQuery, setMemberQuery] = useState('');
 
     const availableModes = useMemo(
         () => MODE_OPTIONS.filter((opt) => !opt.v2Only || flowVersion === 2),
@@ -78,12 +135,51 @@ export function OmsStandingsView({
         return copy;
     }, [leaderboard, mode, flowVersion]);
 
+    const visibleRows = useMemo(() => {
+        const q = memberQuery.trim().toLowerCase();
+        if (!q) return sortedRows;
+        return sortedRows.filter(
+            (r) =>
+                r.name.toLowerCase().includes(q) ||
+                (r.username && r.username.toLowerCase().includes(q))
+        );
+    }, [sortedRows, memberQuery]);
+
     const maxMetric = useMemo(() => {
         const vals = sortedRows.map((r) => getMetricValue(r, mode, flowVersion));
         return Math.max(1, ...vals);
     }, [sortedRows, mode, flowVersion]);
 
     const topThree = useMemo(() => sortedRows.slice(0, 3), [sortedRows]);
+
+    const circleXpSummary = useMemo(() => {
+        if (leaderboard.length === 0) return null;
+        let totalXp = 0;
+        let battleXp = 0;
+        let sessionXp = 0;
+        let dialogueXp = 0;
+        for (const row of leaderboard) {
+            totalXp += row.totalXp;
+            battleXp += row.battleXp ?? 0;
+            sessionXp += row.openSessionXp ?? 0;
+            dialogueXp += row.openDialogueXp ?? 0;
+        }
+        const otherXp = Math.max(0, totalXp - (battleXp + sessionXp + dialogueXp));
+        const avgXp = Math.round(totalXp / leaderboard.length);
+        const denom = Math.max(1, totalXp);
+        return {
+            totalXp,
+            avgXp,
+            battleXp,
+            sessionXp,
+            dialogueXp,
+            otherXp,
+            battlePct: Math.round((battleXp / denom) * 100),
+            sessionPct: Math.round((sessionXp / denom) * 100),
+            dialoguePct: Math.round((dialogueXp / denom) * 100),
+            otherPct: Math.round((otherXp / denom) * 100),
+        };
+    }, [leaderboard]);
 
     const myEntry = useMemo(() => {
         if (!currentUserId) return null;
@@ -102,28 +198,28 @@ export function OmsStandingsView({
             {myEntry && (
                 <section
                     aria-label="Your current standing"
-                    className="rounded-2xl border border-primary/35 bg-gradient-to-r from-primary/12 via-black to-emerald-500/5 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    className="rounded-2xl border border-primary/35 bg-gradient-to-r from-primary/12 via-black to-emerald-500/5 p-3.5 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-4"
                 >
-                    <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="flex items-center gap-3 min-w-0">
                         <div className="h-11 w-11 rounded-xl border border-primary/40 bg-primary/15 flex items-center justify-center font-mono text-sm font-bold text-primary shrink-0">
                             #{myEntry.rank}
                         </div>
-                        <div className="min-w-0 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-bold text-white truncate">
+                        <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                                <span className="text-sm font-bold text-white truncate max-w-full">
                                     Your Standing · {myEntry.row.name}
                                 </span>
                                 {flowVersion === 2 && (
                                     <Badge
                                         variant="outline"
-                                        className="border-primary/40 bg-primary/10 text-primary text-[10px]"
+                                        className="border-primary/40 bg-primary/10 text-primary text-[10px] shrink-0"
                                     >
                                         {getClientPrizeBracketForRank(myEntry.rank)}
                                     </Badge>
                                 )}
                             </div>
-                            <div className="flex items-center gap-3">
-                                <div className="h-1.5 w-32 sm:w-44 rounded-full bg-white/10 overflow-hidden">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <div className="h-1.5 flex-1 min-w-[80px] max-w-[11rem] rounded-full bg-white/10 overflow-hidden">
                                     <div
                                         className="h-full rounded-full bg-primary transition-all duration-500"
                                         style={{
@@ -138,7 +234,7 @@ export function OmsStandingsView({
                                         }}
                                     />
                                 </div>
-                                <span className="text-xs text-zinc-400 tabular-nums">
+                                <span className="text-xs text-zinc-400 tabular-nums shrink-0">
                                     {leaderXp > getMetricValue(myEntry.row, mode, flowVersion)
                                         ? `${(
                                               leaderXp -
@@ -150,8 +246,8 @@ export function OmsStandingsView({
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-3 shrink-0">
-                        <div className="text-right">
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0 pt-2 border-t border-white/10 sm:border-0 sm:pt-0">
+                        <div className="text-left sm:text-right">
                             <div className="text-base font-bold text-emerald-400 tabular-nums">
                                 {myEntry.row.totalXp.toLocaleString()} XP
                             </div>
@@ -162,7 +258,7 @@ export function OmsStandingsView({
                         <Button
                             size="sm"
                             variant="outline"
-                            className="h-9 border-primary/35 text-xs font-semibold"
+                            className="h-9 border-primary/35 text-xs font-semibold shrink-0"
                             onClick={() => onSelectBreakdown(myEntry.row)}
                         >
                             Breakdown
@@ -177,36 +273,26 @@ export function OmsStandingsView({
                     {topThree.map((row, idx) => {
                         const rank = row.rank ?? idx + 1;
                         const pct = Math.min(100, Math.round((row.totalXp / maxMetric) * 100));
-                        const battlePct =
-                            row.totalXp > 0
-                                ? Math.round(((row.battleXp ?? 0) / row.totalXp) * 100)
-                                : 0;
-                        const sessionPct =
-                            row.totalXp > 0
-                                ? Math.round(((row.openSessionXp ?? 0) / row.totalXp) * 100)
-                                : 0;
-                        const dialoguePct =
-                            row.totalXp > 0
-                                ? Math.round(((row.openDialogueXp ?? 0) / row.totalXp) * 100)
-                                : 0;
 
                         const tone =
                             rank === 1
-                                ? 'border-amber-400/45 bg-gradient-to-br from-amber-500/12 via-black to-black'
+                                ? 'border-amber-400/50 bg-gradient-to-br from-amber-500/15 via-black to-black shadow-lg shadow-amber-500/5'
                                 : rank === 2
-                                ? 'border-zinc-400/35 bg-gradient-to-br from-zinc-400/10 via-black to-black'
-                                : 'border-orange-500/35 bg-gradient-to-br from-orange-500/10 via-black to-black';
+                                ? 'border-zinc-400/40 bg-gradient-to-br from-zinc-400/10 via-black to-black'
+                                : 'border-orange-500/40 bg-gradient-to-br from-orange-500/10 via-black to-black';
 
                         return (
-                            <div
+                            <button
                                 key={row.userId}
+                                type="button"
+                                onClick={() => onSelectBreakdown(row)}
                                 className={cn(
-                                    'rounded-2xl border p-4 space-y-3 transition-colors',
+                                    'min-w-0 text-left rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-all hover:border-primary/60',
                                     tone
                                 )}
                             >
                                 <div className="flex items-start justify-between gap-2">
-                                    <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
                                         {row.image ? (
                                             <img
                                                 src={row.image}
@@ -218,9 +304,9 @@ export function OmsStandingsView({
                                                 {getInitials(row.name) || 'OM'}
                                             </div>
                                         )}
-                                        <div className="min-w-0">
-                                            <div className="flex items-center gap-1.5">
-                                                <span className="font-mono text-xs font-bold text-primary">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-1.5 min-w-0">
+                                                <span className="font-mono text-xs font-bold text-primary shrink-0">
                                                     #{rank}
                                                     {row.tied ? ' =' : ''}
                                                 </span>
@@ -243,32 +329,20 @@ export function OmsStandingsView({
                                 </div>
 
                                 <div className="space-y-1.5">
-                                    <div className="flex items-baseline justify-between text-xs">
+                                    <div className="flex items-baseline justify-between gap-2 text-xs">
                                         <span className="font-bold text-emerald-400 tabular-nums">
                                             {row.totalXp.toLocaleString()} XP
                                         </span>
-                                        <span className="text-[11px] text-zinc-500 tabular-nums">
+                                        <span className="text-[11px] text-zinc-500 tabular-nums shrink-0">
                                             {pct}% of #1
                                         </span>
                                     </div>
                                     {flowVersion === 2 ? (
-                                        <div
-                                            className="h-2 w-full rounded-full bg-white/10 overflow-hidden flex"
-                                            title={`Battles ${battlePct}% · Session ${sessionPct}% · Dialogue ${dialoguePct}%`}
-                                        >
-                                            <div
-                                                className="h-full bg-emerald-400"
-                                                style={{ width: `${(battlePct * pct) / 100}%` }}
-                                            />
-                                            <div
-                                                className="h-full bg-sky-400"
-                                                style={{ width: `${(sessionPct * pct) / 100}%` }}
-                                            />
-                                            <div
-                                                className="h-full bg-amber-400"
-                                                style={{ width: `${(dialoguePct * pct) / 100}%` }}
-                                            />
-                                        </div>
+                                        <StackedXpBar
+                                            row={row}
+                                            maxMetric={maxMetric}
+                                            heightClass="h-2"
+                                        />
                                     ) : (
                                         <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
                                             <div
@@ -277,19 +351,98 @@ export function OmsStandingsView({
                                             />
                                         </div>
                                     )}
+                                    {flowVersion === 2 && (
+                                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] text-zinc-400 tabular-nums pt-0.5">
+                                            <span>
+                                                <span className="text-emerald-400">●</span>{' '}
+                                                {(row.battleXp ?? 0).toLocaleString()} B
+                                            </span>
+                                            <span>
+                                                <span className="text-sky-400">●</span>{' '}
+                                                {(row.openSessionXp ?? 0).toLocaleString()} S
+                                            </span>
+                                            <span>
+                                                <span className="text-amber-400">●</span>{' '}
+                                                {(row.openDialogueXp ?? 0).toLocaleString()} D
+                                            </span>
+                                        </div>
+                                    )}
                                 </div>
-                            </div>
+                            </button>
                         );
                     })}
                 </section>
             )}
 
+            {/* Circle-wide Season XP Composition Strip (v2) */}
+            {flowVersion === 2 && circleXpSummary && circleXpSummary.totalXp > 0 && mode === 'overall' && (
+                <section
+                    aria-label="Season XP distribution"
+                    className="rounded-xl border border-primary/25 bg-black p-3.5 sm:p-4 space-y-2.5"
+                >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-white">
+                            Circle XP Distribution · {circleXpSummary.totalXp.toLocaleString()} Total XP
+                        </span>
+                        <span className="text-[11px] text-zinc-400 tabular-nums">
+                            Avg {circleXpSummary.avgXp.toLocaleString()} XP / member
+                        </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-white/10 overflow-hidden flex">
+                        {circleXpSummary.battlePct > 0 && (
+                            <div
+                                className="h-full bg-emerald-400 transition-all duration-300"
+                                style={{ width: `${circleXpSummary.battlePct}%` }}
+                            />
+                        )}
+                        {circleXpSummary.sessionPct > 0 && (
+                            <div
+                                className="h-full bg-sky-400 transition-all duration-300"
+                                style={{ width: `${circleXpSummary.sessionPct}%` }}
+                            />
+                        )}
+                        {circleXpSummary.dialoguePct > 0 && (
+                            <div
+                                className="h-full bg-amber-400 transition-all duration-300"
+                                style={{ width: `${circleXpSummary.dialoguePct}%` }}
+                            />
+                        )}
+                        {circleXpSummary.otherPct > 0 && (
+                            <div
+                                className="h-full bg-zinc-400/70 transition-all duration-300"
+                                style={{ width: `${circleXpSummary.otherPct}%` }}
+                            />
+                        )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-zinc-400 tabular-nums">
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+                            Battles {circleXpSummary.battlePct}% ({circleXpSummary.battleXp.toLocaleString()})
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-sky-400" />
+                            Sessions {circleXpSummary.sessionPct}% ({circleXpSummary.sessionXp.toLocaleString()})
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="h-2 w-2 rounded-full bg-amber-400" />
+                            Dialogues {circleXpSummary.dialoguePct}% ({circleXpSummary.dialogueXp.toLocaleString()})
+                        </span>
+                        {circleXpSummary.otherXp > 0 && (
+                            <span className="inline-flex items-center gap-1.5">
+                                <span className="h-2 w-2 rounded-full bg-zinc-400/70" />
+                                Other {circleXpSummary.otherPct}% ({circleXpSummary.otherXp.toLocaleString()})
+                            </span>
+                        )}
+                    </div>
+                </section>
+            )}
+
             {/* Main Leaderboard Card with Mode Switcher */}
             <section className="rounded-xl border border-primary/25 bg-black overflow-hidden">
-                <div className="flex flex-col gap-3 border-b border-primary/25 px-4 sm:px-5 py-4">
+                <div className="flex flex-col gap-3 border-b border-primary/25 px-3.5 sm:px-5 py-4">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div className="flex items-center gap-2">
-                            <Trophy className="h-4 w-4 text-emerald-400" />
+                            <Trophy className="h-4 w-4 text-emerald-400 shrink-0" />
                             <h2 className="font-semibold text-white">XP Leaderboard</h2>
                         </div>
 
@@ -310,19 +463,32 @@ export function OmsStandingsView({
                                         aria-selected={active}
                                         onClick={() => setMode(opt.id)}
                                         className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors min-h-[36px]',
+                                            'inline-flex items-center gap-1.5 rounded-full border px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold transition-colors min-h-[34px] sm:min-h-[36px]',
                                             active
                                                 ? 'border-primary/60 bg-primary/15 text-white'
                                                 : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:text-white hover:border-white/20'
                                         )}
                                     >
-                                        <Icon className={cn('h-3.5 w-3.5', active && 'text-primary')} />
+                                        <Icon className={cn('h-3.5 w-3.5 shrink-0', active && 'text-primary')} />
                                         <span>{opt.label}</span>
                                     </button>
                                 );
                             })}
                         </div>
                     </div>
+
+                    {sortedRows.length >= 5 && (
+                        <div className="relative max-w-xs">
+                            <Search className="h-3.5 w-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <Input
+                                value={memberQuery}
+                                onChange={(e) => setMemberQuery(e.target.value)}
+                                placeholder="Search member..."
+                                aria-label="Search leaderboard members"
+                                className="h-8 pl-8 text-xs bg-zinc-950 border-primary/25"
+                            />
+                        </div>
+                    )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
                         <span>
@@ -331,7 +497,7 @@ export function OmsStandingsView({
                                 : 'Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over'}
                         </span>
                         {flowVersion === 2 && (
-                            <span className="inline-flex items-center gap-3 text-[11px]">
+                            <span className="inline-flex flex-wrap items-center gap-3 text-[11px]">
                                 <span className="inline-flex items-center gap-1">
                                     <span className="h-2 w-2 rounded-full bg-emerald-400" /> Battles
                                 </span>
@@ -347,210 +513,247 @@ export function OmsStandingsView({
                 </div>
 
                 {prizesFinalized === false && (
-                    <div className="border-b border-amber-500/25 bg-amber-500/10 px-5 py-2.5 text-xs text-amber-200">
+                    <div className="border-b border-amber-500/25 bg-amber-500/10 px-4 sm:px-5 py-2.5 text-xs text-amber-200">
                         <strong className="text-amber-300">Prizes yet to be finalized</strong> — rewards run by final position; tied members receive the same prize.
                     </div>
                 )}
 
-                {/* Mobile Leaderboard Cards */}
-                <div className="sm:hidden divide-y divide-zinc-800/70">
-                    {sortedRows.map((row, idx) => {
-                        const rank = mode === 'overall' ? (row.rank ?? idx + 1) : idx + 1;
-                        const metricVal = getMetricValue(row, mode, flowVersion);
-                        const pct = Math.min(100, Math.round((metricVal / maxMetric) * 100));
-                        const isMe = Boolean(currentUserId && row.userId === currentUserId);
-                        return (
-                            <div
-                                key={row.userId}
-                                className={cn('p-3.5 space-y-2.5', isMe && 'bg-primary/[0.05]')}
-                            >
-                                <div className="flex items-start justify-between gap-2">
-                                    <div className="min-w-0">
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="font-mono text-xs text-primary font-semibold">
-                                                #{rank}
-                                            </span>
-                                            {mode === 'overall' && row.tied ? (
-                                                <span className="text-[10px] text-amber-300 font-medium">
-                                                    Tied
-                                                </span>
-                                            ) : null}
-                                            <span className="font-semibold text-white text-sm truncate">
-                                                {row.name}
-                                            </span>
-                                        </div>
-                                        <div className="text-[11px] text-zinc-400 mt-0.5 tabular-nums">
-                                            {flowVersion === 2
-                                                ? `Battles ${(row.battleXp ?? 0).toLocaleString()} · Session ${(row.openSessionXp ?? 0).toLocaleString()} · Dialogue ${(row.openDialogueXp ?? 0).toLocaleString()}`
-                                                : `${row.wins}W · ${row.battlesCompleted}B · ${row.judgedCount}J`}
-                                        </div>
-                                    </div>
-                                    <div className="text-right shrink-0">
-                                        <div className="text-sm font-bold text-emerald-400 tabular-nums">
-                                            {mode === 'judges'
-                                                ? `${metricVal} judged`
-                                                : mode === 'battles' && flowVersion !== 2
-                                                ? `${metricVal} wins`
-                                                : `${metricVal.toLocaleString()} XP`}
-                                        </div>
-                                        <div className="text-[10px] text-zinc-500 tabular-nums">
-                                            {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                                    <div
-                                        className="h-full rounded-full bg-emerald-400 transition-all duration-300"
-                                        style={{ width: `${pct}%` }}
-                                    />
-                                </div>
-
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[11px] text-zinc-400 truncate">
-                                        {flowVersion === 2
-                                            ? getClientPrizeBracketForRank(rank)
-                                            : `${row.categoriesCovered.length}/3 categories`}
-                                    </span>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        className="h-8 text-xs border-primary/30 shrink-0"
-                                        onClick={() => onSelectBreakdown(row)}
-                                    >
-                                        Breakdown
-                                    </Button>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-
-                {/* Desktop Table */}
-                <div className="hidden sm:block overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                        <thead className="border-b border-primary/25 text-xs uppercase text-zinc-500">
-                            <tr>
-                                <th className="px-5 py-3">Pos</th>
-                                <th className="px-5 py-3">Member</th>
-                                <th className="px-5 py-3">Points &amp; Progress</th>
-                                {flowVersion === 2 ? (
-                                    <>
-                                        <th className="px-5 py-3">Battles</th>
-                                        <th className="px-5 py-3">Session</th>
-                                        <th className="px-5 py-3">Dialogue</th>
-                                        <th className="px-5 py-3">Prize Tier</th>
-                                    </>
-                                ) : (
-                                    <>
-                                        <th className="px-5 py-3">Wins</th>
-                                        <th className="px-5 py-3">Battles</th>
-                                        <th className="px-5 py-3">Judged</th>
-                                        <th className="px-5 py-3">Categories</th>
-                                    </>
-                                )}
-                                <th className="px-5 py-3 text-right">Details</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-800/70">
-                            {sortedRows.map((row, idx) => {
-                                const rank = mode === 'overall' ? (row.rank ?? idx + 1) : idx + 1;
+                {visibleRows.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-zinc-500">
+                        No members match “{memberQuery}”.
+                    </div>
+                ) : (
+                    <>
+                        {/* Mobile Leaderboard Cards */}
+                        <div className="sm:hidden divide-y divide-zinc-800/70">
+                            {visibleRows.map((row, idx) => {
+                                const fullIdx = sortedRows.indexOf(row);
+                                const rank =
+                                    mode === 'overall'
+                                        ? (row.rank ?? (fullIdx >= 0 ? fullIdx + 1 : idx + 1))
+                                        : (fullIdx >= 0 ? fullIdx + 1 : idx + 1);
                                 const metricVal = getMetricValue(row, mode, flowVersion);
                                 const pct = Math.min(100, Math.round((metricVal / maxMetric) * 100));
                                 const isMe = Boolean(currentUserId && row.userId === currentUserId);
                                 return (
-                                    <tr
+                                    <div
                                         key={row.userId}
-                                        className={cn(
-                                            'hover:bg-white/[0.02] transition-colors',
-                                            isMe && 'bg-primary/[0.05]'
-                                        )}
+                                        className={cn('p-3.5 space-y-2.5', isMe && 'bg-primary/[0.05]')}
                                     >
-                                        <td className="px-5 py-3 font-mono text-zinc-300 whitespace-nowrap">
-                                            #{rank}
-                                            {mode === 'overall' && row.tied ? (
-                                                <span className="ml-1.5 text-[10px] text-amber-300">
-                                                    Tied
-                                                </span>
-                                            ) : null}
-                                        </td>
-                                        <td className="px-5 py-3 font-medium text-white">
-                                            <div className="flex items-center gap-2.5">
-                                                <span>{row.name}</span>
-                                                {isMe && (
-                                                    <span className="rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
-                                                        You
+                                        <div className="flex items-start justify-between gap-2.5">
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5 min-w-0">
+                                                    <span className="font-mono text-xs text-primary font-semibold shrink-0">
+                                                        #{rank}
                                                     </span>
-                                                )}
+                                                    {mode === 'overall' && row.tied ? (
+                                                        <span className="text-[10px] text-amber-300 font-medium shrink-0">
+                                                            Tied
+                                                        </span>
+                                                    ) : null}
+                                                    <span className="font-semibold text-white text-sm truncate">
+                                                        {row.name}
+                                                    </span>
+                                                    {isMe && (
+                                                        <span className="rounded-full border border-primary/40 bg-primary/15 px-1.5 py-0.2 text-[9px] font-semibold text-primary shrink-0">
+                                                            You
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-zinc-400 mt-0.5 tabular-nums">
+                                                    {flowVersion === 2 ? (
+                                                        <>
+                                                            <span>Battles {(row.battleXp ?? 0).toLocaleString()}</span>
+                                                            <span>· Session {(row.openSessionXp ?? 0).toLocaleString()}</span>
+                                                            <span>· Dialogue {(row.openDialogueXp ?? 0).toLocaleString()}</span>
+                                                        </>
+                                                    ) : (
+                                                        <span>
+                                                            {row.wins}W · {row.battlesCompleted}B · {row.judgedCount}J
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
-                                        </td>
-                                        <td className="px-5 py-3 min-w-[180px]">
-                                            <div className="flex items-baseline justify-between gap-2">
-                                                <span className="font-semibold text-emerald-400 tabular-nums">
+                                            <div className="text-right shrink-0">
+                                                <div className="text-sm font-bold text-emerald-400 tabular-nums">
                                                     {mode === 'judges'
                                                         ? `${metricVal} judged`
                                                         : mode === 'battles' && flowVersion !== 2
                                                         ? `${metricVal} wins`
                                                         : `${metricVal.toLocaleString()} XP`}
-                                                </span>
-                                                <span className="text-[11px] text-zinc-500 tabular-nums">
+                                                </div>
+                                                <div className="text-[10px] text-zinc-500 tabular-nums">
                                                     {(row.seasonXp ?? row.totalXp).toLocaleString()} season
-                                                </span>
+                                                </div>
                                             </div>
-                                            <div className="mt-1.5 h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                        </div>
+
+                                        {flowVersion === 2 && mode === 'overall' ? (
+                                            <StackedXpBar row={row} maxMetric={maxMetric} />
+                                        ) : (
+                                            <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
                                                 <div
                                                     className="h-full rounded-full bg-emerald-400 transition-all duration-300"
                                                     style={{ width: `${pct}%` }}
                                                 />
                                             </div>
-                                        </td>
-                                        {flowVersion === 2 ? (
-                                            <>
-                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                    {(row.battleXp ?? 0).toLocaleString()}
-                                                </td>
-                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                    {(row.openSessionXp ?? 0).toLocaleString()}
-                                                </td>
-                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                    {(row.openDialogueXp ?? 0).toLocaleString()}
-                                                </td>
-                                                <td className="px-5 py-3 text-zinc-300 text-xs">
-                                                    {getClientPrizeBracketForRank(rank)}
-                                                </td>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                    {row.wins}
-                                                </td>
-                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                    {row.battlesCompleted}
-                                                </td>
-                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                    {row.judgedCount}
-                                                </td>
-                                                <td className="px-5 py-3 text-zinc-400 text-xs">
-                                                    {row.categoriesCovered.length}/3
-                                                </td>
-                                            </>
                                         )}
-                                        <td className="px-5 py-3 text-right">
+
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] text-zinc-400 truncate min-w-0">
+                                                {flowVersion === 2
+                                                    ? getClientPrizeBracketForRank(rank)
+                                                    : `${row.categoriesCovered.length}/3 categories`}
+                                            </span>
                                             <Button
                                                 size="sm"
                                                 variant="outline"
-                                                className="h-8 text-xs border-primary/30"
+                                                className="h-8 text-xs border-primary/30 shrink-0"
                                                 onClick={() => onSelectBreakdown(row)}
                                             >
                                                 Breakdown
                                             </Button>
-                                        </td>
-                                    </tr>
+                                        </div>
+                                    </div>
                                 );
                             })}
-                        </tbody>
-                    </table>
-                </div>
+                        </div>
+
+                        {/* Desktop Table */}
+                        <div className="hidden sm:block overflow-x-auto">
+                            <table className="w-full text-left text-sm">
+                                <thead className="border-b border-primary/25 text-xs uppercase text-zinc-500">
+                                    <tr>
+                                        <th className="px-5 py-3">Pos</th>
+                                        <th className="px-5 py-3">Member</th>
+                                        <th className="px-5 py-3">Points &amp; Progress</th>
+                                        {flowVersion === 2 ? (
+                                            <>
+                                                <th className="px-5 py-3">Battles</th>
+                                                <th className="px-5 py-3">Session</th>
+                                                <th className="px-5 py-3">Dialogue</th>
+                                                <th className="px-5 py-3">Prize Tier</th>
+                                            </>
+                                        ) : (
+                                            <>
+                                                <th className="px-5 py-3">Wins</th>
+                                                <th className="px-5 py-3">Battles</th>
+                                                <th className="px-5 py-3">Judged</th>
+                                                <th className="px-5 py-3">Categories</th>
+                                            </>
+                                        )}
+                                        <th className="px-5 py-3 text-right">Details</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-zinc-800/70">
+                                    {visibleRows.map((row, idx) => {
+                                        const fullIdx = sortedRows.indexOf(row);
+                                        const rank =
+                                            mode === 'overall'
+                                                ? (row.rank ?? (fullIdx >= 0 ? fullIdx + 1 : idx + 1))
+                                                : (fullIdx >= 0 ? fullIdx + 1 : idx + 1);
+                                        const metricVal = getMetricValue(row, mode, flowVersion);
+                                        const pct = Math.min(100, Math.round((metricVal / maxMetric) * 100));
+                                        const isMe = Boolean(currentUserId && row.userId === currentUserId);
+                                        return (
+                                            <tr
+                                                key={row.userId}
+                                                className={cn(
+                                                    'hover:bg-white/[0.02] transition-colors',
+                                                    isMe && 'bg-primary/[0.05]'
+                                                )}
+                                            >
+                                                <td className="px-5 py-3 font-mono text-zinc-300 whitespace-nowrap">
+                                                    #{rank}
+                                                    {mode === 'overall' && row.tied ? (
+                                                        <span className="ml-1.5 text-[10px] text-amber-300">
+                                                            Tied
+                                                        </span>
+                                                    ) : null}
+                                                </td>
+                                                <td className="px-5 py-3 font-medium text-white">
+                                                    <div className="flex items-center gap-2.5">
+                                                        <span>{row.name}</span>
+                                                        {isMe && (
+                                                            <span className="rounded-full border border-primary/40 bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                                                You
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td className="px-5 py-3 min-w-[190px]">
+                                                    <div className="flex items-baseline justify-between gap-2 mb-1.5">
+                                                        <span className="font-semibold text-emerald-400 tabular-nums">
+                                                            {mode === 'judges'
+                                                                ? `${metricVal} judged`
+                                                                : mode === 'battles' && flowVersion !== 2
+                                                                ? `${metricVal} wins`
+                                                                : `${metricVal.toLocaleString()} XP`}
+                                                        </span>
+                                                        <span className="text-[11px] text-zinc-500 tabular-nums">
+                                                            {(row.seasonXp ?? row.totalXp).toLocaleString()} season
+                                                        </span>
+                                                    </div>
+                                                    {flowVersion === 2 && mode === 'overall' ? (
+                                                        <StackedXpBar row={row} maxMetric={maxMetric} />
+                                                    ) : (
+                                                        <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                                            <div
+                                                                className="h-full rounded-full bg-emerald-400 transition-all duration-300"
+                                                                style={{ width: `${pct}%` }}
+                                                            />
+                                                        </div>
+                                                    )}
+                                                </td>
+                                                {flowVersion === 2 ? (
+                                                    <>
+                                                        <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                            {(row.battleXp ?? 0).toLocaleString()}
+                                                        </td>
+                                                        <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                            {(row.openSessionXp ?? 0).toLocaleString()}
+                                                        </td>
+                                                        <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                            {(row.openDialogueXp ?? 0).toLocaleString()}
+                                                        </td>
+                                                        <td className="px-5 py-3 text-zinc-300 text-xs">
+                                                            {getClientPrizeBracketForRank(rank)}
+                                                        </td>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                            {row.wins}
+                                                        </td>
+                                                        <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                            {row.battlesCompleted}
+                                                        </td>
+                                                        <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                            {row.judgedCount}
+                                                        </td>
+                                                        <td className="px-5 py-3 text-zinc-400 text-xs">
+                                                            {row.categoriesCovered.length}/3
+                                                        </td>
+                                                    </>
+                                                )}
+                                                <td className="px-5 py-3 text-right">
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        className="h-8 text-xs border-primary/30"
+                                                        onClick={() => onSelectBreakdown(row)}
+                                                    >
+                                                        Breakdown
+                                                    </Button>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    </>
+                )}
             </section>
         </div>
     );
