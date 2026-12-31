@@ -149,7 +149,11 @@ export default function OmsProfile() {
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
             <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 pb-28 md:pb-16 space-y-5 sm:space-y-6">
-                <OmsNav xpBalance={me?.xpBalance} isAdmin={me?.isAdmin} />
+                <OmsNav
+                    xpBalance={me?.xpBalance}
+                    isAdmin={me?.isAdmin}
+                    hideNav={Boolean(user && me && !me.hasAccess)}
+                />
 
                 {isPending || (user && meQuery.isLoading) ? (
                     <EvergreenersLoader className="py-24" />

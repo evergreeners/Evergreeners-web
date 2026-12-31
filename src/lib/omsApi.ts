@@ -701,6 +701,22 @@ export const omsApi = {
             { method: 'POST' }
         ),
 
+    seedTestUsers: (seasonId?: number | null) =>
+        omsFetch<{
+            ok: boolean;
+            createdCount: number;
+            enrolledCount: number;
+            totalTestUsers: number;
+        }>('/api/oms/admin/test-users/seed', {
+            method: 'POST',
+            body: JSON.stringify(seasonId ? { seasonId } : {}),
+        }),
+
+    deleteTestUsers: () =>
+        omsFetch<{ ok: boolean; deletedCount: number }>('/api/oms/admin/test-users', {
+            method: 'DELETE',
+        }),
+
     resetClosedTest: (
         seasonId: number,
         payload?: { keepRoster?: boolean; keepNiches?: boolean; exitClosedTest?: boolean }

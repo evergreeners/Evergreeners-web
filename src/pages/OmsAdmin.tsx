@@ -460,6 +460,38 @@ export default function OmsAdmin() {
         }
     };
 
+    const handleSeedTestUsers = async () => {
+        setBusy(true);
+        try {
+            const res = await omsApi.seedTestUsers(activeSeason?.id ?? null);
+            toast.success(
+                `Test users ready: ${res.createdCount} created, ${res.enrolledCount} added to ${activeSeason?.name ?? 'roster'}.`
+            );
+            await loadAll(activeSeason?.id);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to seed test users'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleDeleteTestUsers = async () => {
+        setBusy(true);
+        try {
+            const res = await omsApi.deleteTestUsers();
+            toast.success(
+                res.deletedCount > 0
+                    ? `Deleted ${res.deletedCount} seeded test user${res.deletedCount === 1 ? '' : 's'}.`
+                    : 'No seeded test users found.'
+            );
+            await loadAll(activeSeason?.id);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to delete test users'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const handleResetClosedTest = async (opts: {
         keepRoster: boolean;
         keepNiches: boolean;
@@ -822,9 +854,35 @@ export default function OmsAdmin() {
                 </header>
 
                 {activeSeason?.isClosedTest && (
-                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-                        <strong className="font-semibold text-amber-300">Closed Testing Mode:</strong>{' '}
-                        {activeSeason.name} is hidden from the public leaderboard and non-tester members, outbound emails are suppressed, and you can reset cleanly anytime below.
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0">
+                            <strong className="font-semibold text-amber-300">Closed Testing Mode:</strong>{' '}
+                            {activeSeason.name} is hidden from the public leaderboard and non-tester members, outbound emails are suppressed, and you can reset cleanly anytime below.
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => void handleSeedTestUsers()}
+                                className="h-8 border-emerald-500/40 bg-black/60 text-emerald-300 hover:bg-emerald-500/15 hover:text-emerald-200 text-xs"
+                            >
+                                <UserPlus className="h-3.5 w-3.5 mr-1.5" />
+                                Seed 4 Test Users
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busy}
+                                onClick={() => void handleDeleteTestUsers()}
+                                className="h-8 border-red-500/40 bg-black/60 text-red-300 hover:bg-red-500/15 hover:text-red-200 text-xs"
+                            >
+                                <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                                Delete Test Users
+                            </Button>
+                        </div>
                     </div>
                 )}
 
