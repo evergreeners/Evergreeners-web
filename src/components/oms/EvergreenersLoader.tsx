@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion';
 import { OmsLogo } from '@/components/oms/OmsLogo';
 import { cn } from '@/lib/utils';
 
@@ -22,23 +21,15 @@ export function EvergreenersLoader({ label, className }: EvergreenersLoaderProps
                     aria-hidden="true"
                     className="pointer-events-none absolute -inset-8 rounded-full bg-primary/15 blur-2xl animate-pulse"
                 />
-                <motion.div
-                    initial={{ opacity: 0.75, scale: 0.97 }}
-                    animate={{ opacity: [0.75, 1, 0.75], scale: [0.97, 1, 0.97] }}
-                    transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
-                    className="relative"
-                >
+                <div className="relative animate-[oms-breathe_2s_ease-in-out_infinite]">
                     <OmsLogo size="lg" showFullName />
-                </motion.div>
+                </div>
             </div>
 
             <div className="relative h-0.5 w-36 overflow-hidden rounded-full bg-current/15">
-                <motion.div
+                <div
                     aria-hidden="true"
-                    initial={{ x: '-100%' }}
-                    animate={{ x: '200%' }}
-                    transition={{ duration: 1.3, repeat: Infinity, ease: 'easeInOut' }}
-                    className="h-full w-1/2 rounded-full bg-primary"
+                    className="h-full w-1/2 rounded-full bg-primary animate-[oms-shimmer_1.3s_ease-in-out_infinite]"
                 />
             </div>
 

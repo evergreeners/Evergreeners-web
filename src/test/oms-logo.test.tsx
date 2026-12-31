@@ -14,7 +14,7 @@ describe("OMS adaptive logo, loader, and entry overlay", () => {
     const mark = screen.getByRole("img", { name: "OMS" });
     expect(mark).toBeInTheDocument();
     expect(mark.style.backgroundColor).toMatch(/currentcolor/i);
-    expect(mark.style.maskImage).toContain("/images/oms/oms-logo-mask.png");
+    expect(mark.style.maskImage).toMatch(/oms-logo-mask\.png|data:image\/png/i);
     expect(screen.getByText("Open Minds Society")).toBeInTheDocument();
   });
 

@@ -730,3 +730,32 @@ html::-webkit-scrollbar-thumb {
     inset 0 1.5px 0 0 rgba(255, 255, 255, 0.9),
     inset 0 -1px 0 0 rgba(0, 0, 0, 0.08);
 }
+
+@keyframes oms-breathe {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes oms-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+@keyframes oms-entry-bar {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
