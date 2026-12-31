@@ -253,12 +253,14 @@ export function OmsOpenSessionsPanel({
                         return (
                             <div
                                 key={session.id}
-                                className="rounded-xl border border-primary/20 bg-zinc-950/70 p-5 space-y-4"
+                                className="min-w-0 overflow-hidden rounded-xl border border-primary/20 bg-zinc-950/70 p-4 sm:p-5 space-y-4"
                             >
-                                <div className="flex items-start justify-between gap-3">
-                                    <div className="space-y-1 min-w-0">
-                                        <h4 className="font-semibold text-white">{session.topic}</h4>
-                                        <p className="text-xs text-zinc-400">
+                                <div className="flex items-start justify-between gap-2.5">
+                                    <div className="space-y-1 min-w-0 flex-1">
+                                        <h4 className="font-semibold text-white break-words leading-snug">
+                                            {session.topic}
+                                        </h4>
+                                        <p className="text-xs text-zinc-400 truncate">
                                             Presenter: {session.presenter?.displayName ?? 'Member'}
                                         </p>
                                     </div>
@@ -266,10 +268,10 @@ export function OmsOpenSessionsPanel({
                                         variant="outline"
                                         className={
                                             session.status === 'completed'
-                                                ? 'border-emerald-500/40 text-emerald-300'
+                                                ? 'border-emerald-500/40 text-emerald-300 shrink-0'
                                                 : session.status === 'voting'
-                                                ? 'border-amber-500/40 text-amber-300'
-                                                : 'border-white/20 text-zinc-400'
+                                                ? 'border-amber-500/40 text-amber-300 shrink-0'
+                                                : 'border-white/20 text-zinc-400 shrink-0'
                                         }
                                     >
                                         {session.status}

@@ -138,7 +138,7 @@ export function OmsNav({
                     to={landingHref}
                     style={{ fontFamily: "'Caveat', cursive" }}
                     className={cn(
-                        'text-lg sm:text-2xl lg:text-3xl font-bold tracking-wide transition-colors whitespace-nowrap truncate min-w-0',
+                        'text-base sm:text-2xl lg:text-3xl font-bold tracking-wide transition-colors whitespace-nowrap truncate min-w-0',
                         isLight ? 'text-stone-950' : 'text-white'
                     )}
                 >
@@ -318,7 +318,7 @@ export function OmsNav({
                     {/* Mobile Floating Nav (shown on all OMS pages including Admin) */}
                     <nav
                         aria-label="OMS Mobile Navigation"
-                        className="md:hidden fixed bottom-3 inset-x-3 z-50 flex justify-center pointer-events-none"
+                        className="md:hidden fixed bottom-[max(0.75rem,env(safe-area-inset-bottom))] inset-x-3 z-50 flex justify-center pointer-events-none"
                     >
                         <div
                             className={cn(
