@@ -440,6 +440,7 @@ export interface OmsNichesPayload {
 export interface OmsSeasonPayload {
     seasons: OmsSeasonInfo[];
     activeSeason: OmsSeasonInfo | null;
+    isSeasonMember?: boolean;
     members: OmsMemberInfo[];
     battles: OmsBattleInfo[];
     episodes: OmsEpisodeInfo[];

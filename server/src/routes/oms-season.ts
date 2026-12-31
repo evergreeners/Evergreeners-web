@@ -1681,20 +1681,41 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             ? { ...rawAwards, bestJudge: null }
             : rawAwards;
 
+        const isSeasonMember = Boolean(currentMember);
+        const canViewFullSeason = isAdmin || isSeasonMember;
+
+        const sanitizedLeaderboard = canViewFullSeason
+            ? leaderboard
+            : leaderboard.map((row) => ({
+                  ...row,
+                  judgedCount: 0,
+                  categoriesCovered: [],
+                  eventBreakdown: [],
+              }));
+
         return reply.send({
             seasons: allSeasons,
             activeSeason,
-            members: memberRows,
-            battles: enrichedBattles,
-            episodes,
-            openSessions,
-            openDialogues,
+            isSeasonMember,
+            members: canViewFullSeason ? memberRows : [],
+            battles: canViewFullSeason ? enrichedBattles : [],
+            episodes: canViewFullSeason ? episodes : [],
+            openSessions: canViewFullSeason ? openSessions : [],
+            openDialogues: canViewFullSeason ? openDialogues : [],
             prizesFinalized,
-            leaderboard,
-            awards,
+            leaderboard: sanitizedLeaderboard,
+            awards: canViewFullSeason
+                ? awards
+                : {
+                      champion: awards.champion,
+                      runnerUp: awards.runnerUp,
+                      thirdPlace: awards.thirdPlace,
+                      bestJudge: null,
+                      bestEpisode: null,
+                  },
             categories: OMS_CATEGORIES,
-            focusCatalogue: OMS_FOCUS_CATALOGUE,
-            myNiches,
+            focusCatalogue: canViewFullSeason ? OMS_FOCUS_CATALOGUE : undefined,
+            myNiches: canViewFullSeason ? myNiches : [],
             memberNichesByUserId: isAdmin ? memberNichesByUserId : undefined,
             currentUser: currentUser
                 ? {

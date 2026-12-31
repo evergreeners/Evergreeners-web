@@ -14,6 +14,7 @@ interface OmsStandingsViewProps {
     flowVersion: number;
     currentUserId?: string | null;
     prizesFinalized?: boolean;
+    readOnly?: boolean;
     onSelectBreakdown: (row: OmsLeaderboardRow) => void;
 }
 
@@ -112,6 +113,7 @@ export function OmsStandingsView({
     flowVersion,
     currentUserId,
     prizesFinalized,
+    readOnly = false,
     onSelectBreakdown,
 }: OmsStandingsViewProps) {
     const [mode, setMode] = useState<LeaderboardMode>('overall');
@@ -605,14 +607,16 @@ export function OmsStandingsView({
                                                     ? getClientPrizeBracketForRank(rank)
                                                     : `${row.categoriesCovered.length}/3 categories`}
                                             </span>
-                                            <Button
-                                                size="sm"
-                                                variant="outline"
-                                                className="h-8 text-xs border-primary/30 shrink-0"
-                                                onClick={() => onSelectBreakdown(row)}
-                                            >
-                                                Breakdown
-                                            </Button>
+                                            {!readOnly && (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-8 text-xs border-primary/30 shrink-0"
+                                                    onClick={() => onSelectBreakdown(row)}
+                                                >
+                                                    Breakdown
+                                                </Button>
+                                            )}
                                         </div>
                                     </div>
                                 );
@@ -642,7 +646,7 @@ export function OmsStandingsView({
                                                 <th className="px-5 py-3">Categories</th>
                                             </>
                                         )}
-                                        <th className="px-5 py-3 text-right">Details</th>
+                                        {!readOnly && <th className="px-5 py-3 text-right">Details</th>}
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-zinc-800/70">
@@ -736,16 +740,18 @@ export function OmsStandingsView({
                                                         </td>
                                                     </>
                                                 )}
-                                                <td className="px-5 py-3 text-right">
-                                                    <Button
-                                                        size="sm"
-                                                        variant="outline"
-                                                        className="h-8 text-xs border-primary/30"
-                                                        onClick={() => onSelectBreakdown(row)}
-                                                    >
-                                                        Breakdown
-                                                    </Button>
-                                                </td>
+                                                {!readOnly && (
+                                                    <td className="px-5 py-3 text-right">
+                                                        <Button
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="h-8 text-xs border-primary/30"
+                                                            onClick={() => onSelectBreakdown(row)}
+                                                        >
+                                                            Breakdown
+                                                        </Button>
+                                                    </td>
+                                                )}
                                             </tr>
                                         );
                                     })}
