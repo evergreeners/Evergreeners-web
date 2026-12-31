@@ -621,6 +621,99 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         );
     });
 
+    instance.get('/api/oms/niches', { preHandler: requireOmsAccess }, async (req, reply) => {
+        const query = (req.query || {}) as { seasonId?: string };
+        const currentUser = getAuthUser(req);
+        const isRequestAdmin = isOmsAdminUser(currentUser);
+
+        const [rawAllSeasons, membershipRows, xpBalance] = await Promise.all([
+            db.select().from(schema.omsSeasons).orderBy(asc(schema.omsSeasons.number)),
+            currentUser
+                ? db
+                      .select({
+                          id: schema.omsMembers.id,
+                          seasonId: schema.omsMembers.seasonId,
+                      })
+                      .from(schema.omsMembers)
+                      .where(eq(schema.omsMembers.userId, currentUser.id))
+                : Promise.resolve([]),
+            currentUser ? getUserXpBalance(currentUser.id) : Promise.resolve(0),
+        ]);
+
+        const memberSeasonIds = new Set<number>(membershipRows.map((row) => row.seasonId));
+        const allSeasons = filterVisibleOmsSeasons(rawAllSeasons, {
+            isAdmin: isRequestAdmin,
+            memberSeasonIds,
+        });
+
+        const activeSeason =
+            query.seasonId && Number.isInteger(Number(query.seasonId))
+                ? allSeasons.find((s) => s.id === Number(query.seasonId))
+                : allSeasons[allSeasons.length - 1];
+
+        const currentMemberId = activeSeason
+            ? (membershipRows.find((m) => m.seasonId === activeSeason.id)?.id ?? null)
+            : null;
+
+        if (!activeSeason) {
+            return reply.send({
+                seasons: [],
+                activeSeason: null,
+                focusCatalogue: OMS_FOCUS_CATALOGUE,
+                myNiches: [],
+                currentUser: currentUser
+                    ? {
+                          ...sanitizeCurrentUser(currentUser),
+                          xpBalance,
+                          memberId: null,
+                      }
+                    : null,
+            });
+        }
+
+        let myNiches = currentUser
+            ? await db
+                  .select({
+                      focusId: schema.omsMemberNiches.focusId,
+                      subNicheId: schema.omsMemberNiches.subNicheId,
+                      priority: schema.omsMemberNiches.priority,
+                  })
+                  .from(schema.omsMemberNiches)
+                  .where(
+                      and(
+                          eq(schema.omsMemberNiches.seasonId, activeSeason.id),
+                          eq(schema.omsMemberNiches.userId, currentUser.id)
+                      )
+                  )
+                  .orderBy(asc(schema.omsMemberNiches.priority))
+            : [];
+
+        if (
+            currentUser &&
+            myNiches.length === 0 &&
+            activeSeason.lockedAt === null &&
+            activeSeason.status === 'draft'
+        ) {
+            myNiches = await carryForwardUserNichesToSeason(activeSeason.id, currentUser.id).catch(
+                () => []
+            );
+        }
+
+        return reply.send({
+            seasons: allSeasons,
+            activeSeason,
+            focusCatalogue: OMS_FOCUS_CATALOGUE,
+            myNiches,
+            currentUser: currentUser
+                ? {
+                      ...sanitizeCurrentUser(currentUser),
+                      xpBalance,
+                      memberId: currentMemberId,
+                  }
+                : null,
+        });
+    });
+
     instance.get('/api/oms/season', { preHandler: requireOmsAccess }, async (req, reply) => {
         await ensureOmsMockDataPurged();
         const query = (req.query || {}) as { seasonId?: string };
@@ -1924,11 +2017,21 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 };
             }
             if (invite.status === 'accepted') {
+                let existingSeasonName: string | null = null;
+                if (invite.seasonId) {
+                    const [existingSeason] = await tx
+                        .select({ name: schema.omsSeasons.name })
+                        .from(schema.omsSeasons)
+                        .where(eq(schema.omsSeasons.id, invite.seasonId))
+                        .limit(1);
+                    existingSeasonName = existingSeason?.name ?? null;
+                }
                 return {
                     ok: true,
                     seasonId: invite.seasonId,
+                    seasonName: existingSeasonName,
                     addedToSeason: false,
-                    addedSeasonName: null,
+                    addedSeasonName: existingSeasonName,
                     addedSeasonIsClosedTest: false,
                 };
             }

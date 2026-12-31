@@ -6,6 +6,7 @@ import { getApiUrl } from '@/lib/api-config';
 export const omsKeys = {
     all: ['oms'] as const,
     me: () => ['oms', 'me'] as const,
+    niches: (seasonId?: number) => ['oms', 'niches', seasonId ?? 'active'] as const,
     season: (seasonId?: number) => ['oms', 'season', seasonId ?? 'active'] as const,
     xp: () => ['oms', 'xp'] as const,
     rewards: () => ['oms', 'rewards'] as const,
@@ -16,9 +17,10 @@ export const omsKeys = {
 
 export function prefetchOmsRoute(queryClient: QueryClient, path: string): void {
     if (path.includes('niches')) {
+        void import('@/pages/OmsNiches').catch(() => {});
         void queryClient.prefetchQuery({
-            queryKey: omsKeys.season(),
-            queryFn: () => omsApi.getSeason(),
+            queryKey: omsKeys.niches(),
+            queryFn: () => omsApi.getNiches(),
             staleTime: 60_000,
         });
         return;

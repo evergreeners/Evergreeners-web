@@ -381,6 +381,24 @@ export interface OmsPublicLeaderboardPayload {
     prizesFinalized?: boolean;
 }
 
+export interface OmsNichesPayload {
+    seasons: OmsSeasonDto[];
+    activeSeason: OmsSeasonDto | null;
+    focusCatalogue?: OmsFocusDefinition[];
+    myNiches?: OmsNicheChoice[];
+    currentUser: {
+        id: string;
+        name: string;
+        email?: string;
+        username: string | null;
+        image: string | null;
+        role: string | null;
+        isOmsAdmin?: boolean;
+        xpBalance: number;
+        memberId: number | null;
+    } | null;
+}
+
 export interface OmsSeasonPayload {
     seasons: OmsSeasonInfo[];
     activeSeason: OmsSeasonInfo | null;
@@ -571,6 +589,11 @@ export interface CreateOmsRewardPayload {
 export type UpdateOmsRewardPayload = Partial<Omit<CreateOmsRewardPayload, 'id'>>;
 
 export const omsApi = {
+    getNiches: (seasonId?: number) =>
+        omsFetch<OmsNichesPayload>(
+            seasonId ? `/api/oms/niches?seasonId=${seasonId}` : '/api/oms/niches'
+        ),
+
     getSeason: (seasonId?: number) =>
         omsFetch<OmsSeasonPayload>(seasonId ? `/api/oms/season?seasonId=${seasonId}` : '/api/oms/season'),
 

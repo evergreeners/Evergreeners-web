@@ -19,6 +19,7 @@ vi.mock("@/lib/auth-client", () => ({
 vi.mock("@/lib/omsApi", () => ({
   resetOmsAuthTokenCache: vi.fn(),
   omsApi: {
+    getNiches: (seasonId?: number) => mockGetSeason(seasonId),
     getSeason: (seasonId?: number) => mockGetSeason(seasonId),
     saveMyNiches: (seasonId: number, choices: unknown[]) =>
       mockSaveMyNiches(seasonId, choices),

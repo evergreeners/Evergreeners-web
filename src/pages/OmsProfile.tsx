@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { Check, Compass, Download, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
@@ -24,6 +24,7 @@ import { getFocusLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 export default function OmsProfile() {
+    const navigate = useNavigate();
     const queryClient = useQueryClient();
     const { data: session, isPending } = useSession();
     const [downloading, setDownloading] = useState(false);
@@ -299,6 +300,7 @@ export default function OmsProfile() {
                 isAdmin={Boolean(me?.isAdmin)}
                 open={guideOpen}
                 onOpenChange={setGuideOpen}
+                onPickNiches={() => navigate(getOmsRoutePath('/oms/niches'))}
             />
         </div>
     );

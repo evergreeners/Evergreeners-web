@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import {
     ArrowRight,
     BookOpen,
@@ -26,6 +27,7 @@ import {
     type OmsPublicLeaderboardPayload,
 } from '@/lib/omsApi';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
+import { omsKeys, prefetchOmsRoute } from '@/lib/omsQuery';
 import { getMainSiteUrl, getOmsRoutePath } from '@/lib/omsSubdomain';
 import { cn } from '@/lib/utils';
 
@@ -81,6 +83,7 @@ const STANDING_PILLARS = [
 
 export default function OmsLanding() {
     const { data: session, isPending } = useSession();
+    const queryClient = useQueryClient();
     const [meIdentity, setMeIdentity] = useState<{
         xpBalance: number | null;
         isAdmin: boolean;
@@ -159,6 +162,8 @@ export default function OmsLanding() {
         setAccepting(true);
         try {
             await omsApi.acceptInvite({ inviteId });
+            await queryClient.invalidateQueries({ queryKey: omsKeys.all });
+            prefetchOmsRoute(queryClient, '/oms/niches');
             toast.success('Evergreeners account linked to OMS');
             const me = await omsApi.getMe();
             setMeIdentity({ xpBalance: me.xpBalance, isAdmin: me.isAdmin });
