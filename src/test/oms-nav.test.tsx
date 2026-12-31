@@ -82,30 +82,33 @@ describe("OmsNav", () => {
 
     const mobileNav = screen.getByRole("navigation", { name: "OMS Mobile Navigation" });
     expect(within(mobileNav).getByText("Season")).toBeInTheDocument();
-    expect(within(mobileNav).getByText("Niches")).toBeInTheDocument();
+    expect(within(mobileNav).getByText("Leaderboard")).toBeInTheDocument();
+    expect(within(mobileNav).queryByText("Niches")).not.toBeInTheDocument();
     expect(within(mobileNav).getByText("Swag")).toBeInTheDocument();
     expect(within(mobileNav).getByText("Profile")).toBeInTheDocument();
     expect(within(mobileNav).getByText("Admin")).toBeInTheDocument();
   });
 
-  it("renders the Niches destination in both desktop and mobile navigation", () => {
+  it("renders Leaderboard (not Niches) in both desktop and mobile navigation", () => {
     mockUseSession.mockReturnValue({
       data: { user: { id: "u1", name: "Alice" } },
       isPending: false,
     });
 
-    renderNav("/oms/niches");
+    renderNav("/oms/season?tab=standings");
 
     const desktopNav = screen.getByRole("navigation", { name: "OMS Desktop Navigation" });
     const mobileNav = screen.getByRole("navigation", { name: "OMS Mobile Navigation" });
-    expect(within(desktopNav).getByRole("link", { name: "Niches" })).toHaveAttribute(
+    expect(within(desktopNav).getByRole("link", { name: "Leaderboard" })).toHaveAttribute(
       "href",
-      "/oms/niches"
+      "/oms/season?tab=standings"
     );
-    expect(within(mobileNav).getByRole("link", { name: "Niches" })).toHaveAttribute(
+    expect(within(mobileNav).getByRole("link", { name: "Leaderboard" })).toHaveAttribute(
       "href",
-      "/oms/niches"
+      "/oms/season?tab=standings"
     );
+    expect(within(desktopNav).queryByRole("link", { name: "Niches" })).not.toBeInTheDocument();
+    expect(within(mobileNav).queryByRole("link", { name: "Niches" })).not.toBeInTheDocument();
   });
 
   it("shows Sign in link and hides navs and XP when signed out", () => {
@@ -120,7 +123,7 @@ describe("OmsNav", () => {
     expect(screen.queryByRole("button", { name: "Log out" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "OMS Desktop Navigation" })).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "OMS Mobile Navigation" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Niches" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Leaderboard" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Season" })).not.toBeInTheDocument();
     expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /sign in/i })).toBeInTheDocument();

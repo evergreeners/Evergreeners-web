@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Compass, Gift, LogIn, LogOut, Shield, Swords, User } from 'lucide-react';
+import { Gift, LogIn, LogOut, Shield, Swords, Trophy, User } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     AlertDialog,
@@ -34,10 +34,10 @@ interface OmsNavProps {
 }
 
 const PRIMARY_SECTIONS = [
-    { to: '/oms/season', label: 'Season', icon: Swords },
-    { to: '/oms/niches', label: 'Niches', icon: Compass },
-    { to: '/oms/rewards', label: 'Swag', icon: Gift },
-    { to: '/oms/profile', label: 'Profile', icon: User },
+    { to: '/oms/season', query: '?tab=workspace', id: 'season', label: 'Season', icon: Swords },
+    { to: '/oms/season', query: '?tab=standings', id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
+    { to: '/oms/rewards', query: '', id: 'rewards', label: 'Swag', icon: Gift },
+    { to: '/oms/profile', query: '', id: 'profile', label: 'Profile', icon: User },
 ] as const;
 
 export function OmsNav({
@@ -47,7 +47,7 @@ export function OmsNav({
     isAdmin,
     minimal = false,
 }: OmsNavProps) {
-    const { pathname } = useLocation();
+    const { pathname, search } = useLocation();
     const queryClient = useQueryClient();
     const { data: session, isPending: sessionPending } = useSession();
     const [logoutOpen, setLogoutOpen] = useState(false);
@@ -81,21 +81,31 @@ export function OmsNav({
     const isSignedIn = Boolean(session?.user);
 
     const navSections = effectiveAdmin
-        ? [...PRIMARY_SECTIONS, { to: '/oms/admin', label: 'Admin', icon: Shield } as const]
+        ? [...PRIMARY_SECTIONS, { to: '/oms/admin', query: '', id: 'admin', label: 'Admin', icon: Shield } as const]
         : PRIMARY_SECTIONS;
 
     const showMobileBottomNav = !minimal && isSignedIn;
 
-    const isSectionActive = (to: string) => {
-        const targetTo = getOmsRoutePath(to);
-        if (to === '/oms/season') {
+    const isSeasonRoute = pathname === getOmsRoutePath('/oms/season') || pathname === '/oms/season' || pathname === '/season';
+    const activeSeasonTab = isSeasonRoute ? new URLSearchParams(search).get('tab') || 'standings' : null;
+
+    const isSectionActive = (item: (typeof navSections)[number]) => {
+        if (item.id === 'leaderboard') {
+            return isSeasonRoute && activeSeasonTab === 'standings';
+        }
+        if (item.id === 'season') {
+            return isSeasonRoute && activeSeasonTab !== 'standings';
+        }
+        if (item.id === 'profile') {
             return (
-                pathname === targetTo ||
-                pathname === '/oms/season' ||
-                pathname === '/season'
+                pathname.startsWith(getOmsRoutePath('/oms/profile')) ||
+                pathname.startsWith('/oms/profile') ||
+                pathname.startsWith(getOmsRoutePath('/oms/niches')) ||
+                pathname.startsWith('/oms/niches')
             );
         }
-        return pathname.startsWith(targetTo) || pathname.startsWith(to);
+        const targetTo = getOmsRoutePath(item.to);
+        return pathname.startsWith(targetTo) || pathname.startsWith(item.to);
     };
 
     const handleConfirmLogout = async () => {
@@ -160,11 +170,11 @@ export function OmsNav({
                             >
                                 {navSections.map((item) => {
                                     const Icon = item.icon;
-                                    const targetTo = getOmsRoutePath(item.to);
-                                    const active = isSectionActive(item.to);
+                                    const targetTo = `${getOmsRoutePath(item.to)}${item.query}`;
+                                    const active = isSectionActive(item);
                                     return (
                                         <Link
-                                            key={item.to}
+                                            key={item.id}
                                             to={targetTo}
                                             onMouseEnter={() => prefetchOmsRoute(queryClient, item.to)}
                                             onFocus={() => prefetchOmsRoute(queryClient, item.to)}
@@ -330,11 +340,11 @@ export function OmsNav({
                         >
                             {navSections.map((item) => {
                                 const Icon = item.icon;
-                                const targetTo = getOmsRoutePath(item.to);
-                                const active = isSectionActive(item.to);
+                                const targetTo = `${getOmsRoutePath(item.to)}${item.query}`;
+                                const active = isSectionActive(item);
                                 return (
                                     <Link
-                                        key={item.to}
+                                        key={item.id}
                                         to={targetTo}
                                         onTouchStart={() => prefetchOmsRoute(queryClient, item.to)}
                                         className={cn(
