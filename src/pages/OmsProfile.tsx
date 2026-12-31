@@ -40,6 +40,7 @@ export default function OmsProfile() {
         queryFn: () => omsApi.getMe(),
         enabled: Boolean(user),
         staleTime: 60_000,
+        refetchOnWindowFocus: false,
     });
 
     useOmsRealtimeSync(Boolean(meQuery.data?.hasAccess));

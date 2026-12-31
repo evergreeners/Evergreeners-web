@@ -71,18 +71,13 @@ export default function OmsRewards() {
     queryFn: () => omsApi.getRewards(),
     enabled: !sessionPending,
     staleTime: 60_000,
+    refetchOnWindowFocus: false,
     retry: (failureCount, err: unknown) => {
       const status = (err as { status?: number } | null)?.status;
       if (status === 401 || status === 403) return false;
       return failureCount < 1;
     },
   });
-
-  useEffect(() => {
-    if (authSession?.session?.token) {
-      void queryClient.invalidateQueries({ queryKey: omsKeys.rewards() });
-    }
-  }, [authSession?.session?.token, queryClient]);
 
   const data = rewardsQuery.data;
   const apiError = rewardsQuery.error as { status?: number; message?: string } | null;

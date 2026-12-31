@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 interface OmsFixturesBoardProps {
     battles: OmsBattleInfo[];
     currentMemberId: number | null;
-    onOpenBattle: (battleId: number) => void;
+    onOpenBattle: (battle: OmsBattleInfo) => void;
 }
 
 function getBattleStageProgress(battle: OmsBattleInfo): {
@@ -106,7 +106,9 @@ export function OmsFixturesBoard({
                                         currentMemberId !== null &&
                                         (battle.isAssignedJudge ||
                                             battle.judgeMemberId === currentMemberId ||
-                                            battle.judges?.some((j) => j.memberId === currentMemberId));
+                                            battle.judges?.some(
+                                                (j) => j.judgeMemberId === currentMemberId
+                                            ));
 
                                     const barColor =
                                         progress.tone === 'emerald'
@@ -121,7 +123,7 @@ export function OmsFixturesBoard({
                                         <button
                                             key={battle.id}
                                             type="button"
-                                            onClick={() => onOpenBattle(battle.id)}
+                                            onClick={() => onOpenBattle(battle)}
                                             className={cn(
                                                 'w-full text-left rounded-xl border p-3.5 space-y-2.5 transition-all hover:border-primary/50 hover:bg-primary/[0.04]',
                                                 isParticipant || isJudge
