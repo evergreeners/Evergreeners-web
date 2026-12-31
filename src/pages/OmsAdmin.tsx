@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
@@ -65,6 +65,7 @@ function formatUserMeta(user: { username: string | null; email?: string }): stri
 }
 
 export default function OmsAdmin() {
+    const navigate = useNavigate();
     const { data: authSession, isPending: sessionPending } = useSession();
     const queryClient = useQueryClient();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
@@ -574,7 +575,12 @@ export default function OmsAdmin() {
                     ? activeSeason.id
                     : null;
             const res = await omsApi.createInvite({ userId, seasonId });
-            if (res.emailSent) {
+            if (res.emailSuppressed) {
+                await navigator.clipboard?.writeText(res.inviteUrl).catch(() => {});
+                toast.success(
+                    'Invite created — email suppressed in Closed Testing Mode (link copied).'
+                );
+            } else if (res.emailSent) {
                 toast.success(`Invite emailed to ${res.invite.email}`);
             } else {
                 await navigator.clipboard?.writeText(res.inviteUrl).catch(() => {});
@@ -601,6 +607,7 @@ export default function OmsAdmin() {
 
             let totalSent = 0;
             let totalEmailFailed = 0;
+            let totalEmailSuppressed = 0;
             let totalSkipped = 0;
             const CHUNK_SIZE = 50;
 
@@ -608,7 +615,10 @@ export default function OmsAdmin() {
                 const chunk = userIds.slice(i, i + CHUNK_SIZE);
                 const res = await omsApi.createBulkInvites({ userIds: chunk, seasonId });
                 totalSent += res.sent.length;
-                totalEmailFailed += res.sent.filter((item) => !item.emailSent).length;
+                totalEmailSuppressed += res.sent.filter((item) => item.emailSuppressed).length;
+                totalEmailFailed += res.sent.filter(
+                    (item) => !item.emailSent && !item.emailSuppressed
+                ).length;
                 totalSkipped += res.skipped.length;
             }
 
@@ -617,6 +627,9 @@ export default function OmsAdmin() {
 
             if (totalSent > 0) {
                 const details: string[] = [];
+                if (totalEmailSuppressed > 0) {
+                    details.push(`${totalEmailSuppressed} email(s) suppressed in Closed Testing`);
+                }
                 if (totalEmailFailed > 0) {
                     details.push(`${totalEmailFailed} email(s) failed to deliver`);
                 }
@@ -1640,6 +1653,7 @@ export default function OmsAdmin() {
                 isAdmin={isAdmin}
                 open={guideOpen}
                 onOpenChange={setGuideOpen}
+                onPickNiches={() => navigate(getOmsRoutePath('/oms/niches'))}
             />
 
             {/* OMS v2 Draw Preview Dialog */}

@@ -110,9 +110,13 @@ function createInMemoryOmsApp() {
         ],
     ]);
 
-    const seasons = new Map<number, { id: number; name: string; status: string; lockedAt: Date | null }>([
+    const seasons = new Map<
+        number,
+        { id: number; name: string; isClosedTest?: boolean; status: string; lockedAt: Date | null }
+    >([
         [1, { id: 1, name: 'Season 1', status: 'draft', lockedAt: null }],
         [2, { id: 2, name: 'Season 2', status: 'drawn', lockedAt: new Date('2026-12-20T00:00:00Z') }],
+        [3, { id: 3, name: 'Season 3', isClosedTest: true, status: 'draft', lockedAt: null }],
     ]);
 
     let nextMemberId = 10;
@@ -264,6 +268,15 @@ function createInMemoryOmsApp() {
     });
 
     const rosterRepo = {
+        notifier: {
+            notifyMemberAdded: async (payload: {
+                userId: string;
+                seasonName: string;
+                skipEmail?: boolean;
+            }) => {
+                notificationsSent.push({ kind: 'member_added', payload });
+            },
+        },
         findSeason: async (seasonId: number) => seasons.get(seasonId) ?? null,
         findUser: async (userId: string) => {
             const u = users.get(userId);
@@ -681,6 +694,39 @@ describe('OMS roster lock enforcement', () => {
             assert.equal(removeLocked.statusCode, 400);
             assert.match(removeLocked.json().error, /locked/i);
             assert.equal(members.size, countBeforeLockedMutation);
+        } finally {
+            await app.close();
+        }
+    });
+
+    it('notifies the added member with the season name and suppresses email in closed-test seasons', async () => {
+        const { app, notificationsSent } = createInMemoryOmsApp();
+        try {
+            const addLive = await app.inject({
+                method: 'POST',
+                url: '/api/oms/seasons/1/members',
+                headers: { 'x-test-user-id': 'admin-1' },
+                payload: { userId: 'outsider-user' },
+            });
+            assert.equal(addLive.statusCode, 201);
+
+            const addClosed = await app.inject({
+                method: 'POST',
+                url: '/api/oms/seasons/3/members',
+                headers: { 'x-test-user-id': 'admin-1' },
+                payload: { userId: 'outsider-user' },
+            });
+            assert.equal(addClosed.statusCode, 201);
+
+            assert.equal(notificationsSent.length, 2);
+            assert.deepEqual(notificationsSent[0], {
+                kind: 'member_added',
+                payload: { userId: 'outsider-user', seasonName: 'Season 1', skipEmail: false },
+            });
+            assert.deepEqual(notificationsSent[1], {
+                kind: 'member_added',
+                payload: { userId: 'outsider-user', seasonName: 'Season 3', skipEmail: true },
+            });
         } finally {
             await app.close();
         }

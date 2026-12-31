@@ -3,6 +3,7 @@ import type {
     OmsBattleResultEmailOptions,
     OmsJudgeBattleLinkEmailOptions,
     OmsJudgeBattleScheduledEmailOptions,
+    OmsMemberAddedEmailOptions,
     OmsRedemptionReviewedEmailOptions,
     OmsSeasonDrawnEmailOptions,
     OmsTopicReviewedEmailOptions,
@@ -26,6 +27,7 @@ export interface OmsEmailSenders {
     sendRedemptionReviewed: (opts: OmsRedemptionReviewedEmailOptions) => Promise<unknown>;
     sendJudgeBattleScheduled?: (opts: OmsJudgeBattleScheduledEmailOptions) => Promise<unknown>;
     sendJudgeBattleLink?: (opts: OmsJudgeBattleLinkEmailOptions) => Promise<unknown>;
+    sendMemberAdded?: (opts: OmsMemberAddedEmailOptions) => Promise<unknown>;
 }
 
 export interface OmsNotificationDeps {
@@ -61,6 +63,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
     const baseUrl = (deps.appUrl || process.env.OMS_APP_URL || process.env.APP_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
     const prefix = baseUrl.includes('oms.') ? '' : '/oms';
     const seasonUrl = `${baseUrl}${prefix}/season`;
+    const nichesUrl = `${baseUrl}${prefix}/niches`;
     const rewardsUrl = `${baseUrl}${prefix}/rewards`;
 
     async function fanOutInApp(userIds: string[], input: NotificationInput): Promise<void> {
@@ -112,6 +115,34 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
     }
 
     return {
+        async notifyMemberAdded(params: {
+            userId: string;
+            seasonName: string;
+            skipEmail?: boolean;
+        }): Promise<void> {
+            await fanOutInApp([params.userId], {
+                type: 'oms',
+                title: `You've been added to ${params.seasonName}`,
+                message: `You are on the ${params.seasonName} roster. Pick your Focus & Sub-Niche priorities so the season draw can match your battles.`,
+                link: '/oms/niches',
+            });
+
+            if (deps.emails.sendMemberAdded) {
+                await fanOutEmails(
+                    [params.userId],
+                    (user) =>
+                        deps.emails.sendMemberAdded!({
+                            to: user.email,
+                            name: user.name || user.username || 'there',
+                            seasonName: params.seasonName,
+                            seasonUrl,
+                            nichesUrl,
+                        }),
+                    { forceEmail: true, skipEmail: params.skipEmail }
+                );
+            }
+        },
+
         async notifySeasonDrawn(params: {
             seasonName: string;
             pairingsCount: number;

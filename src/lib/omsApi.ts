@@ -518,6 +518,7 @@ export interface OmsBulkInviteResponse {
         email: string;
         inviteId: number;
         emailSent: boolean;
+        emailSuppressed?: boolean;
     }>;
     skipped: Array<{
         userId: string;
@@ -781,7 +782,12 @@ export const omsApi = {
     getInvites: () => omsFetch<{ invites: OmsInviteDto[] }>('/api/oms/invites'),
 
     createInvite: (payload: { userId: string; seasonId?: number | null }) =>
-        omsFetch<{ invite: OmsInviteDto; emailSent: boolean; inviteUrl: string }>('/api/oms/invites', {
+        omsFetch<{
+            invite: OmsInviteDto;
+            emailSent: boolean;
+            emailSuppressed?: boolean;
+            inviteUrl: string;
+        }>('/api/oms/invites', {
             method: 'POST',
             body: JSON.stringify(payload),
         }),

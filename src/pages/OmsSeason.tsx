@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
@@ -59,6 +59,7 @@ import {
 } from '@/components/oms/OmsV2AnnouncementModal';
 import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
+import { getOmsRoutePath } from '@/lib/omsSubdomain';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -140,6 +141,7 @@ function getBattleDisplayStatus(battle: OmsBattleInfo): {
 
 export default function OmsSeason() {
     const queryClient = useQueryClient();
+    const navigate = useNavigate();
     const { data: authSession, isPending: sessionPending } = useSession();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
     const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
@@ -2427,15 +2429,9 @@ export default function OmsSeason() {
                 isAdmin={isAdmin}
                 open={guideOpen}
                 onOpenChange={setGuideOpen}
-                onPickNiches={
-                    activeSeason?.flowVersion === 2 && !activeSeason.lockedAt
-                        ? () => {
-                              document
-                                  .getElementById('oms-niche-picker')
-                                  ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                          }
-                        : undefined
-                }
+                onPickNiches={() => {
+                    navigate(getOmsRoutePath('/oms/niches'));
+                }}
             />
         </div>
     );

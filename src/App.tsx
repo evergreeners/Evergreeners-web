@@ -43,6 +43,7 @@ const OmsInvite = lazy(() => import("./pages/OmsInvite"));
 const OmsAdmin = lazy(() => import("./pages/OmsAdmin"));
 const OmsProfile = lazy(() => import("./pages/OmsProfile"));
 const OmsSeason = lazy(() => import("./pages/OmsSeason"));
+const OmsNiches = lazy(() => import("./pages/OmsNiches"));
 
 const RouteFallback = () => (
   <div className="min-h-screen bg-black" aria-busy="true" />
@@ -146,6 +147,7 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
           <Routes>
             <Route path="/" element={<OmsLanding />} />
             <Route path="/season" element={<OmsSeason />} />
+            <Route path="/niches" element={<OmsNiches />} />
             <Route path="/rewards" element={<OmsRewards />} />
             <Route path="/help" element={<Navigate to="/" replace />} />
             <Route path="/invite" element={<OmsInvite />} />
@@ -153,6 +155,7 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
             <Route path="/admin" element={<OmsAdmin />} />
             <Route path="/oms" element={<Navigate to="/" replace />} />
             <Route path="/oms/season" element={<Navigate to="/season" replace />} />
+            <Route path="/oms/niches" element={<Navigate to="/niches" replace />} />
             <Route path="/oms/rewards" element={<Navigate to="/rewards" replace />} />
             <Route path="/oms/help" element={<Navigate to="/" replace />} />
             <Route path="/oms/invite" element={<Navigate to="/invite" replace />} />
@@ -184,6 +187,10 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
         <Route
           path="/oms/season"
           element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/season" /> : <OmsSeason />}
+        />
+        <Route
+          path="/oms/niches"
+          element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/niches" /> : <OmsNiches />}
         />
         <Route
           path="/oms/rewards"

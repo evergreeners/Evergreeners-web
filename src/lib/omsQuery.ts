@@ -15,6 +15,14 @@ export const omsKeys = {
 };
 
 export function prefetchOmsRoute(queryClient: QueryClient, path: string): void {
+    if (path.includes('niches')) {
+        void queryClient.prefetchQuery({
+            queryKey: omsKeys.season(),
+            queryFn: () => omsApi.getSeason(),
+            staleTime: 60_000,
+        });
+        return;
+    }
     if (path.includes('rewards')) {
         void queryClient.prefetchQuery({
             queryKey: omsKeys.rewards(),

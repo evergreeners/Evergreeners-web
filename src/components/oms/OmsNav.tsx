@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Gift, LogIn, LogOut, Shield, Swords, User } from 'lucide-react';
+import { Compass, Gift, LogIn, LogOut, Shield, Swords, User } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     AlertDialog,
@@ -35,6 +35,7 @@ interface OmsNavProps {
 
 const PRIMARY_SECTIONS = [
     { to: '/oms/season', label: 'Season', icon: Swords },
+    { to: '/oms/niches', label: 'Niches', icon: Compass },
     { to: '/oms/rewards', label: 'Swag', icon: Gift },
     { to: '/oms/profile', label: 'Profile', icon: User },
 ] as const;

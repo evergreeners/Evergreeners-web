@@ -82,9 +82,30 @@ describe("OmsNav", () => {
 
     const mobileNav = screen.getByRole("navigation", { name: "OMS Mobile Navigation" });
     expect(within(mobileNav).getByText("Season")).toBeInTheDocument();
+    expect(within(mobileNav).getByText("Niches")).toBeInTheDocument();
     expect(within(mobileNav).getByText("Swag")).toBeInTheDocument();
     expect(within(mobileNav).getByText("Profile")).toBeInTheDocument();
     expect(within(mobileNav).getByText("Admin")).toBeInTheDocument();
+  });
+
+  it("renders the Niches destination in both desktop and mobile navigation", () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "u1", name: "Alice" } },
+      isPending: false,
+    });
+
+    renderNav("/oms/niches");
+
+    const desktopNav = screen.getByRole("navigation", { name: "OMS Desktop Navigation" });
+    const mobileNav = screen.getByRole("navigation", { name: "OMS Mobile Navigation" });
+    expect(within(desktopNav).getByRole("link", { name: "Niches" })).toHaveAttribute(
+      "href",
+      "/oms/niches"
+    );
+    expect(within(mobileNav).getByRole("link", { name: "Niches" })).toHaveAttribute(
+      "href",
+      "/oms/niches"
+    );
   });
 
   it("shows Sign in link instead of Log out when signed out", () => {

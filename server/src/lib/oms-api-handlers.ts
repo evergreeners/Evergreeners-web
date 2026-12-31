@@ -22,7 +22,13 @@ import type { OmsNotifier } from './oms-notifications.js';
 export interface SeasonRosterRepo {
     findSeason: (
         seasonId: number
-    ) => Promise<{ id: number; lockedAt: Date | string | null; status: string } | null>;
+    ) => Promise<{
+        id: number;
+        name?: string;
+        isClosedTest?: boolean;
+        lockedAt: Date | string | null;
+        status: string;
+    } | null>;
     findUser: (userId: string) => Promise<{ id: string; name: string } | null>;
     insertMember: (input: {
         seasonId: number;
@@ -31,6 +37,7 @@ export interface SeasonRosterRepo {
         addedBy: string;
     }) => Promise<Record<string, unknown> | null>;
     deleteMember: (seasonId: number, userId: string) => Promise<void>;
+    notifier?: Pick<OmsNotifier, 'notifyMemberAdded'>;
 }
 
 export function createAddSeasonMemberHandler(repo: SeasonRosterRepo) {
@@ -71,6 +78,14 @@ export function createAddSeasonMemberHandler(repo: SeasonRosterRepo) {
 
         if (!member) {
             return reply.code(409).send({ error: 'Member is already on this season roster.' });
+        }
+
+        if (repo.notifier) {
+            await repo.notifier.notifyMemberAdded({
+                userId,
+                seasonName: season.name ?? `Season ${seasonId}`,
+                skipEmail: Boolean(season.isClosedTest),
+            });
         }
 
         return reply.code(201).send({ member });

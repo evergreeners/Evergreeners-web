@@ -10,6 +10,7 @@ import {
     sendOmsInviteEmail,
     sendOmsJudgeBattleLinkEmail,
     sendOmsJudgeBattleScheduledEmail,
+    sendOmsMemberAddedEmail,
     sendOmsRedemptionReviewedEmail,
     sendOmsSeasonDrawnEmail,
     sendOmsTopicReviewedEmail,
@@ -214,6 +215,7 @@ const omsNotifier = createOmsNotifier({
         sendRedemptionReviewed: sendOmsRedemptionReviewedEmail,
         sendJudgeBattleScheduled: sendOmsJudgeBattleScheduledEmail,
         sendJudgeBattleLink: sendOmsJudgeBattleLinkEmail,
+        sendMemberAdded: sendOmsMemberAddedEmail,
     },
 });
 
@@ -1255,11 +1257,11 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     async function resolveDraftSeasonForInvite(
         rawSeasonId: number | null | undefined
     ): Promise<
-        | { ok: true; seasonId: number | null; seasonName: string | null }
+        | { ok: true; seasonId: number | null; seasonName: string | null; isClosedTest: boolean }
         | { ok: false; statusCode: 400 | 404; error: string }
     > {
         if (rawSeasonId === undefined || rawSeasonId === null) {
-            return { ok: true, seasonId: null, seasonName: null };
+            return { ok: true, seasonId: null, seasonName: null, isClosedTest: false };
         }
         const parsedSeasonId = Number(rawSeasonId);
         if (!Number.isInteger(parsedSeasonId) || parsedSeasonId <= 0) {
@@ -1269,6 +1271,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             .select({
                 id: schema.omsSeasons.id,
                 name: schema.omsSeasons.name,
+                isClosedTest: schema.omsSeasons.isClosedTest,
                 lockedAt: schema.omsSeasons.lockedAt,
                 status: schema.omsSeasons.status,
             })
@@ -1285,7 +1288,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 error: 'Cannot invite directly into a locked season.',
             };
         }
-        return { ok: true, seasonId: season.id, seasonName: season.name };
+        return {
+            ok: true,
+            seasonId: season.id,
+            seasonName: season.name,
+            isClosedTest: Boolean(season.isClosedTest),
+        };
     }
 
     instance.get('/api/oms/invites', { preHandler: requireAdmin }, async (_req, reply) => {
@@ -1339,7 +1347,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         if (!seasonResolution.ok) {
             return reply.code(seasonResolution.statusCode).send({ error: seasonResolution.error });
         }
-        const { seasonId, seasonName } = seasonResolution;
+        const { seasonId, seasonName, isClosedTest: inviteSeasonIsClosedTest } =
+            seasonResolution;
 
         const existingInvites = await db
             .select({
@@ -1401,18 +1410,20 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const base = getOmsAppBaseUrl();
         const invitePath = base.includes('oms.') ? '/invite' : '/oms/invite';
         const inviteUrl = `${base}${invitePath}?token=${rawToken}`;
-        let emailSent = true;
-        try {
-            await sendOmsInviteEmail({
-                to: targetUser.email,
-                name: targetUser.name,
-                invitedByName: admin.name || admin.username || 'An OMS admin',
-                seasonName,
-                inviteUrl,
-            });
-        } catch (err) {
-            emailSent = false;
-            console.error('Failed to send OMS invite email:', err);
+        let emailSent = !inviteSeasonIsClosedTest;
+        if (!inviteSeasonIsClosedTest) {
+            try {
+                await sendOmsInviteEmail({
+                    to: targetUser.email,
+                    name: targetUser.name,
+                    invitedByName: admin.name || admin.username || 'An OMS admin',
+                    seasonName,
+                    inviteUrl,
+                });
+            } catch (err) {
+                emailSent = false;
+                console.error('Failed to send OMS invite email:', err);
+            }
         }
 
         broadcastOmsUpdate('invites');
@@ -1432,6 +1443,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 seasonName,
             },
             emailSent,
+            emailSuppressed: inviteSeasonIsClosedTest,
             inviteUrl,
         });
     });
@@ -1448,7 +1460,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         if (!seasonResolution.ok) {
             return reply.code(seasonResolution.statusCode).send({ error: seasonResolution.error });
         }
-        const { seasonId, seasonName } = seasonResolution;
+        const { seasonId, seasonName, isClosedTest: inviteSeasonIsClosedTest } =
+            seasonResolution;
 
         const [targetUsers, existingInvites] = await Promise.all([
             db
@@ -1576,6 +1589,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             email: string;
             inviteId: number;
             emailSent: boolean;
+            emailSuppressed: boolean;
         }> = [];
 
         const CONCURRENCY = 5;
@@ -1585,18 +1599,23 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 chunk.map(async (item) => {
                     const created = inviteByUserId.get(item.user.id);
                     const inviteUrl = `${base}${invitePath}?token=${item.rawToken}`;
-                    let emailSent = true;
-                    try {
-                        await sendOmsInviteEmail({
-                            to: item.user.email,
-                            name: item.user.name,
-                            invitedByName,
-                            seasonName,
-                            inviteUrl,
-                        });
-                    } catch (err) {
-                        emailSent = false;
-                        console.error(`Failed to send OMS invite email to ${item.user.email}:`, err);
+                    let emailSent = !inviteSeasonIsClosedTest;
+                    if (!inviteSeasonIsClosedTest) {
+                        try {
+                            await sendOmsInviteEmail({
+                                to: item.user.email,
+                                name: item.user.name,
+                                invitedByName,
+                                seasonName,
+                                inviteUrl,
+                            });
+                        } catch (err) {
+                            emailSent = false;
+                            console.error(
+                                `Failed to send OMS invite email to ${item.user.email}:`,
+                                err
+                            );
+                        }
                     }
                     return {
                         userId: item.user.id,
@@ -1604,6 +1623,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         email: item.user.email,
                         inviteId: created?.id ?? 0,
                         emailSent,
+                        emailSuppressed: inviteSeasonIsClosedTest,
                     };
                 })
             );
@@ -1761,7 +1781,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 };
             }
             if (invite.status === 'accepted') {
-                return { ok: true, seasonId: invite.seasonId, addedToSeason: false };
+                return {
+                    ok: true,
+                    seasonId: invite.seasonId,
+                    addedToSeason: false,
+                    addedSeasonName: null,
+                    addedSeasonIsClosedTest: false,
+                };
             }
             if (invite.status !== 'pending') {
                 return { error: 'This invite is no longer active.', statusCode: 400 as const };
@@ -1776,10 +1802,14 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .where(eq(schema.omsInvites.id, invite.id));
 
             let addedToSeason = false;
+            let addedSeasonName: string | null = null;
+            let addedSeasonIsClosedTest = false;
             if (invite.seasonId) {
                 const [season] = await tx
                     .select({
                         id: schema.omsSeasons.id,
+                        name: schema.omsSeasons.name,
+                        isClosedTest: schema.omsSeasons.isClosedTest,
                         lockedAt: schema.omsSeasons.lockedAt,
                         status: schema.omsSeasons.status,
                     })
@@ -1799,17 +1829,39 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         .onConflictDoNothing()
                         .returning();
                     addedToSeason = Boolean(insertedMember);
+                    if (addedToSeason) {
+                        addedSeasonName = season.name;
+                        addedSeasonIsClosedTest = Boolean(season.isClosedTest);
+                    }
                 }
             }
 
-            return { ok: true, seasonId: invite.seasonId, addedToSeason };
+            return {
+                ok: true,
+                seasonId: invite.seasonId,
+                addedToSeason,
+                addedSeasonName,
+                addedSeasonIsClosedTest,
+            };
         });
 
         if ('error' in result) {
             return reply.code(result.statusCode ?? 400).send({ error: result.error });
         }
 
-        return reply.send(result);
+        if (result.addedToSeason && result.addedSeasonName) {
+            await omsNotifier.notifyMemberAdded({
+                userId: user.id,
+                seasonName: result.addedSeasonName,
+                skipEmail: result.addedSeasonIsClosedTest,
+            });
+        }
+
+        return reply.send({
+            ok: true,
+            seasonId: result.seasonId,
+            addedToSeason: result.addedToSeason,
+        });
     });
 
     // ─── Admin: Search Users & Manage Seasons / Roster ────────────────────────
@@ -2204,10 +2256,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     );
 
     const rosterRepo = {
+        notifier: omsNotifier,
         findSeason: async (seasonId: number) => {
             const [season] = await db
                 .select({
                     id: schema.omsSeasons.id,
+                    name: schema.omsSeasons.name,
+                    isClosedTest: schema.omsSeasons.isClosedTest,
                     lockedAt: schema.omsSeasons.lockedAt,
                     status: schema.omsSeasons.status,
                 })

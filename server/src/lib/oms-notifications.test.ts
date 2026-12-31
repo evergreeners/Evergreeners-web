@@ -62,6 +62,7 @@ function createTestNotifier(options?: {
             sendTopicReviewed: recordEmail('topic_reviewed'),
             sendBattleResult: recordEmail('battle_result'),
             sendRedemptionReviewed: recordEmail('redemption_reviewed'),
+            sendMemberAdded: recordEmail('member_added'),
         },
     });
 
@@ -69,6 +70,43 @@ function createTestNotifier(options?: {
 }
 
 describe('OMS in-app and email notifications', () => {
+    it('notifies and emails a member added to a season, with season name and niche link', async () => {
+        const { notifier, inApp, emailsSent } = createTestNotifier();
+
+        await notifier.notifyMemberAdded({
+            userId: 'u2',
+            seasonName: 'Season 1',
+        });
+
+        assert.equal(inApp.length, 1);
+        assert.equal(inApp[0].userId, 'u2');
+        assert.equal(inApp[0].input.type, 'oms');
+        assert.equal(inApp[0].input.link, '/oms/niches');
+        assert.match(inApp[0].input.title, /Season 1/);
+
+        // Member-added is a transactional roster notification, so it emails
+        // even when the user has not opted into general email notifications.
+        assert.equal(emailsSent.length, 1);
+        assert.equal(emailsSent[0].kind, 'member_added');
+        assert.equal(emailsSent[0].payload.to, 'bob@evergreeners.dev');
+        assert.equal(emailsSent[0].payload.seasonName, 'Season 1');
+        assert.match(String(emailsSent[0].payload.nichesUrl), /\/oms\/niches$/);
+    });
+
+    it('suppresses member-added outbound email in closed testing while keeping in-app notification', async () => {
+        const { notifier, inApp, emailsSent } = createTestNotifier();
+
+        await notifier.notifyMemberAdded({
+            userId: 'u1',
+            seasonName: 'Season 1',
+            skipEmail: true,
+        });
+
+        assert.equal(inApp.length, 1);
+        assert.equal(inApp[0].userId, 'u1');
+        assert.equal(emailsSent.length, 0);
+    });
+
     it('notifies all roster members on season draw and only emails opted-in users', async () => {
         const { notifier, inApp, emailsSent } = createTestNotifier();
 
@@ -108,9 +146,17 @@ describe('OMS in-app and email notifications', () => {
             ['u2', 'u3']
         );
         assert.match(inApp[0].input.message, /Should AI agents replace code review/);
-        assert.equal(emailsSent.length, 1);
-        assert.equal(emailsSent[0].kind, 'topic_submitted');
-        assert.equal(emailsSent[0].payload.to, 'carol@evergreeners.dev');
+        // Topic submissions are transactional judge assignments, so forceEmail
+        // sends to every assigned judge regardless of notification preferences.
+        assert.equal(emailsSent.length, 2);
+        assert.deepEqual(
+            emailsSent.map((email) => email.kind),
+            ['topic_submitted', 'topic_submitted']
+        );
+        assert.deepEqual(
+            emailsSent.map((email) => email.payload.to).sort(),
+            ['bob@evergreeners.dev', 'carol@evergreeners.dev']
+        );
 
         inApp.length = 0;
         emailsSent.length = 0;

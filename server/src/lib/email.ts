@@ -3048,6 +3048,47 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
     }
 }
 
+export interface OmsMemberAddedEmailOptions {
+    to: string;
+    name: string;
+    seasonName: string;
+    seasonUrl?: string;
+    nichesUrl?: string;
+}
+
+export async function sendOmsMemberAddedEmail(opts: OmsMemberAddedEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const nichesUrl = opts.nichesUrl || `${APP_URL}/oms/niches`;
+
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              OMS Season Roster
+            </p>
+            <p class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:16px;font-weight:700;color:#09090b;line-height:1.5;">
+              ${escapeOmsHtml(opts.seasonName)}
+            </p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'OMS Roster',
+        subject: `You've been added to ${opts.seasonName}`,
+        heading: `You're in ${opts.seasonName}, ${firstName}!`,
+        introHtml: `You have been added to the <strong>${escapeOmsHtml(opts.seasonName)}</strong> roster on Open Minds Society. Choose your <strong>Focus &amp; Sub-Niche priorities</strong> so the season draw can match you with the right battles.`,
+        detailHtml,
+        ctaLabel: 'Pick Your Niches →',
+        ctaUrl: nichesUrl,
+        logLabel: 'member added',
+    });
+}
+
 export interface OmsSeasonDrawnEmailOptions {
     to: string;
     name: string;
