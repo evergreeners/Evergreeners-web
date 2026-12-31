@@ -1874,11 +1874,11 @@ export default function OmsSeason() {
                     if (!open) setSelectedBattleId(null);
                 }}
             >
-                <DialogContent className="w-[calc(100vw-1.25rem)] bg-black border-primary/25 text-zinc-100 max-w-xl max-h-[88dvh] overflow-y-auto p-4 sm:p-6">
+                <DialogContent className="w-[calc(100vw-1rem)] bg-black border-primary/25 text-zinc-100 max-w-xl max-h-[88dvh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
                     {selectedBattle && (
                         <>
-                            <DialogHeader>
-                                <div className="flex items-center gap-2">
+                            <DialogHeader className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2 pr-6">
                                     <Badge
                                         variant="outline"
                                         className={getBattleDisplayStatus(selectedBattle).badgeClass}
@@ -2603,19 +2603,19 @@ export default function OmsSeason() {
                                     selectedBattle.status !== 'forfeit' &&
                                     selectedBattle.topicStatus !== 'approved' && (
                                         <div className="space-y-3 border-t border-primary/25 pt-3">
-                                            <div className="flex items-center justify-between gap-2">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
                                                 <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                                    Submit Topic & Category
+                                                    Submit Topic &amp; Category
                                                 </h3>
                                                 {topicGuardrail && (
                                                     <Badge
                                                         variant="outline"
                                                         className={
                                                             topicGuardrail.level === 'met'
-                                                                ? 'border-emerald-500/40 text-emerald-300'
+                                                                ? 'border-emerald-500/40 text-emerald-300 shrink-0'
                                                                 : topicGuardrail.level === 'critical'
-                                                                ? 'border-amber-500/50 bg-amber-500/10 text-amber-300'
-                                                                : 'border-primary/30 text-zinc-300'
+                                                                ? 'border-amber-500/50 bg-amber-500/10 text-amber-300 shrink-0'
+                                                                : 'border-primary/30 text-zinc-300 shrink-0'
                                                         }
                                                     >
                                                         {topicGuardrail.coveredCount}/
@@ -2633,12 +2633,12 @@ export default function OmsSeason() {
                                                     }`}
                                                 >
                                                     <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
-                                                    <span>{topicGuardrail.warningMessage}</span>
+                                                    <span className="min-w-0 break-words">{topicGuardrail.warningMessage}</span>
                                                 </div>
                                             )}
 
                                             {topicGuardrail && (
-                                                <div className="space-y-1.5">
+                                                <div className="space-y-1.5 min-w-0">
                                                     <div className="text-[11px] text-zinc-400">
                                                         Category coverage for{' '}
                                                         <strong className="text-zinc-200">
@@ -2647,7 +2647,7 @@ export default function OmsSeason() {
                                                         </strong>{' '}
                                                         — click an uncovered heading (highlighted) to select:
                                                     </div>
-                                                    <div className="grid gap-1.5 sm:grid-cols-2">
+                                                    <div className="grid gap-1.5 sm:grid-cols-2 min-w-0">
                                                         {(data?.categories ?? []).map((cat) => {
                                                             const isCovered =
                                                                 topicGuardrail.coveredCategoryIds.includes(
@@ -2665,7 +2665,7 @@ export default function OmsSeason() {
                                                                             category: cat.id,
                                                                         }))
                                                                     }
-                                                                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
+                                                                    className={`w-full min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
                                                                         isSelected
                                                                             ? 'border-emerald-400 bg-emerald-500/20 text-white'
                                                                             : !isCovered
@@ -2673,7 +2673,7 @@ export default function OmsSeason() {
                                                                             : 'border-primary/25 bg-black text-zinc-500 hover:border-primary/30'
                                                                     }`}
                                                                 >
-                                                                    <span className="truncate">
+                                                                    <span className="truncate min-w-0 flex-1">
                                                                         {cat.label}
                                                                     </span>
                                                                     <span
