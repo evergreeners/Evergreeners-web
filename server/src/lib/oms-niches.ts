@@ -62,7 +62,10 @@ export const OMS_FOCUS_CATALOGUE = [
     },
 ] as const;
 
-export const OMS_MAX_NICHE_PRIORITIES = 10;
+export const OMS_MAX_NICHE_PRIORITIES = OMS_FOCUS_CATALOGUE.reduce(
+    (sum, focus) => sum + focus.subNiches.length,
+    0
+);
 
 export type OmsFocusDefinition = (typeof OMS_FOCUS_CATALOGUE)[number];
 export type OmsFocusId = OmsFocusDefinition['id'];

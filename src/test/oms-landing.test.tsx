@@ -55,6 +55,8 @@ describe("OmsLanding", () => {
     renderLanding();
 
     expect(await screen.findByText(/Open Minds\./i)).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "OMS" })).toBeInTheDocument();
+    expect(screen.getByText("Open Minds Society")).toBeInTheDocument();
     expect(screen.getByText("Sharper Craft.")).toBeInTheDocument();
     expect(screen.getByText("What the Society Does")).toBeInTheDocument();
     expect(screen.getByText("Debate")).toBeInTheDocument();
