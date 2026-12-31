@@ -143,6 +143,35 @@ describe("OmsLanding", () => {
     expect(screen.queryByText("Between Seasons")).not.toBeInTheDocument();
   });
 
+  it("renders tied competition ranks and prizes-not-finalized notice", async () => {
+    mockUseSession.mockReturnValue({ data: null, isPending: false });
+    mockGetPublicLeaderboard.mockResolvedValue({
+      started: true,
+      prizesFinalized: false,
+      season: {
+        id: 2,
+        number: 2,
+        name: "Season 2",
+        status: "active",
+        memberCount: 3,
+        startsAt: null,
+        endsAt: null,
+      },
+      leaderboard: [
+        { rank: 1, tied: true, name: "Amina Bello", username: "amina", image: null, points: 200, seasonXp: 200, wins: 2, battlesCompleted: 2, prizeLabel: "1st Place" },
+        { rank: 1, tied: true, name: "Bola Ade", username: "bola", image: null, points: 200, seasonXp: 200, wins: 2, battlesCompleted: 2, prizeLabel: "1st Place" },
+        { rank: 3, tied: false, name: "Chidi Okafor", username: "chidi", image: null, points: 100, seasonXp: 100, wins: 1, battlesCompleted: 2, prizeLabel: "3rd Place" },
+      ],
+    });
+
+    renderLanding();
+
+    expect(await screen.findByText(/Prizes yet to be finalized/i)).toBeInTheDocument();
+    expect(screen.getAllByText("01 =").length).toBe(2);
+    expect(screen.getAllByText("1st Place").length).toBe(2);
+    expect(screen.getByText("3rd Place")).toBeInTheDocument();
+  });
+
   it("renders Next Season Forming fallback for a draft season without exposing a leaderboard", async () => {
     mockUseSession.mockReturnValue({ data: null, isPending: false });
     mockGetPublicLeaderboard.mockResolvedValue({

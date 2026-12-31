@@ -16,6 +16,69 @@ export interface OmsRewardItem {
   featured?: boolean;
   /** Optional material or format detail. */
   spec?: string;
+  positionMin?: number | null;
+  positionMax?: number | null;
+  positionLabel?: string | null;
+}
+
+export interface PositionTierPreset {
+  id: string;
+  label: string;
+  positionMin: number;
+  positionMax: number | null;
+}
+
+export const POSITION_TIER_PRESETS: ReadonlyArray<PositionTierPreset> = [
+  { id: "pos-1", label: "1st Place", positionMin: 1, positionMax: 1 },
+  { id: "pos-2", label: "2nd Place", positionMin: 2, positionMax: 2 },
+  { id: "pos-3", label: "3rd Place", positionMin: 3, positionMax: 3 },
+  { id: "pos-4-6", label: "4th – 6th Place", positionMin: 4, positionMax: 6 },
+  { id: "pos-7-plus", label: "All Finishers (7th+)", positionMin: 7, positionMax: null },
+];
+
+export function resolveClientRewardPosition(item: {
+  category: string;
+  pointsCost: number;
+  positionMin?: number | null;
+  positionMax?: number | null;
+  positionLabel?: string | null;
+}): { positionMin: number; positionMax: number | null; positionLabel: string } {
+  if (typeof item.positionMin === "number" && item.positionMin >= 1) {
+    const positionMax =
+      typeof item.positionMax === "number" && item.positionMax >= item.positionMin
+        ? item.positionMax
+        : null;
+    const label =
+      item.positionLabel?.trim() ||
+      (positionMax === null
+        ? `All Finishers (${item.positionMin}th+)`
+        : item.positionMin === positionMax
+        ? `${item.positionMin}${item.positionMin === 1 ? "st" : item.positionMin === 2 ? "nd" : item.positionMin === 3 ? "rd" : "th"} Place`
+        : `${item.positionMin}th – ${positionMax}th Place`);
+    return { positionMin: item.positionMin, positionMax, positionLabel: label };
+  }
+  if (item.category === "premium") {
+    if (item.pointsCost >= 1800) {
+      return { positionMin: 1, positionMax: 1, positionLabel: "1st Place" };
+    }
+    if (item.pointsCost >= 1200) {
+      return { positionMin: 2, positionMax: 2, positionLabel: "2nd Place" };
+    }
+    return { positionMin: 3, positionMax: 3, positionLabel: "3rd Place" };
+  }
+  if (item.category === "mid") {
+    return { positionMin: 4, positionMax: 6, positionLabel: "4th – 6th Place" };
+  }
+  return { positionMin: 7, positionMax: null, positionLabel: "All Finishers (7th+)" };
+}
+
+export function getClientPrizeBracketForRank(rank: number): string {
+  const safe = Math.max(1, Math.floor(rank));
+  const match =
+    POSITION_TIER_PRESETS.find(
+      (p) => safe >= p.positionMin && (p.positionMax === null || safe <= p.positionMax)
+    ) ?? POSITION_TIER_PRESETS[POSITION_TIER_PRESETS.length - 1];
+  return match.label;
 }
 
 export interface RewardCategoryMeta {

@@ -21,6 +21,8 @@ import {
 } from "@/components/ui/dialog";
 import {
   CATEGORY_LABELS,
+  POSITION_TIER_PRESETS,
+  type PositionTierPreset,
   type RewardAvailability,
   type RewardCategoryId,
 } from "@/data/omsRewards";
@@ -39,6 +41,7 @@ interface RewardFormState {
   spec: string;
   image: string;
   featured: boolean;
+  positionPreset: string;
 }
 
 const EMPTY_FORM: RewardFormState = {
@@ -50,6 +53,7 @@ const EMPTY_FORM: RewardFormState = {
   spec: "",
   image: "/images/oms-rewards/oms-usbc-hub.webp",
   featured: false,
+  positionPreset: "pos-4-6",
 };
 
 /**
@@ -135,6 +139,7 @@ interface RewardEditorDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   item: OmsRewardItemDto | null;
+  defaultPosition?: PositionTierPreset | null;
   isLight?: boolean;
   onSaved: (item: OmsRewardItemDto, mode: "create" | "edit") => void;
   onDeleted?: (id: string) => void;
@@ -144,6 +149,7 @@ export function RewardEditorDialog({
   open,
   onOpenChange,
   item,
+  defaultPosition = null,
   isLight = false,
   onSaved,
   onDeleted,
@@ -157,6 +163,9 @@ export function RewardEditorDialog({
   useEffect(() => {
     if (!open) return;
     if (item) {
+      const matchedPreset = POSITION_TIER_PRESETS.find(
+        (p) => p.positionMin === item.positionMin && p.positionMax === (item.positionMax ?? null)
+      );
       setForm({
         name: item.name,
         description: item.description,
@@ -166,11 +175,15 @@ export function RewardEditorDialog({
         spec: item.spec ?? "",
         image: item.image,
         featured: Boolean(item.featured),
+        positionPreset: matchedPreset?.id ?? "pos-4-6",
       });
     } else {
-      setForm(EMPTY_FORM);
+      setForm({
+        ...EMPTY_FORM,
+        positionPreset: defaultPosition?.id ?? EMPTY_FORM.positionPreset,
+      });
     }
-  }, [item, open]);
+  }, [item, defaultPosition, open]);
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -211,6 +224,7 @@ export function RewardEditorDialog({
 
     setSaving(true);
     try {
+      const selectedPreset = POSITION_TIER_PRESETS.find((p) => p.id === form.positionPreset);
       const payload = {
         name,
         description,
@@ -221,6 +235,9 @@ export function RewardEditorDialog({
         image: form.image.trim() || "/images/oms-rewards/oms-usbc-hub.webp",
         spec: form.spec.trim() || null,
         featured: form.featured,
+        positionMin: selectedPreset?.positionMin ?? null,
+        positionMax: selectedPreset?.positionMax ?? null,
+        positionLabel: selectedPreset?.label ?? null,
       };
 
       if (item) {
@@ -412,6 +429,25 @@ export function RewardEditorDialog({
                   />
                 </label>
               </div>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Position Prize Tier</Label>
+              <Select
+                value={form.positionPreset}
+                onValueChange={(v) => setForm((p) => ({ ...p, positionPreset: v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {POSITION_TIER_PRESETS.map((preset) => (
+                    <SelectItem key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">

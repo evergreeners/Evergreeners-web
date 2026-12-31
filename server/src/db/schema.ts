@@ -398,6 +398,8 @@ export const omsBattles = mySchema.table('oms_battles', {
     topicStatus: text('topic_status').notNull().default('pending'), // 'pending' | 'submitted' | 'approved' | 'changes_requested'
     topicApprovedBy: integer('topic_approved_by').references(() => omsMembers.id, { onDelete: 'set null' }),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    sessionUrl: text('session_url'),
+    sessionUrlUpdatedAt: timestamp('session_url_updated_at', { withTimezone: true }),
     rescheduleCount: integer('reschedule_count').notNull().default(0),
     status: text('status').notNull().default('scheduled'), // 'scheduled' | 'completed' | 'forfeit'
     forfeitedByMemberId: integer('forfeited_by_member_id').references(() => omsMembers.id, { onDelete: 'set null' }),
@@ -471,6 +473,9 @@ export const omsRewardItems = mySchema.table('oms_reward_items', {
     featured: boolean('featured').default(false).notNull(),
     spec: text('spec'),
     sortOrder: integer('sort_order').default(0).notNull(),
+    positionMin: integer('position_min'),
+    positionMax: integer('position_max'),
+    positionLabel: text('position_label'),
 });
 
 export const omsRedemptionRequests = mySchema.table('oms_redemption_requests', {
@@ -496,7 +501,11 @@ export const omsOpenSessions = mySchema.table('oms_open_sessions', {
     subNicheId: text('sub_niche_id'),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
     resourceUrl: text('resource_url'),
-    status: text('status').notNull().default('planned'), // 'planned' | 'submitted' | 'verified' | 'rejected'
+    status: text('status').notNull().default('planned'), // 'planned' | 'voting' | 'completed' | 'submitted' | 'verified' | 'rejected'
+    votingOpensAt: timestamp('voting_opens_at', { withTimezone: true }),
+    votingClosesAt: timestamp('voting_closes_at', { withTimezone: true }),
+    pointsFinalizedAt: timestamp('points_finalized_at', { withTimezone: true }),
+    maxPointsPerVoter: integer('max_points_per_voter').notNull().default(20),
     verifiedBy: text('verified_by').references(() => users.id, { onDelete: 'set null' }),
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     verificationNote: text('verification_note'),
@@ -507,6 +516,22 @@ export const omsOpenSessions = mySchema.table('oms_open_sessions', {
         table.memberId
     ),
     seasonStatusIdx: index('oms_open_sessions_season_status_idx').on(table.seasonId, table.status),
+}));
+
+export const omsOpenSessionVotes = mySchema.table('oms_open_session_votes', {
+    id: serial('id').primaryKey(),
+    openSessionId: integer('open_session_id').notNull().references(() => omsOpenSessions.id, { onDelete: 'cascade' }),
+    voterMemberId: integer('voter_member_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    points: integer('points').notNull(),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueSessionVoter: unique('oms_open_session_votes_session_voter_unique').on(
+        table.openSessionId,
+        table.voterMemberId
+    ),
+    pointsCheck: check('oms_open_session_votes_points_check', sql`${table.points} >= 0 AND ${table.points} <= 20`),
+    sessionIdx: index('oms_open_session_votes_session_idx').on(table.openSessionId),
 }));
 
 export const omsOpenDialogues = mySchema.table('oms_open_dialogues', {

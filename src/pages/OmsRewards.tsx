@@ -24,7 +24,9 @@ const OmsHolidayBackdrop = lazy(() =>
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
+  POSITION_TIER_PRESETS,
   REWARD_CATEGORIES,
+  resolveClientRewardPosition,
   type OmsRewardItem,
   type RewardCategoryId,
 } from "@/data/omsRewards";
@@ -69,8 +71,9 @@ export default function OmsRewards() {
     queryFn: () => omsApi.getRewards(),
     enabled: !sessionPending,
     staleTime: 60_000,
-    retry: (failureCount, err: any) => {
-      if (err?.status === 401 || err?.status === 403) return false;
+    retry: (failureCount, err: unknown) => {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401 || status === 403) return false;
       return failureCount < 1;
     },
   });
@@ -125,11 +128,15 @@ export default function OmsRewards() {
         image: item.image,
         featured: Boolean(item.featured),
         spec: item.spec ?? undefined,
+        positionMin: item.positionMin ?? null,
+        positionMax: item.positionMax ?? null,
+        positionLabel: item.positionLabel ?? null,
       })),
     [data?.items]
   );
+  const prizesFinalized = Boolean(data?.prizesFinalized);
 
-  const myRedemptions = data?.myRedemptions ?? [];
+  const myRedemptions = useMemo(() => data?.myRedemptions ?? [], [data?.myRedemptions]);
   const adminRedemptions = data?.adminRedemptions ?? [];
 
   const pendingRewardIds = useMemo(
@@ -376,6 +383,27 @@ export default function OmsRewards() {
               </div>
             </header>
 
+            {/* Position-based prizes & finalization notice */}
+            {!prizesFinalized && (
+              <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-5 py-4 text-sm text-amber-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <strong className="font-semibold text-amber-300">
+                    Prizes are yet to be finalized
+                  </strong>{" "}
+                  — Season swags run strictly by final leaderboard position. Members tied for the
+                  same position receive the same prize.
+                </div>
+                {isAdmin && (
+                  <Link
+                    to="/oms/admin"
+                    className="text-xs font-semibold text-amber-300 underline whitespace-nowrap shrink-0"
+                  >
+                    Manage in Admin
+                  </Link>
+                )}
+              </div>
+            )}
+
             {/* Category Filter Bar */}
             <section
               aria-label="Reward categories"
@@ -447,26 +475,46 @@ export default function OmsRewards() {
                 </Button>
               </div>
             ) : (
-              <section
-                aria-label="Rewards catalogue"
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"
-              >
-                {filteredItems.map((item, idx) => (
-                  <RewardCard
-                    key={item.id}
-                    item={item}
-                    userPoints={availableXp}
-                    isRedeemed={pendingRewardIds.has(item.id)}
-                    redemptionsOpen={redemptionsOpen}
-                    isLight={false}
-                    holidayEnabled={holidayEnabled}
-                    hasSnowCap={holidayEnabled}
-                    bulbIndex={idx}
-                    onSelect={handleSelectReward}
-                    onAdminEdit={isAdmin ? openAdminEdit : undefined}
-                  />
-                ))}
-              </section>
+              <div className="space-y-10" aria-label="Rewards catalogue">
+                {POSITION_TIER_PRESETS.map((preset) => {
+                  const tierItems = filteredItems.filter((item) => {
+                    const pos = resolveClientRewardPosition(item);
+                    return pos.positionMin === preset.positionMin;
+                  });
+                  if (tierItems.length === 0) return null;
+                  return (
+                    <section key={preset.id} className="space-y-4">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-white/10 pb-2.5">
+                        <h2 className="text-xl font-bold text-white tracking-tight">
+                          {preset.label}
+                        </h2>
+                        <span className="text-xs text-zinc-400">
+                          {preset.positionMin === preset.positionMax
+                            ? `Tied for ${preset.label} = same prize`
+                            : `${tierItems.length} item${tierItems.length === 1 ? "" : "s"} in bracket`}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {tierItems.map((item, idx) => (
+                          <RewardCard
+                            key={item.id}
+                            item={item}
+                            userPoints={availableXp}
+                            isRedeemed={pendingRewardIds.has(item.id)}
+                            redemptionsOpen={redemptionsOpen}
+                            isLight={false}
+                            holidayEnabled={holidayEnabled}
+                            hasSnowCap={holidayEnabled}
+                            bulbIndex={idx}
+                            onSelect={handleSelectReward}
+                            onAdminEdit={isAdmin ? openAdminEdit : undefined}
+                          />
+                        ))}
+                      </div>
+                    </section>
+                  );
+                })}
+              </div>
             )}
 
             {myRedemptions.length > 0 && (

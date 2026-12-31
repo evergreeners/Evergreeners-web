@@ -196,7 +196,16 @@ See [ARCHITECTURE-V2.md](./ARCHITECTURE-V2.md) for the full schema delta, algori
 - [ ] **Phase 5 ([#250](https://github.com/evergreeners/Evergreeners-web/issues/250)) — Stage 3 Open Dialogue:** Auto-pairing generator (handling odd `N` with one trio), discussion link upload, and participant view.
 - [ ] **Phase 6 ([#251](https://github.com/evergreeners/Evergreeners-web/issues/251)) — Admin Verification Queue & Live Leaderboard:** Unified queue for Battles/Open Sessions/Open Dialogues, idempotent priority XP awards, and live per-stage leaderboard view.
 
-## 9. Open Questions to Confirm Before Phase 1
+## 9. Confirmed Reward & Anonymity Rules (31 December 2026)
+
+1. **Anonymous Battle Judges:** Judge identity is hidden from non-admins across API responses, battle cards, and leaderboards. The assigned judge is emailed privately both when a battle is scheduled and when participants post the live session link in the dashboard (participants are also prompted to drop the link in the OMS group so anyone can attend).
+2. **Winner-Takes-All Battles (Irreversible):** Battle scoring awards **+100 XP** strictly to the winner (`0` loser, no ties allowed). Once submitted, points cannot be reversed.
+3. **End-of-Season Batched Judge Payout:** To keep judges completely anonymous during the Season, zero instant judge XP is issued per battle. All judges receive **+30 XP × battles judged** in a single batch when the Season is completed.
+4. **Stage 2 Open Sessions (48h Anonymous Voting):** When an Open Session ends, voting opens for **48 hours**. Every non-presenting member may anonymously give **0–20 XP** (final & irreversible). The leaderboard updates automatically once the 48-hour window closes.
+5. **Stage 3 Open Dialogues (No Judge):** Paired conversations (one trio if `N` is odd) have **no judge**. Submitting the discussion link immediately awards **+100 XP** to every participant (irreversible).
+6. **Per-Event Breakdown & Position-Based Swags:** The leaderboard provides a per-event points breakdown modal and uses standard competition ranking (`1, 1, 3`) where **tied members receive the same prize**. Prizes are clearly marked as **yet to be finalized** until finalized by an admin, and admins add/manage prizes per position category directly from the Admin Dashboard.
+
+## 10. Open Questions to Confirm Before Phase 1
 
 1. Confirm final XP values (especially whether the optional `+15 XP` `#1` Primary Niche bonus is enabled in Season 1).
 2. Confirm whether Stage 1 battle scheduling requires explicit two-sided acceptance on date changes, or if either participant can set a date with notification to the opponent and Judge.

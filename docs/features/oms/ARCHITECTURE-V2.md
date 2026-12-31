@@ -373,3 +373,13 @@ flowchart LR
 | Phase 4 | [#249](https://github.com/evergreeners/Evergreeners-web/issues/249) | #247 | Stage 2 Open Session scheduling & link submission |
 | Phase 5 | [#250](https://github.com/evergreeners/Evergreeners-web/issues/250) | #247 | Stage 3 Open Dialogue auto-pair (odd-`N` trio) & link upload |
 | Phase 6 | [#251](https://github.com/evergreeners/Evergreeners-web/issues/251) | #248, #249, #250 | Unified Admin Verification Queue, priority XP, live Leaderboard |
+
+---
+
+## 10. Confirmed Reward & Anonymity Delta (`#261` / `0020_oms_v2_rewards_and_events.sql`)
+
+- **Anonymous Judges & Live Links:** `oms_battles.session_url` / `session_url_updated_at` store the live call or recording link; posting notifies the assigned anonymous judge privately via email & in-app (and participants are prompted to drop the link in the OMS group too). Judge identity is redacted from non-admins across `/api/oms/season`, battle cards, topic review emails (`"Anonymous Judge"`), and active leaderboards.
+- **Winner-Takes-All Battles & End-of-Season Judge Batch:** v2 scoring awards `+100 XP` strictly to the winner (irreversible, no ties, zero instant judge XP). Completing a v2 Season runs `planV2SeasonEndJudgeBatchXp` to credit `+30 XP × battles judged` for all judges simultaneously.
+- **Stage 2 Open Sessions (48h Voting):** `oms_open_sessions` tracks `voting_opens_at`, `voting_closes_at` (+48h), `points_finalized_at`, and `max_points_per_voter` (`20`); `oms_open_session_votes` enforces unique `(open_session_id, voter_member_id)` and `CHECK (points BETWEEN 0 AND 20)` with irreversible anonymous submissions and automatic finalization once the 48h window ends.
+- **Stage 3 Open Dialogues (No Judge):** Submitting the discussion link completes the dialogue and immediately appends flat `+100 XP` per participant (pair or odd-`N` trio).
+- **Competition Tie Ranking & Position Prizes:** `oms_leaderboard` assigns standard competition ranks (`1, 1, 3`) with `tied` flags and per-event `eventBreakdown`; `oms_reward_items` adds `position_min`, `position_max`, and `position_label`, and `oms_settings.prizes_finalized` defaults to `false` so public pages clearly state prizes are yet to be finalized and run by position.

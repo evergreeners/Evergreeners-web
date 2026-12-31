@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    OMS_V2_OPEN_SESSION_VOTING_HOURS,
+    OMS_V2_XP_BATTLE_WIN,
+    OMS_V2_XP_JUDGE_SEASON_BONUS,
+    OMS_V2_XP_OPEN_DIALOGUE,
+    OMS_V2_XP_OPEN_SESSION_MAX_PER_VOTER,
     OMS_XP_BATTLE_FINISH,
     OMS_XP_BATTLE_JUDGE,
     OMS_XP_BATTLE_WIN,
@@ -12,6 +17,10 @@ import {
     planEpisodeXp,
     planForfeitBattleXp,
     planScoredBattleXp,
+    planV2BattleWinnerXp,
+    planV2OpenDialogueXp,
+    planV2OpenSessionXp,
+    planV2SeasonEndJudgeBatchXp,
     type OmsXpLedgerDraft,
 } from './oms-xp.js';
 
@@ -167,4 +176,93 @@ test('duplicate judge IDs are de-duplicated in battle XP plans', () => {
     const judgeEntries = entries.filter((entry) => entry.reason === 'battle_judge');
     assert.equal(judgeEntries.length, 1);
     assert.equal(judgeEntries[0].amount, 30);
+});
+
+test('v2 XP constants match locked reward rules', () => {
+    assert.equal(OMS_V2_XP_BATTLE_WIN, 100);
+    assert.equal(OMS_V2_XP_JUDGE_SEASON_BONUS, 30);
+    assert.equal(OMS_V2_XP_OPEN_SESSION_MAX_PER_VOTER, 20);
+    assert.equal(OMS_V2_OPEN_SESSION_VOTING_HOURS, 48);
+    assert.equal(OMS_V2_XP_OPEN_DIALOGUE, 100);
+});
+
+test('v2 battle awards winner-takes-all +100 XP with zero loser or instant judge XP', () => {
+    const entries = planV2BattleWinnerXp({
+        battleId: 44,
+        seasonId: 2,
+        winnerUserId: 'winner-1',
+    });
+
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].userId, 'winner-1');
+    assert.equal(entries[0].amount, 100);
+    assert.equal(entries[0].reason, 'battle_win');
+    assert.equal(entries[0].battleId, 44);
+    assert.equal(entries[0].idempotencyKey, 'v2:battle:44:win:winner-1');
+
+    assert.deepEqual(
+        planV2BattleWinnerXp({ battleId: 44, seasonId: 2, winnerUserId: null }),
+        []
+    );
+});
+
+test('v2 season-end judge batch awards +30 XP per battle and deduplicates', () => {
+    const entries = planV2SeasonEndJudgeBatchXp({
+        seasonId: 2,
+        judgedBattles: [
+            { battleId: 10, judgeUserId: 'j1' },
+            { battleId: 10, judgeUserId: 'j1' },
+            { battleId: 11, judgeUserId: 'j1' },
+            { battleId: 12, judgeUserId: 'j2' },
+        ],
+    });
+
+    assert.equal(entries.length, 3);
+    const ledger = new Map<string, OmsXpLedgerDraft>();
+    assert.equal(applyIdempotently(ledger, entries), 3);
+    assert.equal(sumLedger(ledger, 'j1'), 60);
+    assert.equal(sumLedger(ledger, 'j2'), 30);
+    assert.equal(applyIdempotently(ledger, entries), 0);
+});
+
+test('v2 open session awards summed anonymous points and skips zero total', () => {
+    assert.deepEqual(
+        planV2OpenSessionXp({
+            openSessionId: 5,
+            seasonId: 2,
+            presenterUserId: 'u1',
+            totalPoints: 0,
+        }),
+        []
+    );
+
+    const entries = planV2OpenSessionXp({
+        openSessionId: 5,
+        seasonId: 2,
+        presenterUserId: 'u1',
+        totalPoints: 145,
+    });
+    assert.equal(entries.length, 1);
+    assert.equal(entries[0].amount, 145);
+    assert.equal(entries[0].reason, 'open_session');
+    assert.equal(entries[0].openSessionId, 5);
+    assert.equal(entries[0].battleId, null);
+    assert.equal(entries[0].idempotencyKey, 'v2:open_session:5:u1');
+});
+
+test('v2 open dialogue awards flat +100 XP per unique participant (pair or trio)', () => {
+    const entries = planV2OpenDialogueXp({
+        openDialogueId: 8,
+        seasonId: 2,
+        participantUserIds: ['u1', 'u2', 'u3', 'u2'],
+    });
+    assert.equal(entries.length, 3);
+    assert.deepEqual(
+        entries.map((e) => [e.userId, e.amount, e.reason, e.openDialogueId]),
+        [
+            ['u1', 100, 'open_dialogue', 8],
+            ['u2', 100, 'open_dialogue', 8],
+            ['u3', 100, 'open_dialogue', 8],
+        ]
+    );
 });
