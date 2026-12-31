@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -265,13 +265,73 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
   );
 };
 
+interface AppErrorBoundaryState {
+  hasError: boolean;
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, AppErrorBoundaryState> {
+  state: AppErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): AppErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    const msg = error?.message || "";
+    const isChunkError =
+      /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk/i.test(
+        msg
+      );
+    if (isChunkError && typeof window !== "undefined") {
+      const guardKey = `app_chunk_reloaded:${window.location.pathname}`;
+      try {
+        const last = Number(window.sessionStorage.getItem(guardKey) || "0");
+        if (Date.now() - last > 15_000) {
+          window.sessionStorage.setItem(guardKey, String(Date.now()));
+          window.location.reload();
+          return;
+        }
+      } catch {
+        window.location.reload();
+        return;
+      }
+    }
+    console.error("[AppErrorBoundary]", error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-black text-zinc-100 flex items-center justify-center p-6">
+          <div className="max-w-sm w-full rounded-2xl border border-primary/30 bg-zinc-950 p-6 text-center space-y-4">
+            <h1 className="text-lg font-bold text-white">Page updated — reload to continue</h1>
+            <p className="text-xs text-zinc-400">
+              A fresh version of Evergreeners was deployed or the connection dropped while loading this view.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center justify-center rounded-full bg-primary px-5 py-2 text-xs font-semibold text-black hover:bg-primary/90 transition-colors"
+            >
+              Reload Page
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 const App = () => (
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <Toaster />
       <Sonner />
       <PWAInstallPrompt />
-      <AppContents />
+      <AppErrorBoundary>
+        <AppContents />
+      </AppErrorBoundary>
     </TooltipProvider>
   </QueryClientProvider>
 );

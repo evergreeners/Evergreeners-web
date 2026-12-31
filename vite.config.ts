@@ -43,10 +43,27 @@ export default defineConfig(({ mode }) => ({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        // Only precache the lightweight app shell; never download 170+ lazy chunks upfront on mobile
-        globPatterns: ['index.html', 'manifest.webmanifest'],
-        navigateFallbackDenylist: [/^\/api/, /^\/w\//, /^\/learn-git-branching/],
+        // Never Cache-First precache index.html so refreshes always fetch fresh chunk hashes after deploy
+        globPatterns: ['manifest.webmanifest'],
+        navigateFallback: null,
         runtimeCaching: [
+          {
+            // Always try network first for page navigations so HTML matches Vercel's live hashed assets
+            urlPattern: ({ request, url }) =>
+              request.mode === 'navigate' &&
+              !url.pathname.startsWith('/api') &&
+              !url.pathname.startsWith('/w/') &&
+              !url.pathname.startsWith('/learn-git-branching'),
+            handler: 'NetworkFirst',
+            options: {
+              cacheName: 'evergreeners-pages-v1',
+              networkTimeoutSeconds: 4,
+              expiration: {
+                maxEntries: 10,
+                maxAgeSeconds: 24 * 60 * 60,
+              },
+            },
+          },
           {
             // Content-hashed Vite JS/CSS chunks are immutable and cached on demand per visited route
             urlPattern: ({ url }) => url.pathname.startsWith('/assets/'),
