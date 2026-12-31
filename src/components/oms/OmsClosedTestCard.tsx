@@ -6,6 +6,7 @@ import {
     Rocket,
     RotateCcw,
     Sparkles,
+    Trash2,
 } from 'lucide-react';
 import {
     AlertDialog,
@@ -44,6 +45,7 @@ interface OmsClosedTestCardProps {
         keepNiches: boolean;
         exitClosedTest: boolean;
     }) => Promise<void>;
+    onClearTest: () => Promise<void>;
 }
 
 export function OmsClosedTestCard({
@@ -57,8 +59,9 @@ export function OmsClosedTestCard({
     onToggleClosedTest,
     onAutofillNiches,
     onResetTest,
+    onClearTest,
 }: OmsClosedTestCardProps) {
-    const [resetDialogMode, setResetDialogMode] = useState<'reset' | 'go-live' | null>(null);
+    const [resetDialogMode, setResetDialogMode] = useState<'reset' | 'go-live' | 'clear' | null>(null);
     const [keepRoster, setKeepRoster] = useState(true);
 
     const isDraftUnlocked = season.status === 'draft' && season.lockedAt === null;
@@ -153,6 +156,10 @@ export function OmsClosedTestCard({
         const mode = resetDialogMode;
         setResetDialogMode(null);
         if (!mode) return;
+        if (mode === 'clear') {
+            await onClearTest();
+            return;
+        }
         await onResetTest({
             keepRoster,
             keepNiches: false,
@@ -259,6 +266,17 @@ export function OmsClosedTestCard({
                     <Rocket className="h-3.5 w-3.5 mr-1.5" />
                     Wipe Test Data &amp; Launch Live
                 </Button>
+
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setResetDialogMode('clear')}
+                    className="border-red-500/60 bg-red-500/10 text-red-200 hover:bg-red-500/20 font-semibold"
+                >
+                    <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                    Clear Closed Testing Environment
+                </Button>
             </div>
 
             <AlertDialog
@@ -270,23 +288,29 @@ export function OmsClosedTestCard({
                 <AlertDialogContent className="bg-zinc-950 border-primary/25 text-zinc-100">
                     <AlertDialogHeader>
                         <AlertDialogTitle>
-                            {resetDialogMode === 'go-live'
+                            {resetDialogMode === 'clear'
+                                ? `Clear closed testing environment (${season.name})?`
+                                : resetDialogMode === 'go-live'
                                 ? `Wipe test data & launch ${season.name} live?`
                                 : `Reset closed test for ${season.name}?`}
                         </AlertDialogTitle>
                         <AlertDialogDescription className="text-zinc-400">
-                            {resetDialogMode === 'go-live'
+                            {resetDialogMode === 'clear'
+                                ? 'This permanently deletes this closed-test season, all its test battles, scores, Open Sessions, Open Dialogues, episodes, niches, roster entries, season XP, and test invites linked to it. Real Evergreeners accounts, OMS admins, live seasons, and swag items are NOT touched.'
+                                : resetDialogMode === 'go-live'
                                 ? 'This deletes all test battles, scores, Open Sessions, Open Dialogues, episodes, niches, and season XP for this closed-test season, resets it to clean Draft, and exits Closed Testing Mode so it becomes live.'
                                 : 'This deletes all test battles, scores, Open Sessions, Open Dialogues, episodes, niches, and season XP for this closed-test season and returns it to clean Draft while staying in Closed Testing Mode.'}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
-                    <label className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-black/50 px-3 py-2.5 text-sm text-zinc-200 cursor-pointer select-none">
-                        <Checkbox
-                            checked={keepRoster}
-                            onCheckedChange={(checked) => setKeepRoster(checked === true)}
-                        />
-                        <span>Keep seated roster ({members.length} members)</span>
-                    </label>
+                    {resetDialogMode !== 'clear' && (
+                        <label className="flex items-center gap-2.5 rounded-lg border border-white/10 bg-black/50 px-3 py-2.5 text-sm text-zinc-200 cursor-pointer select-none">
+                            <Checkbox
+                                checked={keepRoster}
+                                onCheckedChange={(checked) => setKeepRoster(checked === true)}
+                            />
+                            <span>Keep seated roster ({members.length} members)</span>
+                        </label>
+                    )}
                     <AlertDialogFooter>
                         <AlertDialogCancel className="border-white/15 bg-transparent text-zinc-200 hover:bg-white/10">
                             Cancel
@@ -299,7 +323,9 @@ export function OmsClosedTestCard({
                                     : 'bg-red-500 text-white hover:bg-red-400'
                             }
                         >
-                            {resetDialogMode === 'go-live'
+                            {resetDialogMode === 'clear'
+                                ? 'Delete Test Environment'
+                                : resetDialogMode === 'go-live'
                                 ? 'Wipe & Launch Live'
                                 : 'Reset Closed Test'}
                         </AlertDialogAction>

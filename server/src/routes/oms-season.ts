@@ -84,6 +84,7 @@ import {
 } from '../lib/oms-invites.js';
 import { ensureOmsV2Schema } from '../lib/oms-v2-schema.js';
 import {
+    extractLatestSeasonNiches,
     OMS_FOCUS_CATALOGUE,
     parseMemberNicheChoices,
     type OmsFocusId,
@@ -345,6 +346,65 @@ async function getUserXpBalance(userId: string): Promise<number> {
         .from(schema.omsXpEntries)
         .where(eq(schema.omsXpEntries.userId, userId));
     return Number(row?.total ?? 0);
+}
+
+async function loadUserLatestSavedNiches(userId: string): Promise<OmsNicheChoice[]> {
+    const rows = await db
+        .select({
+            seasonId: schema.omsMemberNiches.seasonId,
+            focusId: schema.omsMemberNiches.focusId,
+            subNicheId: schema.omsMemberNiches.subNicheId,
+            priority: schema.omsMemberNiches.priority,
+        })
+        .from(schema.omsMemberNiches)
+        .where(eq(schema.omsMemberNiches.userId, userId));
+    return extractLatestSeasonNiches(rows);
+}
+
+async function carryForwardUserNichesToSeason(
+    seasonId: number,
+    userId: string
+): Promise<OmsNicheChoice[]> {
+    const existing = await db
+        .select({
+            focusId: schema.omsMemberNiches.focusId,
+            subNicheId: schema.omsMemberNiches.subNicheId,
+            priority: schema.omsMemberNiches.priority,
+        })
+        .from(schema.omsMemberNiches)
+        .where(
+            and(
+                eq(schema.omsMemberNiches.seasonId, seasonId),
+                eq(schema.omsMemberNiches.userId, userId)
+            )
+        )
+        .orderBy(asc(schema.omsMemberNiches.priority));
+
+    if (existing.length > 0) {
+        return existing.map((row) => ({
+            focusId: row.focusId as OmsFocusId,
+            subNicheId: row.subNicheId as OmsSubNicheId,
+            priority: row.priority as OmsNichePriority,
+        }));
+    }
+
+    const latest = await loadUserLatestSavedNiches(userId);
+    if (latest.length === 0) return [];
+
+    await db
+        .insert(schema.omsMemberNiches)
+        .values(
+            latest.map((c) => ({
+                seasonId,
+                userId,
+                focusId: c.focusId,
+                subNicheId: c.subNicheId,
+                priority: c.priority,
+            }))
+        )
+        .onConflictDoNothing();
+
+    return latest;
 }
 
 async function loadSeasonLeaderboard(seasonId: number) {
@@ -753,7 +813,22 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             });
             memberNichesByUserId[row.userId] = list;
         }
-        const myNiches = currentUser ? memberNichesByUserId[currentUser.id] ?? [] : [];
+        let myNiches = currentUser ? memberNichesByUserId[currentUser.id] ?? [] : [];
+        if (
+            currentUser &&
+            myNiches.length === 0 &&
+            activeSeason.lockedAt === null &&
+            activeSeason.status === 'draft'
+        ) {
+            const carried = await carryForwardUserNichesToSeason(
+                activeSeason.id,
+                currentUser.id
+            ).catch(() => []);
+            if (carried.length > 0) {
+                myNiches = carried;
+                memberNichesByUserId[currentUser.id] = carried;
+            }
+        }
 
         const memberById = new Map(memberRows.map((m) => [m.id, m]));
         const memberByUserId = new Map(memberRows.map((m) => [m.userId, m]));
@@ -1696,7 +1771,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
     instance.get('/api/oms/me', { preHandler: requireAuth }, async (req, reply) => {
         const user = getAuthUser(req);
         const now = new Date();
-        const [memberRow, acceptedInviteRow, xpBalance, pendingInvites] = await Promise.all([
+        const [memberRow, acceptedInviteRow, xpBalance, pendingInvites, myNiches] = await Promise.all([
             db
                 .select({ id: schema.omsMembers.id })
                 .from(schema.omsMembers)
@@ -1734,6 +1809,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 )
                 .orderBy(desc(schema.omsInvites.createdAt))
                 .limit(5),
+            loadUserLatestSavedNiches(user.id).catch(() => []),
         ]);
 
         const isAdmin = Boolean(user.isOmsAdmin);
@@ -1748,6 +1824,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             hasAcceptedInvite,
             xpBalance,
             pendingInvites,
+            myNiches,
         });
     });
 
@@ -1880,6 +1957,10 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         if ('error' in result) {
             return reply.code(result.statusCode ?? 400).send({ error: result.error });
+        }
+
+        if (result.addedToSeason && result.seasonId) {
+            await carryForwardUserNichesToSeason(result.seasonId, user.id).catch(() => []);
         }
 
         if (result.addedToSeason && result.addedSeasonName) {
@@ -2116,7 +2197,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .limit(1);
             if (!season) return reply.code(404).send({ error: 'Season not found.' });
 
-            const rows = await db
+            let rows = await db
                 .select({
                     focusId: schema.omsMemberNiches.focusId,
                     subNicheId: schema.omsMemberNiches.subNicheId,
@@ -2130,6 +2211,10 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     )
                 )
                 .orderBy(asc(schema.omsMemberNiches.priority));
+
+            if (rows.length === 0 && season.lockedAt === null && season.status === 'draft') {
+                rows = await carryForwardUserNichesToSeason(seasonId, user.id).catch(() => []);
+            }
 
             return reply.send({
                 seasonId,
@@ -2338,6 +2423,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     .onConflictDoNothing()
                     .returning();
                 return member ?? null;
+            }).then(async (member) => {
+                if (member) {
+                    await carryForwardUserNichesToSeason(input.seasonId, input.userId).catch(
+                        () => []
+                    );
+                }
+                return member;
             });
         },
         deleteMember: async (seasonId: number, userId: string) => {
@@ -2921,6 +3013,76 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('season-test-reset');
+            return reply.send(result);
+        }
+    );
+
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/clear-test',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+
+            const result = await db.transaction(async (tx) => {
+                const [season] = await tx
+                    .select()
+                    .from(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.id, seasonId))
+                    .for('update');
+
+                const guardError = getClosedTestResetError(season);
+                if (guardError) {
+                    return { error: guardError, statusCode: season ? (400 as const) : (404 as const) };
+                }
+
+                await tx
+                    .delete(schema.omsXpEntries)
+                    .where(eq(schema.omsXpEntries.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsOpenSessions)
+                    .where(eq(schema.omsOpenSessions.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsOpenDialogues)
+                    .where(eq(schema.omsOpenDialogues.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsBattles)
+                    .where(eq(schema.omsBattles.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsPairings)
+                    .where(eq(schema.omsPairings.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsEpisodes)
+                    .where(eq(schema.omsEpisodes.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsMemberNiches)
+                    .where(eq(schema.omsMemberNiches.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsMembers)
+                    .where(eq(schema.omsMembers.seasonId, seasonId));
+                const deletedInvites = await tx
+                    .delete(schema.omsInvites)
+                    .where(eq(schema.omsInvites.seasonId, seasonId))
+                    .returning({ id: schema.omsInvites.id });
+                await tx
+                    .delete(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.id, seasonId));
+
+                return {
+                    ok: true as const,
+                    clearedSeasonId: seasonId,
+                    clearedSeasonName: season.name,
+                    deletedInvitesCount: deletedInvites.length,
+                };
+            });
+
+            if ('error' in result) {
+                return reply.code(result.statusCode ?? 400).send({ error: result.error });
+            }
+
+            broadcastOmsUpdate('season-test-cleared');
             return reply.send(result);
         }
     );

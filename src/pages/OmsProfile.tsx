@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Check, Download, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
+import { Check, Compass, Download, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { omsApi } from '@/lib/omsApi';
 import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
+import { getFocusLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 export default function OmsProfile() {
@@ -194,6 +195,49 @@ export default function OmsProfile() {
                                         </div>
                                     </div>
                                 </div>
+                            </div>
+
+                            <div className="rounded-2xl border border-primary/25 bg-black p-5 space-y-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                                        <Compass className="h-4 w-4 text-primary shrink-0" />
+                                        <span>Saved Niche Priorities</span>
+                                    </div>
+                                    <Link
+                                        to={getOmsRoutePath('/oms/niches')}
+                                        className="text-xs font-semibold text-primary hover:text-white transition-colors"
+                                    >
+                                        Edit
+                                    </Link>
+                                </div>
+                                {me.myNiches && me.myNiches.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1.5">
+                                        {[...me.myNiches]
+                                            .sort((a, b) => a.priority - b.priority)
+                                            .slice(0, 6)
+                                            .map((choice) => (
+                                                <span
+                                                    key={`${choice.focusId}:${choice.subNicheId}`}
+                                                    title={getFocusLabel(choice.focusId)}
+                                                    className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200"
+                                                >
+                                                    <span className="font-mono text-primary">
+                                                        #{choice.priority}
+                                                    </span>
+                                                    <span>{getSubNicheLabel(choice.subNicheId)}</span>
+                                                </span>
+                                            ))}
+                                        {me.myNiches.length > 6 && (
+                                            <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-400">
+                                                +{me.myNiches.length - 6} more
+                                            </span>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <p className="text-xs text-zinc-400">
+                                        No niches saved yet. Pick your Focus &amp; Sub-Niche priorities so they carry across seasons.
+                                    </p>
+                                )}
                             </div>
 
                             <motion.button

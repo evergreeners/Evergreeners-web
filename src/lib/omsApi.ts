@@ -646,6 +646,16 @@ export const omsApi = {
             }
         ),
 
+    clearClosedTest: (seasonId: number) =>
+        omsFetch<{
+            ok: boolean;
+            clearedSeasonId: number;
+            clearedSeasonName: string;
+            deletedInvitesCount: number;
+        }>(`/api/oms/seasons/${seasonId}/clear-test`, {
+            method: 'POST',
+        }),
+
     getMyNiches: (seasonId: number) =>
         omsFetch<{
             seasonId: number;
@@ -811,6 +821,7 @@ export const omsApi = {
             hasAcceptedInvite: boolean;
             xpBalance: number;
             pendingInvites: OmsMyInviteDto[];
+            myNiches?: OmsNicheChoice[];
         }>('/api/oms/me'),
 
     getMyInvites: () => omsFetch<{ invites: OmsMyInviteDto[] }>('/api/oms/invites/mine'),
