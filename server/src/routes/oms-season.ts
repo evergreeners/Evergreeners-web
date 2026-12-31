@@ -159,37 +159,78 @@ function getOmsAppBaseUrl(): string {
     return (process.env.OMS_APP_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
 }
 
+const OMS_ACCESS_CACHE_TTL_MS = 20_000;
+const OMS_ACCESS_CACHE_MAX_ENTRIES = 500;
+interface OmsAccessSnapshot {
+    isOmsAdmin: boolean;
+    hasMembership: boolean;
+    expiresAt: number;
+}
+const omsAccessCache = new Map<string, OmsAccessSnapshot>();
+const inFlightOmsAccess = new Map<string, Promise<{ isOmsAdmin: boolean; hasMembership: boolean }>>();
+
+function invalidateOmsAccessCache(userId?: string): void {
+    if (userId) {
+        omsAccessCache.delete(userId);
+        inFlightOmsAccess.delete(userId);
+        return;
+    }
+    omsAccessCache.clear();
+    inFlightOmsAccess.clear();
+}
+
+async function loadUserOmsAccess(
+    userId: string
+): Promise<{ isOmsAdmin: boolean; hasMembership: boolean }> {
+    const cached = omsAccessCache.get(userId);
+    if (cached && cached.expiresAt > Date.now()) {
+        return { isOmsAdmin: cached.isOmsAdmin, hasMembership: cached.hasMembership };
+    }
+    const existing = inFlightOmsAccess.get(userId);
+    if (existing) return existing;
+
+    const promise = (async () => {
+        const rows = await db.execute(sql`
+            SELECT
+                EXISTS(SELECT 1 FROM evergreeners.oms_admins WHERE user_id = ${userId}) AS is_oms_admin,
+                (
+                    EXISTS(SELECT 1 FROM evergreeners.oms_members WHERE user_id = ${userId})
+                    OR EXISTS(
+                        SELECT 1 FROM evergreeners.oms_invites
+                        WHERE user_id = ${userId} AND status = 'accepted'
+                    )
+                ) AS has_membership
+        `);
+        const row = (
+            rows as Array<{ is_oms_admin?: boolean; has_membership?: boolean }>
+        )?.[0];
+        const value = {
+            isOmsAdmin: Boolean(row?.is_oms_admin),
+            hasMembership: Boolean(row?.has_membership),
+        };
+        if (omsAccessCache.size >= OMS_ACCESS_CACHE_MAX_ENTRIES) {
+            const oldestKey = omsAccessCache.keys().next().value;
+            if (oldestKey) omsAccessCache.delete(oldestKey);
+        }
+        omsAccessCache.set(userId, { ...value, expiresAt: Date.now() + OMS_ACCESS_CACHE_TTL_MS });
+        return value;
+    })().finally(() => {
+        inFlightOmsAccess.delete(userId);
+    });
+
+    inFlightOmsAccess.set(userId, promise);
+    return promise;
+}
+
 const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
     getAuthenticatedUser,
     hasOmsMembership: async (userId: string) => {
-        const [membership, acceptedInvite] = await Promise.all([
-            db
-                .select({ id: schema.omsMembers.id })
-                .from(schema.omsMembers)
-                .where(eq(schema.omsMembers.userId, userId))
-                .limit(1)
-                .then((rows) => rows[0] ?? null),
-            db
-                .select({ id: schema.omsInvites.id })
-                .from(schema.omsInvites)
-                .where(
-                    and(
-                        eq(schema.omsInvites.userId, userId),
-                        eq(schema.omsInvites.status, 'accepted')
-                    )
-                )
-                .limit(1)
-                .then((rows) => rows[0] ?? null),
-        ]);
-        return Boolean(membership || acceptedInvite);
+        const access = await loadUserOmsAccess(userId);
+        return access.hasMembership;
     },
     hasOmsAdminAccess: async (userId: string) => {
-        const [adminRow] = await db
-            .select({ userId: schema.omsAdmins.userId })
-            .from(schema.omsAdmins)
-            .where(eq(schema.omsAdmins.userId, userId))
-            .limit(1);
-        return Boolean(adminRow);
+        const access = await loadUserOmsAccess(userId);
+        return access.isOmsAdmin;
     },
 });
 
@@ -831,26 +872,32 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 .from(schema.omsEpisodes)
                 .where(eq(schema.omsEpisodes.seasonId, activeSeason.id))
                 .orderBy(desc(schema.omsEpisodes.recordedAt)),
-            db
-                .select({
-                    userId: schema.omsMemberNiches.userId,
-                    focusId: schema.omsMemberNiches.focusId,
-                    subNicheId: schema.omsMemberNiches.subNicheId,
-                    priority: schema.omsMemberNiches.priority,
-                })
-                .from(schema.omsMemberNiches)
-                .where(eq(schema.omsMemberNiches.seasonId, activeSeason.id))
-                .orderBy(asc(schema.omsMemberNiches.priority)),
-            db
-                .select()
-                .from(schema.omsOpenSessions)
-                .where(eq(schema.omsOpenSessions.seasonId, activeSeason.id))
-                .orderBy(asc(schema.omsOpenSessions.id)),
-            db
-                .select()
-                .from(schema.omsOpenDialogues)
-                .where(eq(schema.omsOpenDialogues.seasonId, activeSeason.id))
-                .orderBy(asc(schema.omsOpenDialogues.id)),
+            activeSeason.flowVersion === 2
+                ? db
+                      .select({
+                          userId: schema.omsMemberNiches.userId,
+                          focusId: schema.omsMemberNiches.focusId,
+                          subNicheId: schema.omsMemberNiches.subNicheId,
+                          priority: schema.omsMemberNiches.priority,
+                      })
+                      .from(schema.omsMemberNiches)
+                      .where(eq(schema.omsMemberNiches.seasonId, activeSeason.id))
+                      .orderBy(asc(schema.omsMemberNiches.priority))
+                : Promise.resolve([]),
+            activeSeason.flowVersion === 2
+                ? db
+                      .select()
+                      .from(schema.omsOpenSessions)
+                      .where(eq(schema.omsOpenSessions.seasonId, activeSeason.id))
+                      .orderBy(asc(schema.omsOpenSessions.id))
+                : Promise.resolve([]),
+            activeSeason.flowVersion === 2
+                ? db
+                      .select()
+                      .from(schema.omsOpenDialogues)
+                      .where(eq(schema.omsOpenDialogues.seasonId, activeSeason.id))
+                      .orderBy(asc(schema.omsOpenDialogues.id))
+                : Promise.resolve([]),
             getPrizesFinalizedSetting(),
             db
                 .select()
@@ -1407,6 +1454,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         if (!inserted) {
             return reply.code(409).send({ error: 'User is already an OMS admin.' });
         }
+        invalidateOmsAccessCache(userId);
 
         return reply.code(201).send({
             admin: {
@@ -1449,6 +1497,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             await db.delete(schema.omsAdmins).where(eq(schema.omsAdmins.userId, targetUserId));
+            invalidateOmsAccessCache(targetUserId);
             return reply.send({ ok: true });
         }
     );
@@ -2096,6 +2145,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             return reply.code(result.statusCode ?? 400).send({ error: result.error });
         }
 
+        invalidateOmsAccessCache(user.id);
+
         if (result.addedToSeason && result.seasonId) {
             await carryForwardUserNichesToSeason(result.seasonId, user.id).catch(() => []);
         }
@@ -2175,6 +2226,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const result = body.resetAllSeasons
             ? await resetAllOmsSeasonData(db)
             : await purgeOmsMockData(db);
+        invalidateOmsAccessCache();
         return reply.send({ ok: true, ...result });
     });
 
@@ -2579,6 +2631,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 return member ?? null;
             }).then(async (member) => {
                 if (member) {
+                    invalidateOmsAccessCache(input.userId);
                     await carryForwardUserNichesToSeason(input.seasonId, input.userId).catch(
                         () => []
                     );
@@ -2609,6 +2662,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         )
                     );
             });
+            invalidateOmsAccessCache(userId);
         },
     };
 
@@ -3167,6 +3221,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('season-test-reset');
+            invalidateOmsAccessCache();
             return reply.send(result);
         }
     );
@@ -3237,6 +3292,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('season-test-cleared');
+            invalidateOmsAccessCache();
             return reply.send(result);
         }
     );
@@ -3409,6 +3465,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('season-deleted');
+            invalidateOmsAccessCache();
             return reply.send(result);
         }
     );

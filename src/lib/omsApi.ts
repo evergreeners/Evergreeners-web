@@ -62,14 +62,19 @@ async function resolveOmsAuthToken(): Promise<string | null> {
 
 interface OmsFetchOptions extends RequestInit {
     skipAuth?: boolean;
+    preferCookieIfUnsynced?: boolean;
 }
 
 async function omsFetch<T>(path: string, options: OmsFetchOptions = {}): Promise<T> {
-    const { skipAuth = false, ...fetchOptions } = options;
+    const { skipAuth = false, preferCookieIfUnsynced = false, ...fetchOptions } = options;
     const method = (fetchOptions.method ?? 'GET').toUpperCase();
 
     const execute = async (): Promise<T> => {
-        const token = skipAuth ? null : await resolveOmsAuthToken();
+        const url = getApiUrl(path);
+        const canUseSameOriginCookie =
+            preferCookieIfUnsynced && syncedAuthToken === undefined && url.startsWith('/');
+        const token =
+            skipAuth || canUseSameOriginCookie ? null : await resolveOmsAuthToken();
 
         const headers: Record<string, string> = {
             ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
@@ -77,7 +82,7 @@ async function omsFetch<T>(path: string, options: OmsFetchOptions = {}): Promise
             ...((fetchOptions.headers as Record<string, string>) || {}),
         };
 
-        const res = await fetch(getApiUrl(path), {
+        const res = await fetch(url, {
             ...fetchOptions,
             credentials: 'include',
             headers,
@@ -591,11 +596,15 @@ export type UpdateOmsRewardPayload = Partial<Omit<CreateOmsRewardPayload, 'id'>>
 export const omsApi = {
     getNiches: (seasonId?: number) =>
         omsFetch<OmsNichesPayload>(
-            seasonId ? `/api/oms/niches?seasonId=${seasonId}` : '/api/oms/niches'
+            seasonId ? `/api/oms/niches?seasonId=${seasonId}` : '/api/oms/niches',
+            { preferCookieIfUnsynced: true }
         ),
 
     getSeason: (seasonId?: number) =>
-        omsFetch<OmsSeasonPayload>(seasonId ? `/api/oms/season?seasonId=${seasonId}` : '/api/oms/season'),
+        omsFetch<OmsSeasonPayload>(
+            seasonId ? `/api/oms/season?seasonId=${seasonId}` : '/api/oms/season',
+            { preferCookieIfUnsynced: true }
+        ),
 
     searchUsers: (q: string) =>
         omsFetch<{
@@ -811,7 +820,7 @@ export const omsApi = {
             } | null;
         }>(`/api/oms/seasons/${seasonId}/leaderboard`),
 
-    getMyXp: () => omsFetch<OmsMyXpResponse>('/api/oms/me/xp'),
+    getMyXp: () => omsFetch<OmsMyXpResponse>('/api/oms/me/xp', { preferCookieIfUnsynced: true }),
 
     getAdmins: () => omsFetch<{ admins: OmsAdminUserInfo[] }>('/api/oms/admins'),
 
@@ -859,7 +868,7 @@ export const omsApi = {
             xpBalance: number;
             pendingInvites: OmsMyInviteDto[];
             myNiches?: OmsNicheChoice[];
-        }>('/api/oms/me'),
+        }>('/api/oms/me', { preferCookieIfUnsynced: true }),
 
     getMyInvites: () => omsFetch<{ invites: OmsMyInviteDto[] }>('/api/oms/invites/mine'),
 
@@ -888,7 +897,7 @@ export const omsApi = {
             body: JSON.stringify({ holidayEnabled }),
         }),
 
-    getRewards: () => omsFetch<OmsRewardsPayload>('/api/oms/rewards'),
+    getRewards: () => omsFetch<OmsRewardsPayload>('/api/oms/rewards', { preferCookieIfUnsynced: true }),
 
     createReward: (payload: CreateOmsRewardPayload) =>
         omsFetch<{ item: OmsRewardItemDto }>('/api/oms/rewards', {

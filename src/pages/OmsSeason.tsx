@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
@@ -15,22 +15,17 @@ import {
     Gavel,
     Lock,
     Mic,
-    Plus,
     Search,
     Shield,
-    Snowflake,
     Sparkles,
     Swords,
-    Trash2,
     Trophy,
     Users,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     omsApi,
-    type OmsAdminUserInfo,
     type OmsBattleInfo,
-    type OmsInviteDto,
     type OmsLeaderboardRow,
     type OmsMyInviteDto,
     type OmsMyXpResponse,
@@ -43,27 +38,23 @@ import {
 } from '@/lib/omsBattle';
 import { computeTopicCategoryGuardrail } from '@/lib/omsSeasonGuardrails';
 import { useSession } from '@/lib/auth-client';
+import { getApiUrl } from '@/lib/api-config';
 import { safeHttpUrl } from '@/lib/url';
 import { OmsNav } from '@/components/oms/OmsNav';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
-import { OmsSeasonTree } from '@/components/oms/OmsSeasonTree';
-import { OmsXpHistory } from '@/components/oms/OmsXpHistory';
 import { OmsNichePickerCard } from '@/components/oms/OmsNichePickerCard';
-import { OmsOpenSessionsPanel } from '@/components/oms/OmsOpenSessionsPanel';
-import { OmsOpenDialoguesPanel } from '@/components/oms/OmsOpenDialoguesPanel';
-import { OmsEventBreakdownDialog } from '@/components/oms/OmsEventBreakdownDialog';
 import { getClientPrizeBracketForRank } from '@/data/omsRewards';
-import {
-    OmsV2AnnouncementModal,
-    OmsV2GuideButton,
-} from '@/components/oms/OmsV2AnnouncementModal';
+import { OmsV2GuideButton } from '@/components/oms/OmsV2AnnouncementModal';
 import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
-import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
+import {
+    getCachedOmsSeasonSnapshot,
+    setCachedOmsIdentity,
+    setCachedOmsSeasonSnapshot,
+} from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
     Select,
@@ -72,8 +63,38 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+const OmsSeasonTree = lazy(() =>
+    import('@/components/oms/OmsSeasonTree').then((m) => ({ default: m.OmsSeasonTree }))
+);
+const OmsXpHistory = lazy(() =>
+    import('@/components/oms/OmsXpHistory').then((m) => ({ default: m.OmsXpHistory }))
+);
+const OmsOpenSessionsPanel = lazy(() =>
+    import('@/components/oms/OmsOpenSessionsPanel').then((m) => ({
+        default: m.OmsOpenSessionsPanel,
+    }))
+);
+const OmsOpenDialoguesPanel = lazy(() =>
+    import('@/components/oms/OmsOpenDialoguesPanel').then((m) => ({
+        default: m.OmsOpenDialoguesPanel,
+    }))
+);
+const OmsEventBreakdownDialog = lazy(() =>
+    import('@/components/oms/OmsEventBreakdownDialog').then((m) => ({
+        default: m.OmsEventBreakdownDialog,
+    }))
+);
+const OmsV2AnnouncementModal = lazy(() =>
+    import('@/components/oms/OmsV2AnnouncementModal').then((m) => ({
+        default: m.OmsV2AnnouncementModal,
+    }))
+);
+
+const LazyTabFallback = () => (
+    <div className="py-10 text-center text-xs text-zinc-500">Loading...</div>
+);
 import {
     Dialog,
     DialogContent,
@@ -144,15 +165,22 @@ export default function OmsSeason() {
     const navigate = useNavigate();
     const { data: authSession, isPending: sessionPending } = useSession();
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
-    const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
-    const cachedXp = queryClient.getQueryData<OmsMyXpResponse>(omsKeys.xp());
-    const [data, setData] = useState<OmsSeasonPayload | null>(() => cachedSeason ?? null);
+    const getInitialSeason = () =>
+        queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId)) ??
+        getCachedOmsSeasonSnapshot<OmsSeasonPayload>(selectedSeasonId);
+    const [data, setData] = useState<OmsSeasonPayload | null>(() => getInitialSeason() ?? null);
     const [accessError, setAccessError] = useState<'unauthenticated' | 'forbidden' | null>(null);
-    const [loading, setLoading] = useState(() => !cachedSeason);
+    const [loading, setLoading] = useState(() => !getInitialSeason());
     const [busy, setBusy] = useState(false);
-    const [xpData, setXpData] = useState<OmsMyXpResponse | null>(() => cachedXp ?? null);
-    const [xpLoading, setXpLoading] = useState(() => !cachedXp);
+    const [xpData, setXpData] = useState<OmsMyXpResponse | null>(
+        () => queryClient.getQueryData<OmsMyXpResponse>(omsKeys.xp()) ?? null
+    );
+    const [xpLoading, setXpLoading] = useState(
+        () => !queryClient.getQueryData<OmsMyXpResponse>(omsKeys.xp())
+    );
     const [xpError, setXpError] = useState(false);
+    const sessionPendingRef = useRef(sessionPending);
+    sessionPendingRef.current = sessionPending;
 
     // Active battle modal
     const [selectedBattleId, setSelectedBattleId] = useState<number | null>(null);
@@ -165,28 +193,10 @@ export default function OmsSeason() {
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [fixtureSearch, setFixtureSearch] = useState('');
     const [guideOpen, setGuideOpen] = useState(false);
-
-    // Admin state
-    const [userQuery, setUserQuery] = useState('');
-    const [searchResults, setSearchResults] = useState<
-        Array<{ id: string; name: string; email: string; username: string | null }>
-    >([]);
-    const [newSeasonNum, setNewSeasonNum] = useState('1');
-    const [confirmCompleteSeason, setConfirmCompleteSeason] = useState(false);
-    const [omsAdmins, setOmsAdmins] = useState<OmsAdminUserInfo[]>([]);
-    const [omsInvites, setOmsInvites] = useState<OmsInviteDto[]>([]);
     const [myPendingInvites, setMyPendingInvites] = useState<OmsMyInviteDto[]>([]);
-    const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
     const [sessionLinkDraft, setSessionLinkDraft] = useState('');
     const [breakdownRow, setBreakdownRow] = useState<OmsLeaderboardRow | null>(null);
     const [confirmV2ScoreOpen, setConfirmV2ScoreOpen] = useState(false);
-    const [episodeForm, setEpisodeForm] = useState({
-        memberAId: '',
-        memberBId: '',
-        title: '',
-        format: 'podcast' as 'debate' | 'podcast',
-        recordingUrl: '',
-    });
 
     const loadXp = useCallback(async () => {
         setXpLoading(true);
@@ -194,81 +204,115 @@ export default function OmsSeason() {
         try {
             const payload = await omsApi.getMyXp();
             setXpData(payload);
+            queryClient.setQueryData(omsKeys.xp(), payload);
         } catch {
             setXpData(null);
             setXpError(true);
         } finally {
             setXpLoading(false);
         }
-    }, []);
-
-    const loadSeason = useCallback(async (seasonId?: number, background = false) => {
-        const existing = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(seasonId));
-        if (existing && !background) {
-            setData(existing);
-            setLoading(false);
-        } else if (!existing) {
-            setLoading(true);
-            setXpLoading(true);
-        }
-        setXpError(false);
-
-        const xpPromise = omsApi.getMyXp();
-
-        try {
-            const payload = await omsApi.getSeason(seasonId);
-            setData(payload);
-            queryClient.setQueryData(omsKeys.season(seasonId), payload);
-            setAccessError(null);
-            setLoading(false);
-
-            if (payload.currentUser) {
-                setCachedOmsIdentity({
-                    xpBalance: payload.currentUser.xpBalance,
-                    isAdmin: Boolean(
-                        payload.currentUser.isOmsAdmin || payload.currentUser.role === 'admin'
-                    ),
-                });
-                void xpPromise
-                    .then((xpPayload) => {
-                        setXpData(xpPayload);
-                        queryClient.setQueryData(omsKeys.xp(), xpPayload);
-                    })
-                    .catch(() => {
-                        setXpData(null);
-                        setXpError(true);
-                    })
-                    .finally(() => {
-                        setXpLoading(false);
-                    });
-            } else {
-                setXpData(null);
-                setXpLoading(false);
-            }
-        } catch (err: any) {
-            setData(null);
-            setXpData(null);
-            setXpLoading(false);
-            if (err.status === 401) {
-                setAccessError('unauthenticated');
-            } else if (err.status === 403) {
-                setAccessError('forbidden');
-                omsApi
-                    .getMyInvites()
-                    .then((res) => setMyPendingInvites(res.invites))
-                    .catch(() => setMyPendingInvites([]));
-            } else {
-                toast.error(err.message || 'Failed to load OMS season');
-            }
-        } finally {
-            setLoading(false);
-        }
     }, [queryClient]);
 
+    const loadSeason = useCallback(
+        async (seasonId?: number, background = false) => {
+            const existing =
+                queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(seasonId)) ??
+                getCachedOmsSeasonSnapshot<OmsSeasonPayload>(seasonId);
+            if (existing && !background) {
+                setData(existing);
+                setLoading(false);
+            } else if (!existing) {
+                setLoading(true);
+            }
+            setXpError(false);
+
+            try {
+                const payload = await omsApi.getSeason(seasonId);
+                setData(payload);
+                queryClient.setQueryData(omsKeys.season(seasonId), payload);
+                setCachedOmsSeasonSnapshot(seasonId, payload);
+                if (payload.activeSeason?.id !== undefined) {
+                    queryClient.setQueryData(omsKeys.season(payload.activeSeason.id), payload);
+                    setCachedOmsSeasonSnapshot(payload.activeSeason.id, payload);
+                }
+                setAccessError(null);
+                setLoading(false);
+
+                if (payload.currentUser) {
+                    setCachedOmsIdentity({
+                        xpBalance: payload.currentUser.xpBalance,
+                        isAdmin: Boolean(
+                            payload.currentUser.isOmsAdmin || payload.currentUser.role === 'admin'
+                        ),
+                    });
+                    // Defer XP history fetch until after season renders so it never competes for DB connections
+                    const xpState = queryClient.getQueryState(omsKeys.xp());
+                    const xpFresh =
+                        Boolean(xpState?.data) &&
+                        Date.now() - (xpState?.dataUpdatedAt ?? 0) < 30_000;
+                    if (!xpFresh || background) {
+                        void loadXp();
+                    }
+                } else {
+                    setXpData(null);
+                    setXpLoading(false);
+                }
+            } catch (err: unknown) {
+                const status = (err as { status?: number })?.status;
+                if (status === 401 && sessionPendingRef.current) {
+                    // Wait for auth session resolution before showing sign-in gate
+                    return;
+                }
+                setData(null);
+                setXpData(null);
+                setXpLoading(false);
+                if (status === 401) {
+                    setAccessError('unauthenticated');
+                } else if (status === 403) {
+                    setAccessError('forbidden');
+                    omsApi
+                        .getMyInvites()
+                        .then((res) => setMyPendingInvites(res.invites))
+                        .catch(() => setMyPendingInvites([]));
+                } else {
+                    toast.error(err instanceof Error ? err.message : 'Failed to load OMS season');
+                }
+            } finally {
+                if (!sessionPendingRef.current) {
+                    setLoading(false);
+                }
+            }
+        },
+        [queryClient, loadXp]
+    );
+
+    const canFetchImmediately = useMemo(
+        () => typeof window !== 'undefined' && getApiUrl('/api/oms/season').startsWith('/'),
+        []
+    );
+
     useEffect(() => {
-        if (sessionPending) return;
-        loadSeason(selectedSeasonId);
-    }, [loadSeason, selectedSeasonId, sessionPending, authSession?.session?.token]);
+        if (sessionPending && !canFetchImmediately) return;
+        // Skip redundant refetch if fresh season data (< 15s old) is already in React Query cache
+        const state = queryClient.getQueryState(omsKeys.season(selectedSeasonId));
+        if (
+            state?.data &&
+            Date.now() - state.dataUpdatedAt < 15_000 &&
+            !authSession?.session?.token
+        ) {
+            setData(state.data as OmsSeasonPayload);
+            setLoading(false);
+            return;
+        }
+        void loadSeason(selectedSeasonId);
+    }, [
+        loadSeason,
+        selectedSeasonId,
+        sessionPending,
+        canFetchImmediately,
+        authSession?.session?.token,
+        queryClient,
+    ]);
 
     const syncSeason = useCallback(() => {
         void loadSeason(selectedSeasonId, true);
@@ -280,34 +324,6 @@ export default function OmsSeason() {
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
     const activeSeason = data?.activeSeason ?? null;
     const isSeasonCompleted = activeSeason?.status === 'completed';
-
-    const loadOmsAdmins = useCallback(async () => {
-        if (!isAdmin) {
-            setOmsAdmins([]);
-            setOmsInvites([]);
-            return;
-        }
-        try {
-            const [adminsRes, invitesRes] = await Promise.all([
-                omsApi.getAdmins(),
-                omsApi.getInvites(),
-            ]);
-            setOmsAdmins(adminsRes.admins);
-            setOmsInvites(invitesRes.invites);
-        } catch {
-            // Silently ignore if not admin
-        }
-    }, [isAdmin]);
-
-    useEffect(() => {
-        omsApi
-            .getHolidayMode()
-            .then((res) => {
-                setHolidayEnabled(res.holidayEnabled);
-                setOmsHolidayEnabled(res.holidayEnabled);
-            })
-            .catch(() => {});
-    }, []);
 
     const categoryLabelMap = useMemo(() => {
         const map = new Map<string, string>();
@@ -461,67 +477,6 @@ export default function OmsSeason() {
     }, [activeSeason, seasonStats]);
 
     // ─── Handlers ─────────────────────────────────────────────────────────────
-    const handleGrantOmsAdmin = async (userId: string) => {
-        setBusy(true);
-        try {
-            await omsApi.addAdmin(userId);
-            toast.success('OMS admin access granted');
-            await loadOmsAdmins();
-        } catch (err: any) {
-            toast.error(err.message || 'Failed to grant OMS admin');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleRevokeOmsAdmin = async (userId: string) => {
-        setBusy(true);
-        try {
-            await omsApi.removeAdmin(userId);
-            toast.success('OMS admin access revoked');
-            await loadOmsAdmins();
-        } catch (err: any) {
-            toast.error(err.message || 'Failed to revoke OMS admin');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleSendInvite = async (userId: string) => {
-        setBusy(true);
-        try {
-            const seasonId =
-                activeSeason && !activeSeason.lockedAt && activeSeason.status === 'draft'
-                    ? activeSeason.id
-                    : null;
-            const res = await omsApi.createInvite({ userId, seasonId });
-            if (res.emailSent) {
-                toast.success(`Invite emailed to ${res.invite.email}`);
-            } else {
-                await navigator.clipboard?.writeText(res.inviteUrl).catch(() => {});
-                toast.success('Invite created (email delivery unavailable; link copied if supported).');
-            }
-            await loadOmsAdmins();
-        } catch (err: any) {
-            toast.error(err.message || 'Failed to send invite');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleRevokeInvite = async (inviteId: number) => {
-        setBusy(true);
-        try {
-            await omsApi.revokeInvite(inviteId);
-            toast.success('Invite revoked');
-            await loadOmsAdmins();
-        } catch (err: any) {
-            toast.error(err.message || 'Failed to revoke invite');
-        } finally {
-            setBusy(false);
-        }
-    };
-
     const handleAcceptPendingInvite = async (inviteId: number) => {
         setBusy(true);
         try {
@@ -529,110 +484,8 @@ export default function OmsSeason() {
             toast.success('Evergreeners account linked to OMS');
             setMyPendingInvites([]);
             await loadSeason(selectedSeasonId);
-        } catch (err: any) {
-            toast.error(err.message || 'Failed to accept invite');
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleToggleHoliday = async (checked: boolean) => {
-        setHolidayEnabled(checked);
-        setOmsHolidayEnabled(checked);
-        try {
-            await omsApi.setHolidayMode(checked);
-            toast.success(
-                checked
-                    ? 'Christmas / winter effects enabled across OMS.'
-                    : 'Christmas / winter effects turned off.'
-            );
-        } catch (err: any) {
-            setHolidayEnabled(!checked);
-            setOmsHolidayEnabled(!checked);
-            toast.error(err?.message || 'Failed to update holiday mode');
-        }
-    };
-
-    const handleSearchUsers = async () => {
-        try {
-            const res = await omsApi.searchUsers(userQuery);
-            setSearchResults(res.users);
-        } catch (err: any) {
-            toast.error(err.message);
-        }
-    };
-
-    const handleCreateSeason = async () => {
-        const num = Number(newSeasonNum);
-        if (!Number.isInteger(num) || num < 1) {
-            toast.error('Enter a valid season number');
-            return;
-        }
-        setBusy(true);
-        try {
-            const res = await omsApi.createSeason({ number: num, name: `Season ${num}` });
-            toast.success(`Created ${res.season.name}`);
-            setSelectedSeasonId(res.season.id);
-            await loadSeason(res.season.id);
-        } catch (err: any) {
-            toast.error(err.message);
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleAddMember = async (userId: string) => {
-        if (!activeSeason) return;
-        setBusy(true);
-        try {
-            await omsApi.addMember(activeSeason.id, userId);
-            toast.success('Member added to roster');
-            await loadSeason(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err.message);
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleRemoveMember = async (userId: string) => {
-        if (!activeSeason) return;
-        setBusy(true);
-        try {
-            await omsApi.removeMember(activeSeason.id, userId);
-            toast.success('Member removed');
-            await loadSeason(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err.message);
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleLockAndDraw = async () => {
-        if (!activeSeason) return;
-        setBusy(true);
-        try {
-            const res = await omsApi.lockSeason(activeSeason.id);
-            toast.success(`Season locked! Generated ${res.pairingsCreated} battles.`);
-            await loadSeason(activeSeason.id);
-        } catch (err: any) {
-            toast.error(err.message);
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleCompleteSeason = async () => {
-        if (!activeSeason) return;
-        setBusy(true);
-        try {
-            await omsApi.completeSeason(activeSeason.id);
-            setConfirmCompleteSeason(false);
-            toast.success(`${activeSeason.name} marked as completed! Awards Summary is now live.`);
-            await loadSeason(activeSeason.id);
         } catch (err: unknown) {
-            toast.error(err instanceof Error ? err.message : 'Failed to complete season');
+            toast.error(err instanceof Error ? err.message : 'Failed to accept invite');
         } finally {
             setBusy(false);
         }
@@ -748,37 +601,6 @@ export default function OmsSeason() {
             setForfeitConfirmMemberId(null);
             toast.success(`Forfeit recorded for ${forfeitedName}`);
             await loadSeason(activeSeason?.id);
-        } catch (err: any) {
-            toast.error(err.message);
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const handleRecordEpisode = async () => {
-        if (!activeSeason) return;
-        setBusy(true);
-        try {
-            const saved = await omsApi.recordEpisode(activeSeason.id, {
-                memberAId: Number(episodeForm.memberAId),
-                memberBId: Number(episodeForm.memberBId),
-                title: episodeForm.title,
-                format: episodeForm.format,
-                recordingUrl: episodeForm.recordingUrl || undefined,
-            });
-            if (saved.deduplicated) {
-                toast.info('Episode already recorded — no duplicate XP was awarded');
-            } else {
-                toast.success('Episode recorded and +50 XP awarded to both members');
-            }
-            setEpisodeForm({
-                memberAId: '',
-                memberBId: '',
-                title: '',
-                format: 'podcast',
-                recordingUrl: '',
-            });
-            await loadSeason(activeSeason.id);
         } catch (err: any) {
             toast.error(err.message);
         } finally {
@@ -1401,15 +1223,17 @@ export default function OmsSeason() {
                                         </section>
                                     </div>
 
-                                    <OmsXpHistory
-                                        data={xpData}
-                                        loading={xpLoading}
-                                        error={xpError}
-                                        onRetry={loadXp}
-                                        battles={data?.battles ?? []}
-                                        episodes={data?.episodes ?? []}
-                                        onOpenBattle={openBattleModal}
-                                    />
+                                    <Suspense fallback={<LazyTabFallback />}>
+                                        <OmsXpHistory
+                                            data={xpData}
+                                            loading={xpLoading}
+                                            error={xpError}
+                                            onRetry={loadXp}
+                                            battles={data?.battles ?? []}
+                                            episodes={data?.episodes ?? []}
+                                            onOpenBattle={openBattleModal}
+                                        />
+                                    </Suspense>
                                 </>
                             )}
                         </TabsContent>
@@ -1465,34 +1289,40 @@ export default function OmsSeason() {
 
                         <TabsContent value="tree" className="space-y-6">
                             {data && (
-                                <OmsSeasonTree
-                                    data={data}
-                                    onSelectBattle={(id) => setSelectedBattleId(id)}
-                                />
+                                <Suspense fallback={<LazyTabFallback />}>
+                                    <OmsSeasonTree
+                                        data={data}
+                                        onSelectBattle={(id) => setSelectedBattleId(id)}
+                                    />
+                                </Suspense>
                             )}
                         </TabsContent>
 
                         {activeSeason?.flowVersion === 2 && (
                             <>
                                 <TabsContent value="sessions" className="space-y-6">
-                                    <OmsOpenSessionsPanel
-                                        seasonId={activeSeason.id}
-                                        sessions={data?.openSessions ?? []}
-                                        members={data?.members ?? []}
-                                        currentMemberId={currentUser?.memberId ?? null}
-                                        isAdmin={isAdmin}
-                                        isClosedTest={Boolean(activeSeason.isClosedTest)}
-                                        onRefresh={() => void loadSeason(activeSeason.id, true)}
-                                    />
+                                    <Suspense fallback={<LazyTabFallback />}>
+                                        <OmsOpenSessionsPanel
+                                            seasonId={activeSeason.id}
+                                            sessions={data?.openSessions ?? []}
+                                            members={data?.members ?? []}
+                                            currentMemberId={currentUser?.memberId ?? null}
+                                            isAdmin={isAdmin}
+                                            isClosedTest={Boolean(activeSeason.isClosedTest)}
+                                            onRefresh={() => void loadSeason(activeSeason.id, true)}
+                                        />
+                                    </Suspense>
                                 </TabsContent>
                                 <TabsContent value="dialogues" className="space-y-6">
-                                    <OmsOpenDialoguesPanel
-                                        seasonId={activeSeason.id}
-                                        dialogues={data?.openDialogues ?? []}
-                                        currentMemberId={currentUser?.memberId ?? null}
-                                        isAdmin={isAdmin}
-                                        onRefresh={() => void loadSeason(activeSeason.id, true)}
-                                    />
+                                    <Suspense fallback={<LazyTabFallback />}>
+                                        <OmsOpenDialoguesPanel
+                                            seasonId={activeSeason.id}
+                                            dialogues={data?.openDialogues ?? []}
+                                            currentMemberId={currentUser?.memberId ?? null}
+                                            isAdmin={isAdmin}
+                                            onRefresh={() => void loadSeason(activeSeason.id, true)}
+                                        />
+                                    </Suspense>
                                 </TabsContent>
                             </>
                         )}
@@ -2503,29 +2333,37 @@ export default function OmsSeason() {
                 </AlertDialogContent>
             </AlertDialog>
 
-            <OmsEventBreakdownDialog
-                open={breakdownRow !== null}
-                onOpenChange={(open) => {
-                    if (!open) setBreakdownRow(null);
-                }}
-                row={breakdownRow}
-            />
+            {breakdownRow !== null && (
+                <Suspense fallback={null}>
+                    <OmsEventBreakdownDialog
+                        open
+                        onOpenChange={(open) => {
+                            if (!open) setBreakdownRow(null);
+                        }}
+                        row={breakdownRow}
+                    />
+                </Suspense>
+            )}
 
-            <OmsV2AnnouncementModal
-                userId={authSession?.user?.id ?? currentUser?.id}
-                eligible={Boolean(myPendingInvites.some((inv) => inv.seasonId !== null))}
-                seasonId={myPendingInvites.find((inv) => inv.seasonId !== null)?.seasonId}
-                seasonName={
-                    myPendingInvites.find((inv) => inv.seasonId !== null)?.seasonName ??
-                    activeSeason?.name
-                }
-                isAdmin={isAdmin}
-                open={guideOpen}
-                onOpenChange={setGuideOpen}
-                onPickNiches={() => {
-                    navigate(getOmsRoutePath('/oms/niches'));
-                }}
-            />
+            {(guideOpen || myPendingInvites.some((inv) => inv.seasonId !== null)) && (
+                <Suspense fallback={null}>
+                    <OmsV2AnnouncementModal
+                        userId={authSession?.user?.id ?? currentUser?.id}
+                        eligible={Boolean(myPendingInvites.some((inv) => inv.seasonId !== null))}
+                        seasonId={myPendingInvites.find((inv) => inv.seasonId !== null)?.seasonId}
+                        seasonName={
+                            myPendingInvites.find((inv) => inv.seasonId !== null)?.seasonName ??
+                            activeSeason?.name
+                        }
+                        isAdmin={isAdmin}
+                        open={guideOpen}
+                        onOpenChange={setGuideOpen}
+                        onPickNiches={() => {
+                            navigate(getOmsRoutePath('/oms/niches'));
+                        }}
+                    />
+                </Suspense>
+            )}
         </div>
     );
 }
