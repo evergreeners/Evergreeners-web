@@ -32,6 +32,7 @@ import {
     type OmsLeaderboardRow,
     type OmsMyInviteDto,
     type OmsMyXpResponse,
+    type OmsPublicLeaderboardPayload,
     type OmsSeasonPayload,
 } from '@/lib/omsApi';
 import {
@@ -212,6 +213,7 @@ export default function OmsSeason() {
     const [fixtureSearch, setFixtureSearch] = useState('');
     const [guideOpen, setGuideOpen] = useState(false);
     const [myPendingInvites, setMyPendingInvites] = useState<OmsMyInviteDto[]>([]);
+    const [publicLeaderboard, setPublicLeaderboard] = useState<OmsPublicLeaderboardPayload | null>(null);
     const [sessionLinkDraft, setSessionLinkDraft] = useState('');
     const [submissionUrlDraft, setSubmissionUrlDraft] = useState('');
     const [submissionNoteDraft, setSubmissionNoteDraft] = useState('');
@@ -313,12 +315,20 @@ export default function OmsSeason() {
                 setXpLoading(false);
                 if (status === 401) {
                     setAccessError('unauthenticated');
+                    omsApi
+                        .getPublicLeaderboard()
+                        .then((res) => setPublicLeaderboard(res))
+                        .catch(() => setPublicLeaderboard(null));
                 } else if (status === 403) {
                     setAccessError('forbidden');
                     omsApi
                         .getMyInvites()
                         .then((res) => setMyPendingInvites(res.invites))
                         .catch(() => setMyPendingInvites([]));
+                    omsApi
+                        .getPublicLeaderboard()
+                        .then((res) => setPublicLeaderboard(res))
+                        .catch(() => setPublicLeaderboard(null));
                 } else {
                     toast.error(err instanceof Error ? err.message : 'Failed to load OMS season');
                 }
@@ -385,6 +395,9 @@ export default function OmsSeason() {
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
     const activeSeason = data?.activeSeason ?? null;
     const isSeasonCompleted = activeSeason?.status === 'completed';
+    const canViewFullSeason = Boolean(
+        isAdmin || (data && (data.isSeasonMember ?? Boolean(currentUser?.memberId)))
+    );
 
     const categoryLabelMap = useMemo(() => {
         const map = new Map<string, string>();
@@ -1079,8 +1092,8 @@ export default function OmsSeason() {
                     </div>
                 )}
 
-                {/* Season Phase Stepper & KPI Strip */}
-                {activeSeason && (
+                {/* Season Phase Stepper & KPI Strip (Season Members & Admins only) */}
+                {activeSeason && canViewFullSeason && (
                     <section className="space-y-4">
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-primary/25 bg-black p-2">
                             {[
@@ -1253,34 +1266,77 @@ export default function OmsSeason() {
                         </div>
                     </div>
                 ) : accessError === 'forbidden' ? (
-                    <div className="rounded-2xl border border-amber-500/30 bg-black p-8 sm:p-10 space-y-4">
-                        <div className="flex items-center gap-3">
-                            <Shield className="h-7 w-7 text-amber-400 shrink-0" />
-                            <div>
-                                <h2 className="text-xl font-bold text-white">Invite-Only Circle</h2>
-                                <p className="text-sm text-zinc-400">
-                                    Your Evergreeners account is signed in, but an OMS admin must invite or assign you to a Season before you can view fixtures or swag.
-                                </p>
+                    <div className="space-y-6">
+                        <div className="rounded-2xl border border-amber-500/30 bg-black p-6 sm:p-8 space-y-4">
+                            <div className="flex items-center gap-3">
+                                <Shield className="h-7 w-7 text-amber-400 shrink-0" />
+                                <div>
+                                    <h2 className="text-xl font-bold text-white">Invite-Only Circle</h2>
+                                    <p className="text-sm text-zinc-400">
+                                        You can track the live OMS Leaderboard below. Challenges, fixtures, and workspaces stay private to active season members.
+                                    </p>
+                                </div>
                             </div>
+                            {myPendingInvites.length > 0 && (
+                                <div className="pt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4">
+                                    <p className="text-sm font-medium text-white">
+                                        You have a pending OMS invitation
+                                        {myPendingInvites[0].seasonName
+                                            ? ` for ${myPendingInvites[0].seasonName}`
+                                            : ''}
+                                        .
+                                    </p>
+                                    <Button
+                                        disabled={busy}
+                                        onClick={() => handleAcceptPendingInvite(myPendingInvites[0].id)}
+                                        className="font-semibold"
+                                    >
+                                        Accept OMS Invite &amp; Link Account
+                                    </Button>
+                                </div>
+                            )}
                         </div>
-                        {myPendingInvites.length > 0 && (
-                            <div className="pt-2 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/10 p-4">
-                                <p className="text-sm font-medium text-white">
-                                    You have a pending OMS invitation
-                                    {myPendingInvites[0].seasonName
-                                        ? ` for ${myPendingInvites[0].seasonName}`
-                                        : ''}
-                                    .
-                                </p>
-                                <Button
-                                    disabled={busy}
-                                    onClick={() => handleAcceptPendingInvite(myPendingInvites[0].id)}
-                                    className="font-semibold"
-                                >
-                                    Accept OMS Invite & Link Account
-                                </Button>
-                            </div>
+
+                        {publicLeaderboard?.started && publicLeaderboard.leaderboard.length > 0 && (
+                            <OmsStandingsView
+                                leaderboard={publicLeaderboard.leaderboard.map((row, idx) => ({
+                                    rank: row.rank,
+                                    tied: row.tied,
+                                    memberId: idx + 1,
+                                    userId: row.username ?? row.name,
+                                    name: row.name,
+                                    username: row.username,
+                                    image: row.image,
+                                    totalXp: row.points,
+                                    seasonXp: row.seasonXp,
+                                    wins: row.wins,
+                                    battlesCompleted: row.battlesCompleted,
+                                    judgedCount: 0,
+                                    categoriesCovered: [],
+                                }))}
+                                flowVersion={2}
+                                prizesFinalized={publicLeaderboard.prizesFinalized}
+                                readOnly
+                                onSelectBreakdown={() => {}}
+                            />
                         )}
+                    </div>
+                ) : !canViewFullSeason ? (
+                    <div className="space-y-5">
+                        <div className="rounded-xl border border-primary/25 bg-zinc-950/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300">
+                            <span>
+                                <strong className="text-white">Spectator View:</strong>{' '}
+                                You are not enrolled in {activeSeason?.name ?? 'this season'}. Only the public leaderboard is shown; challenges and workspaces are private to season members.
+                            </span>
+                        </div>
+                        <OmsStandingsView
+                            leaderboard={data?.leaderboard ?? []}
+                            flowVersion={activeSeason?.flowVersion ?? 2}
+                            currentUserId={currentUser?.id}
+                            prizesFinalized={data?.prizesFinalized}
+                            readOnly
+                            onSelectBreakdown={() => {}}
+                        />
                     </div>
                 ) : (
                     <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
