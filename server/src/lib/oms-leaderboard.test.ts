@@ -252,3 +252,62 @@ test('buildPublicOmsLeaderboardPayload exposes ranked public fields and strips u
         assert.equal('memberId' in payload.leaderboard[0], false);
     }
 });
+
+test('leaderboard assigns shared competition ranks on equal XP and supports judge redaction + breakdown', () => {
+    const breakdown = new Map([
+        [
+            'user-a',
+            [
+                { id: 'e1', stage: 'battle' as const, label: 'Won vs Bola', points: 100, createdAt: '2026-02-01T00:00:00.000Z' },
+                { id: 'e2', stage: 'open_session' as const, label: 'Open Session: Systems', points: 100, createdAt: '2026-03-01T00:00:00.000Z' },
+            ],
+        ],
+        [
+            'user-b',
+            [
+                { id: 'e3', stage: 'open_dialogue' as const, label: 'Open Dialogue', points: 100, createdAt: '2026-04-01T00:00:00.000Z' },
+                { id: 'e4', stage: 'battle' as const, label: 'Won vs Chidi', points: 100, createdAt: '2026-02-10T00:00:00.000Z' },
+            ],
+        ],
+    ]);
+
+    const rows = buildOmsLeaderboardRows({
+        members,
+        battles: [],
+        scores: [{ judgeMemberId: 3 }, { judgeMemberId: 3 }],
+        xpTotalByUserId: new Map([
+            ['user-a', 200],
+            ['user-b', 200],
+            ['user-c', 100],
+        ]),
+        eventBreakdownByUserId: breakdown,
+        hideJudgeCounts: true,
+    });
+
+    assert.deepEqual(
+        rows.map((r) => [r.name, r.rank, r.tied, r.battleXp, r.openSessionXp, r.openDialogueXp, r.judgedCount]),
+        [
+            ['Amina', 1, true, 100, 100, 0, 0],
+            ['Bola', 1, true, 100, 0, 100, 0],
+            ['Chidi', 3, false, 0, 0, 0, 0],
+        ]
+    );
+
+    const pub = buildPublicOmsLeaderboardPayload({
+        season: { id: 9, number: 9, name: 'Season 9', status: 'active' },
+        memberCount: 3,
+        rows,
+        prizesFinalized: false,
+        resolvePrizeLabel: (rank) => (rank === 1 ? '1st Place' : '3rd Place'),
+    });
+
+    assert.equal(pub.prizesFinalized, false);
+    assert.deepEqual(
+        pub.leaderboard.map((e) => [e.name, e.rank, e.tied, e.prizeLabel]),
+        [
+            ['Amina', 1, true, '1st Place'],
+            ['Bola', 1, true, '1st Place'],
+            ['Chidi', 3, false, '3rd Place'],
+        ]
+    );
+});

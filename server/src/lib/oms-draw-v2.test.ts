@@ -1,6 +1,10 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateV2SeasonDraw, type V2DrawMemberInput } from './oms-draw-v2.js';
+import {
+    generateOpenDialogueGroups,
+    generateV2SeasonDraw,
+    type V2DrawMemberInput,
+} from './oms-draw-v2.js';
 import type { OmsNicheChoice } from './oms-niches.js';
 
 function makeMembers(count: number, nichesFactory: (idx: number) => OmsNicheChoice[]): V2DrawMemberInput[] {
@@ -142,5 +146,30 @@ describe('generateV2SeasonDraw', () => {
         assert.ok(pairAB);
         assert.equal(pairAB.matchTier, 'sub_niche');
         assert.equal(pairAB.matchedSubNicheId, 'backend_systems');
+    });
+});
+
+describe('generateOpenDialogueGroups', () => {
+    it('pairs even rosters and creates one trio for odd rosters while preferring fresh partners', () => {
+        const evenGroups = generateOpenDialogueGroups(
+            [1, 2, 3, 4],
+            new Map([
+                ['1:2', 2],
+                ['3:4', 2],
+            ])
+        );
+        assert.equal(evenGroups.length, 2);
+        assert.deepEqual(evenGroups, [
+            [1, 3],
+            [2, 4],
+        ]);
+
+        const oddGroups = generateOpenDialogueGroups([1, 2, 3, 4, 5], new Map());
+        assert.equal(oddGroups.length, 2);
+        assert.deepEqual(
+            oddGroups.map((g) => g.length).sort(),
+            [2, 3]
+        );
+        assert.deepEqual(oddGroups.flat().sort((a, b) => a - b), [1, 2, 3, 4, 5]);
     });
 });

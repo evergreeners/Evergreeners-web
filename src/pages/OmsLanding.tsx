@@ -436,7 +436,10 @@ export default function OmsLanding() {
                                                 {standings.leaderboard.length === 1
                                                     ? 'member'
                                                     : 'members'}{' '}
-                                                on the board
+                                                on the board · Prizes run by final position (ties share the same prize)
+                                                {standings.prizesFinalized === false
+                                                    ? ' · Prizes yet to be finalized'
+                                                    : ''}
                                             </p>
                                         </div>
 
@@ -474,13 +477,14 @@ export default function OmsLanding() {
                                                     <div className="flex items-center gap-3.5 min-w-0">
                                                         <span
                                                             className={cn(
-                                                                'font-mono text-sm w-7 shrink-0',
+                                                                'font-mono text-sm w-12 shrink-0',
                                                                 entry.rank <= 3
                                                                     ? 'text-primary font-semibold'
                                                                     : 'text-muted-foreground'
                                                             )}
                                                         >
                                                             {String(entry.rank).padStart(2, '0')}
+                                                            {entry.tied ? ' =' : ''}
                                                         </span>
                                                         {entry.image ? (
                                                             <img
@@ -509,6 +513,11 @@ export default function OmsLanding() {
                                                     </div>
 
                                                     <div className="flex items-center gap-4 shrink-0">
+                                                        {entry.prizeLabel && (
+                                                            <span className="hidden md:block text-xs text-muted-foreground">
+                                                                {entry.prizeLabel}
+                                                            </span>
+                                                        )}
                                                         {entry.battlesCompleted > 0 && (
                                                             <span className="hidden sm:block text-xs text-muted-foreground tabular-nums">
                                                                 {entry.wins}{' '}

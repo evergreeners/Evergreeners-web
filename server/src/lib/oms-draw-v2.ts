@@ -539,3 +539,60 @@ export function generateV2SeasonDraw(
         },
     };
 }
+
+/**
+ * Pairs Season members for Stage 3 Open Dialogues, preferring partners who faced
+ * each other least in Stage 1. When N is odd, forms exactly one trio so nobody
+ * is left out.
+ */
+export function generateOpenDialogueGroups(
+    memberIds: number[],
+    stage1PairCounts: ReadonlyMap<string, number>
+): number[][] {
+    const unique = Array.from(new Set(memberIds.filter((id) => Number.isInteger(id) && id > 0)));
+    if (unique.length < 2) return [];
+
+    const pairWeight = (a: number, b: number) => {
+        const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+        return stage1PairCounts.get(key) ?? 0;
+    };
+
+    const remaining = [...unique];
+    const groups: number[][] = [];
+
+    while (remaining.length >= 2) {
+        if (remaining.length === 3) {
+            groups.push([remaining[0], remaining[1], remaining[2]]);
+            remaining.length = 0;
+            break;
+        }
+        const a = remaining.shift()!;
+        let bestIdx = 0;
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < remaining.length; i++) {
+            const score = pairWeight(a, remaining[i]);
+            if (score < bestScore) {
+                bestScore = score;
+                bestIdx = i;
+            }
+        }
+        const [b] = remaining.splice(bestIdx, 1);
+        groups.push([a, b]);
+    }
+
+    if (remaining.length === 1 && groups.length > 0) {
+        const leftover = remaining[0];
+        let bestGroupIdx = 0;
+        let bestAdded = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < groups.length; i++) {
+            const added = groups[i].reduce((sum, m) => sum + pairWeight(leftover, m), 0);
+            if (added < bestAdded) {
+                bestAdded = added;
+                bestGroupIdx = i;
+            }
+        }
+        groups[bestGroupIdx].push(leftover);
+    }
+
+    return groups;
+}

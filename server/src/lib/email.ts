@@ -3133,6 +3133,92 @@ export async function sendOmsTopicReviewedEmail(opts: OmsTopicReviewedEmailOptio
     });
 }
 
+export interface OmsJudgeBattleScheduledEmailOptions {
+    to: string;
+    name: string;
+    challengerName: string;
+    hostName: string;
+    topic?: string | null;
+    nicheLabel?: string | null;
+    scheduledAtLabel: string;
+    seasonUrl?: string;
+}
+
+export async function sendOmsJudgeBattleScheduledEmail(opts: OmsJudgeBattleScheduledEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              Confidential Assignment${opts.nicheLabel ? ` · ${escapeOmsHtml(opts.nicheLabel)}` : ''}
+            </p>
+            <p class="text-heading" style="margin:0 0 6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#09090b;line-height:1.5;">
+              ${escapeOmsHtml(opts.challengerName)} vs ${escapeOmsHtml(opts.hostName)}
+            </p>
+            ${opts.topic ? `<p style="margin:0 0 6px;font-size:14px;color:#3f3f46;">Topic: &ldquo;${escapeOmsHtml(opts.topic)}&rdquo;</p>` : ''}
+            <p style="margin:0;font-size:13px;color:#52525b;">Scheduled: ${escapeOmsHtml(opts.scheduledAtLabel)}</p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'OMS Anonymous Judge',
+        subject: `Confidential: You are judging ${opts.challengerName} vs ${opts.hostName}`,
+        heading: `Battle scheduled, ${firstName}`,
+        introHtml: `You have been privately assigned as the <strong>anonymous judge</strong> for this battle. Please keep your role confidential. You can join the live session or watch the recording, then award the winner (<strong>+100 XP</strong>, winner-takes-all, irreversible).`,
+        detailHtml,
+        ctaLabel: 'Open OMS Dashboard →',
+        ctaUrl: seasonUrl,
+        logLabel: 'anonymous judge battle scheduled',
+    });
+}
+
+export interface OmsJudgeBattleLinkEmailOptions {
+    to: string;
+    name: string;
+    challengerName: string;
+    hostName: string;
+    topic?: string | null;
+    sessionUrl: string;
+    seasonUrl?: string;
+}
+
+export async function sendOmsJudgeBattleLinkEmail(opts: OmsJudgeBattleLinkEmailOptions) {
+    const firstName = opts.name?.split(' ')[0] || 'there';
+    const detailHtml = `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+        <tr>
+          <td class="stat-box" style="padding:16px 20px;background-color:#fafafa;border:1px solid #e4e4e7;border-radius:8px;">
+            <p class="stat-label" style="margin:0 0 6px;font-family:ui-monospace,'SF Mono',monospace;font-size:10px;font-weight:600;letter-spacing:0.1em;text-transform:uppercase;color:#a1a1aa;">
+              Live Battle / Recording Link
+            </p>
+            <p class="text-heading" style="margin:0 0 6px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;color:#09090b;line-height:1.5;">
+              ${escapeOmsHtml(opts.challengerName)} vs ${escapeOmsHtml(opts.hostName)}
+            </p>
+            ${opts.topic ? `<p style="margin:0 0 6px;font-size:14px;color:#3f3f46;">Topic: &ldquo;${escapeOmsHtml(opts.topic)}&rdquo;</p>` : ''}
+            <p style="margin:0;font-size:13px;word-break:break-all;"><a href="${escapeOmsHtml(opts.sessionUrl)}" style="color:#059669;">${escapeOmsHtml(opts.sessionUrl)}</a></p>
+          </td>
+        </tr>
+      </table>`;
+
+    return sendOmsEmailBase({
+        to: opts.to,
+        name: opts.name,
+        badge: 'OMS Battle Link Posted',
+        subject: `Live link ready: ${opts.challengerName} vs ${opts.hostName}`,
+        heading: `Battle link is live, ${firstName}`,
+        introHtml: `The participants posted the session link for a battle you are judging <strong>anonymously</strong>. You may join quietly or watch the recording later to award the winner.`,
+        detailHtml,
+        ctaLabel: 'Open Battle Link →',
+        ctaUrl: opts.sessionUrl,
+        logLabel: 'anonymous judge battle link',
+    });
+}
+
 export interface OmsBattleResultEmailOptions {
     to: string;
     name: string;

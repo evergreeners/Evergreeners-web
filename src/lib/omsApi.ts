@@ -178,11 +178,15 @@ export interface OmsBattleInfo {
     challengerMemberId?: number | null;
     hostMemberId?: number | null;
     judgeMemberId?: number | null;
+    isAssignedJudge?: boolean;
+    judgeAssigned?: boolean;
     legNumber?: number;
     matchedFocusId?: string | null;
     matchedSubNicheId?: string | null;
     matchTier?: OmsMatchTier | null;
     suggestedAt?: string | null;
+    sessionUrl?: string | null;
+    sessionUrlUpdatedAt?: string | null;
     verificationStatus?: 'pending' | 'verified' | 'rejected';
     verificationNote?: string | null;
     topic: string | null;
@@ -250,7 +254,49 @@ export interface OmsMyXpResponse {
     entries: OmsXpEntry[];
 }
 
+export interface OmsLeaderboardEventItem {
+    id: string;
+    stage: 'battle' | 'open_session' | 'open_dialogue' | 'judge_bonus' | 'episode';
+    label: string;
+    points: number;
+    createdAt: string;
+    meta?: string | null;
+}
+
+export interface OmsOpenSessionDto {
+    id: number;
+    seasonId: number;
+    memberId: number;
+    topic: string;
+    focusId: string | null;
+    subNicheId: string | null;
+    scheduledAt: string | null;
+    resourceUrl: string | null;
+    status: 'planned' | 'voting' | 'completed' | 'submitted' | 'verified' | 'rejected';
+    votingOpensAt: string | null;
+    votingClosesAt: string | null;
+    pointsFinalizedAt: string | null;
+    maxPointsPerVoter: number;
+    createdAt: string;
+    presenter: OmsMemberInfo | null;
+    votesCount: number;
+    totalPoints: number | null;
+    myVote: { points: number; note: string | null } | null;
+}
+
+export interface OmsOpenDialogueDto {
+    id: number;
+    seasonId: number;
+    title: string | null;
+    discussionUrl: string | null;
+    status: 'paired' | 'submitted' | 'completed' | 'verified' | 'rejected';
+    createdAt: string;
+    participants: OmsMemberInfo[];
+}
+
 export interface OmsLeaderboardRow {
+    rank?: number;
+    tied?: boolean;
     memberId: number;
     userId: string;
     name: string;
@@ -260,10 +306,15 @@ export interface OmsLeaderboardRow {
     totalXp: number;
     /** XP entries earned in the selected season. Falls back to totalXp for older payloads. */
     seasonXp?: number;
+    battleXp?: number;
+    openSessionXp?: number;
+    openDialogueXp?: number;
+    judgeXp?: number;
     wins: number;
     battlesCompleted: number;
     judgedCount: number;
     categoriesCovered: string[];
+    eventBreakdown?: OmsLeaderboardEventItem[];
 }
 
 export interface OmsCategoryMeta {
@@ -301,6 +352,7 @@ export interface OmsSeasonAwards {
 
 export interface OmsPublicLeaderboardEntry {
     rank: number;
+    tied?: boolean;
     name: string;
     username: string | null;
     image: string | null;
@@ -308,6 +360,7 @@ export interface OmsPublicLeaderboardEntry {
     seasonXp: number;
     wins: number;
     battlesCompleted: number;
+    prizeLabel?: string | null;
 }
 
 export interface OmsPublicLeaderboardSeason {
@@ -324,6 +377,7 @@ export interface OmsPublicLeaderboardPayload {
     started: boolean;
     season: OmsPublicLeaderboardSeason | null;
     leaderboard: OmsPublicLeaderboardEntry[];
+    prizesFinalized?: boolean;
 }
 
 export interface OmsSeasonPayload {
@@ -332,6 +386,9 @@ export interface OmsSeasonPayload {
     members: OmsMemberInfo[];
     battles: OmsBattleInfo[];
     episodes: OmsEpisodeInfo[];
+    openSessions?: OmsOpenSessionDto[];
+    openDialogues?: OmsOpenDialogueDto[];
+    prizesFinalized?: boolean;
     leaderboard: OmsLeaderboardRow[];
     awards: OmsSeasonAwards | null;
     categories: OmsCategoryMeta[];
@@ -363,6 +420,9 @@ export interface OmsRewardItemDto {
     featured: boolean;
     spec: string | null;
     sortOrder: number;
+    positionMin?: number | null;
+    positionMax?: number | null;
+    positionLabel?: string | null;
 }
 
 export interface OmsMyRedemptionDto {
@@ -475,6 +535,7 @@ export interface OmsMyInviteDto {
 
 export interface OmsRewardsPayload {
     items: OmsRewardItemDto[];
+    prizesFinalized?: boolean;
     currentUser: {
         id: string;
         name: string;
@@ -500,6 +561,9 @@ export interface CreateOmsRewardPayload {
     featured?: boolean;
     spec?: string | null;
     sortOrder?: number;
+    positionMin?: number | null;
+    positionMax?: number | null;
+    positionLabel?: string | null;
 }
 
 export type UpdateOmsRewardPayload = Partial<Omit<CreateOmsRewardPayload, 'id'>>;
@@ -773,5 +837,74 @@ export const omsApi = {
         omsFetch(`/api/oms/redemptions/${redemptionId}`, {
             method: 'PATCH',
             body: JSON.stringify({ action, note }),
+        }),
+
+    postBattleSessionLink: (battleId: number, sessionUrl: string) =>
+        omsFetch<{ ok: boolean; sessionUrl: string; judgeNotified: boolean }>(
+            `/api/oms/battles/${battleId}/session-link`,
+            {
+                method: 'POST',
+                body: JSON.stringify({ sessionUrl }),
+            }
+        ),
+
+    upsertOpenSession: (
+        seasonId: number,
+        payload: {
+            topic: string;
+            focusId?: string | null;
+            subNicheId?: string | null;
+            scheduledAt?: string | null;
+            resourceUrl?: string | null;
+        }
+    ) =>
+        omsFetch<{ ok: boolean; session: OmsOpenSessionDto }>(
+            `/api/oms/seasons/${seasonId}/open-sessions`,
+            {
+                method: 'POST',
+                body: JSON.stringify(payload),
+            }
+        ),
+
+    endOpenSession: (sessionId: number) =>
+        omsFetch<{ ok: boolean; session: OmsOpenSessionDto }>(
+            `/api/oms/open-sessions/${sessionId}/end`,
+            { method: 'POST' }
+        ),
+
+    voteOpenSession: (sessionId: number, payload: { points: number; note?: string }) =>
+        omsFetch<{ ok: boolean; points: number }>(`/api/oms/open-sessions/${sessionId}/vote`, {
+            method: 'POST',
+            body: JSON.stringify(payload),
+        }),
+
+    finalizeOpenSession: (sessionId: number) =>
+        omsFetch<{ ok: boolean; totalPoints: number; votesCount: number }>(
+            `/api/oms/open-sessions/${sessionId}/finalize`,
+            { method: 'POST' }
+        ),
+
+    pairOpenDialogues: (seasonId: number) =>
+        omsFetch<{ ok: boolean; groupsCreated: number }>(
+            `/api/oms/seasons/${seasonId}/open-dialogues/pair`,
+            { method: 'POST' }
+        ),
+
+    completeOpenDialogue: (
+        dialogueId: number,
+        payload: { title: string; discussionUrl: string }
+    ) =>
+        omsFetch<{ ok: boolean; dialogue: OmsOpenDialogueDto; awardedCount: number }>(
+            `/api/oms/open-dialogues/${dialogueId}/complete`,
+            {
+                method: 'POST',
+                body: JSON.stringify(payload),
+            }
+        ),
+
+    setPrizesFinalized: (prizesFinalized: boolean) =>
+        omsFetch<{ ok: boolean; prizesFinalized: boolean }>('/api/oms/prizes/status', {
+            method: 'PATCH',
+            body: JSON.stringify({ prizesFinalized }),
         }),
 };

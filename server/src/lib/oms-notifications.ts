@@ -1,6 +1,8 @@
 import { OMS_CATEGORIES } from './oms-draw.js';
 import type {
     OmsBattleResultEmailOptions,
+    OmsJudgeBattleLinkEmailOptions,
+    OmsJudgeBattleScheduledEmailOptions,
     OmsRedemptionReviewedEmailOptions,
     OmsSeasonDrawnEmailOptions,
     OmsTopicReviewedEmailOptions,
@@ -22,6 +24,8 @@ export interface OmsEmailSenders {
     sendTopicReviewed: (opts: OmsTopicReviewedEmailOptions) => Promise<unknown>;
     sendBattleResult: (opts: OmsBattleResultEmailOptions) => Promise<unknown>;
     sendRedemptionReviewed: (opts: OmsRedemptionReviewedEmailOptions) => Promise<unknown>;
+    sendJudgeBattleScheduled?: (opts: OmsJudgeBattleScheduledEmailOptions) => Promise<unknown>;
+    sendJudgeBattleLink?: (opts: OmsJudgeBattleLinkEmailOptions) => Promise<unknown>;
 }
 
 export interface OmsNotificationDeps {
@@ -290,6 +294,66 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                     rewardsUrl,
                 })
             );
+        },
+
+        async notifyJudgeBattleScheduled(params: {
+            judgeUserId: string;
+            challengerName: string;
+            hostName: string;
+            topic?: string | null;
+            nicheLabel?: string | null;
+            scheduledAtLabel: string;
+        }): Promise<void> {
+            await fanOutInApp([params.judgeUserId], {
+                type: 'oms',
+                title: 'Confidential: Battle scheduled for your judging',
+                message: `${params.challengerName} vs ${params.hostName} is set for ${params.scheduledAtLabel}. Keep your role anonymous.`,
+                link: '/oms/season',
+            });
+
+            if (deps.emails.sendJudgeBattleScheduled) {
+                await fanOutEmails([params.judgeUserId], (user) =>
+                    deps.emails.sendJudgeBattleScheduled!({
+                        to: user.email,
+                        name: user.name || user.username || 'there',
+                        challengerName: params.challengerName,
+                        hostName: params.hostName,
+                        topic: params.topic,
+                        nicheLabel: params.nicheLabel,
+                        scheduledAtLabel: params.scheduledAtLabel,
+                        seasonUrl,
+                    })
+                );
+            }
+        },
+
+        async notifyJudgeBattleLinkPosted(params: {
+            judgeUserId: string;
+            challengerName: string;
+            hostName: string;
+            topic?: string | null;
+            sessionUrl: string;
+        }): Promise<void> {
+            await fanOutInApp([params.judgeUserId], {
+                type: 'oms',
+                title: 'Confidential: Live battle link posted',
+                message: `${params.challengerName} vs ${params.hostName} posted their battle link. Join live or watch the recording anonymously.`,
+                link: '/oms/season',
+            });
+
+            if (deps.emails.sendJudgeBattleLink) {
+                await fanOutEmails([params.judgeUserId], (user) =>
+                    deps.emails.sendJudgeBattleLink!({
+                        to: user.email,
+                        name: user.name || user.username || 'there',
+                        challengerName: params.challengerName,
+                        hostName: params.hostName,
+                        topic: params.topic,
+                        sessionUrl: params.sessionUrl,
+                        seasonUrl,
+                    })
+                );
+            }
         },
     };
 }

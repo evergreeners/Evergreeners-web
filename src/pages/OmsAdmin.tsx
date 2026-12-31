@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
+import { OmsPositionPrizesAdmin } from '@/components/oms/OmsPositionPrizesAdmin';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
     OmsV2AnnouncementModal,
@@ -1255,6 +1256,8 @@ export default function OmsAdmin() {
                                     </div>
                                 </section>
                             )}
+
+                            <OmsPositionPrizesAdmin />
 
                             <div className="min-w-0 space-y-6">
                                 {activeSeason && (

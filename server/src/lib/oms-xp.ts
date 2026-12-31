@@ -3,11 +3,19 @@ export const OMS_XP_BATTLE_WIN = 100;
 export const OMS_XP_BATTLE_JUDGE = 30;
 export const OMS_XP_EPISODE = 50;
 
+export const OMS_V2_XP_BATTLE_WIN = 100;
+export const OMS_V2_XP_JUDGE_SEASON_BONUS = 30;
+export const OMS_V2_XP_OPEN_SESSION_MAX_PER_VOTER = 20;
+export const OMS_V2_OPEN_SESSION_VOTING_HOURS = 48;
+export const OMS_V2_XP_OPEN_DIALOGUE = 100;
+
 export type OmsXpAwardReason =
     | 'battle_finish'
     | 'battle_win'
     | 'battle_judge'
-    | 'episode';
+    | 'episode'
+    | 'open_session'
+    | 'open_dialogue';
 
 export interface OmsXpLedgerDraft {
     userId: string;
@@ -16,6 +24,8 @@ export interface OmsXpLedgerDraft {
     reason: OmsXpAwardReason;
     battleId: number | null;
     episodeId: number | null;
+    openSessionId?: number | null;
+    openDialogueId?: number | null;
     idempotencyKey: string;
 }
 
@@ -33,6 +43,22 @@ export function battleJudgeXpKey(battleId: number, userId: string): string {
 
 export function episodeXpKey(episodeId: number, userId: string): string {
     return `episode:${episodeId}:${userId}`;
+}
+
+export function v2BattleWinXpKey(battleId: number, userId: string): string {
+    return `v2:battle:${battleId}:win:${userId}`;
+}
+
+export function v2SeasonJudgeBonusXpKey(seasonId: number, battleId: number, userId: string): string {
+    return `v2:season:${seasonId}:battle:${battleId}:judge:${userId}`;
+}
+
+export function v2OpenSessionXpKey(openSessionId: number, userId: string): string {
+    return `v2:open_session:${openSessionId}:${userId}`;
+}
+
+export function v2OpenDialogueXpKey(openDialogueId: number, userId: string): string {
+    return `v2:open_dialogue:${openDialogueId}:${userId}`;
 }
 
 function uniqueUserIds(userIds: string[]): string[] {
@@ -167,5 +193,111 @@ export function planEpisodeXp(input: EpisodeXpInput): OmsXpLedgerDraft[] {
         battleId: null,
         episodeId: input.episodeId,
         idempotencyKey: episodeXpKey(input.episodeId, userId),
+    }));
+}
+
+/**
+ * OMS v2 winner-takes-all battle XP:
+ * - winner receives +100 XP;
+ * - loser receives 0 XP;
+ * - judges receive 0 instant XP (batched at season end to preserve anonymity).
+ */
+export function planV2BattleWinnerXp(input: {
+    battleId: number;
+    seasonId: number;
+    winnerUserId: string | null | undefined;
+}): OmsXpLedgerDraft[] {
+    if (!input.winnerUserId) return [];
+    return [
+        {
+            userId: input.winnerUserId,
+            seasonId: input.seasonId,
+            amount: OMS_V2_XP_BATTLE_WIN,
+            reason: 'battle_win',
+            battleId: input.battleId,
+            episodeId: null,
+            openSessionId: null,
+            openDialogueId: null,
+            idempotencyKey: v2BattleWinXpKey(input.battleId, input.winnerUserId),
+        },
+    ];
+}
+
+/**
+ * OMS v2 end-of-season batched judge payout:
+ * Awards +30 XP per completed battle judged, deduplicated by (battleId, judgeUserId),
+ * so judge identity can never be inferred from live mid-season leaderboard jumps.
+ */
+export function planV2SeasonEndJudgeBatchXp(input: {
+    seasonId: number;
+    judgedBattles: Array<{ battleId: number; judgeUserId: string }>;
+}): OmsXpLedgerDraft[] {
+    const seen = new Set<string>();
+    const entries: OmsXpLedgerDraft[] = [];
+    for (const item of input.judgedBattles) {
+        if (!item.judgeUserId || !Number.isInteger(item.battleId) || item.battleId <= 0) continue;
+        const key = v2SeasonJudgeBonusXpKey(input.seasonId, item.battleId, item.judgeUserId);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        entries.push({
+            userId: item.judgeUserId,
+            seasonId: input.seasonId,
+            amount: OMS_V2_XP_JUDGE_SEASON_BONUS,
+            reason: 'battle_judge',
+            battleId: item.battleId,
+            episodeId: null,
+            openSessionId: null,
+            openDialogueId: null,
+            idempotencyKey: key,
+        });
+    }
+    return entries;
+}
+
+/**
+ * OMS v2 Open Session XP: sums anonymous member votes (0–20 XP each).
+ * Returns [] if totalPoints <= 0 so no zero-amount ledger noise is inserted.
+ */
+export function planV2OpenSessionXp(input: {
+    openSessionId: number;
+    seasonId: number;
+    presenterUserId: string | null | undefined;
+    totalPoints: number;
+}): OmsXpLedgerDraft[] {
+    const amount = Math.floor(Number(input.totalPoints));
+    if (!input.presenterUserId || !Number.isFinite(amount) || amount <= 0) return [];
+    return [
+        {
+            userId: input.presenterUserId,
+            seasonId: input.seasonId,
+            amount,
+            reason: 'open_session',
+            battleId: null,
+            episodeId: null,
+            openSessionId: input.openSessionId,
+            openDialogueId: null,
+            idempotencyKey: v2OpenSessionXpKey(input.openSessionId, input.presenterUserId),
+        },
+    ];
+}
+
+/**
+ * OMS v2 Open Dialogue XP: flat +100 XP per unique participant, no judge.
+ */
+export function planV2OpenDialogueXp(input: {
+    openDialogueId: number;
+    seasonId: number;
+    participantUserIds: string[];
+}): OmsXpLedgerDraft[] {
+    return uniqueUserIds(input.participantUserIds).map((userId) => ({
+        userId,
+        seasonId: input.seasonId,
+        amount: OMS_V2_XP_OPEN_DIALOGUE,
+        reason: 'open_dialogue',
+        battleId: null,
+        episodeId: null,
+        openSessionId: null,
+        openDialogueId: input.openDialogueId,
+        idempotencyKey: v2OpenDialogueXpKey(input.openDialogueId, userId),
     }));
 }

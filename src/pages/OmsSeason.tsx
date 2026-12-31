@@ -31,6 +31,7 @@ import {
     type OmsAdminUserInfo,
     type OmsBattleInfo,
     type OmsInviteDto,
+    type OmsLeaderboardRow,
     type OmsMyInviteDto,
     type OmsMyXpResponse,
     type OmsSeasonPayload,
@@ -48,6 +49,10 @@ import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { OmsSeasonTree } from '@/components/oms/OmsSeasonTree';
 import { OmsXpHistory } from '@/components/oms/OmsXpHistory';
 import { OmsNichePickerCard } from '@/components/oms/OmsNichePickerCard';
+import { OmsOpenSessionsPanel } from '@/components/oms/OmsOpenSessionsPanel';
+import { OmsOpenDialoguesPanel } from '@/components/oms/OmsOpenDialoguesPanel';
+import { OmsEventBreakdownDialog } from '@/components/oms/OmsEventBreakdownDialog';
+import { getClientPrizeBracketForRank } from '@/data/omsRewards';
 import {
     OmsV2AnnouncementModal,
     OmsV2GuideButton,
@@ -160,6 +165,8 @@ export default function OmsSeason() {
     const [omsInvites, setOmsInvites] = useState<OmsInviteDto[]>([]);
     const [myPendingInvites, setMyPendingInvites] = useState<OmsMyInviteDto[]>([]);
     const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
+    const [sessionLinkDraft, setSessionLinkDraft] = useState('');
+    const [breakdownRow, setBreakdownRow] = useState<OmsLeaderboardRow | null>(null);
     const [episodeForm, setEpisodeForm] = useState({
         memberAId: '',
         memberBId: '',
@@ -356,8 +363,10 @@ export default function OmsSeason() {
 
     const myJudging = useMemo(() => {
         if (!data || !currentUser?.memberId) return [];
-        return data.battles.filter((b) =>
-            b.judges.some((j) => j.judgeMemberId === currentUser.memberId)
+        return data.battles.filter(
+            (b) =>
+                b.isAssignedJudge ||
+                b.judges.some((j) => j.judgeMemberId === currentUser.memberId)
         );
     }, [data, currentUser?.memberId]);
 
@@ -367,8 +376,12 @@ export default function OmsSeason() {
         for (const b of data.battles) {
             if (b.status === 'completed' || b.status === 'forfeit') continue;
             const isPicker = b.topicPickerId === currentUser.memberId;
-            const isJudge = b.judges.some((j) => j.judgeMemberId === currentUser.memberId);
-            const hasScored = b.scores.some((s) => s.judgeMemberId === currentUser.memberId);
+            const isJudge =
+                Boolean(b.isAssignedJudge) ||
+                b.judges.some((j) => j.judgeMemberId === currentUser.memberId);
+            const hasScored = b.scores.some(
+                (s) => s.judgeMemberId === currentUser.memberId || (b.isAssignedJudge && s.judgeMemberId === 0)
+            );
 
             if (isPicker && (b.topicStatus === 'pending' || b.topicStatus === 'changes_requested')) {
                 items.push({
@@ -793,7 +806,13 @@ export default function OmsSeason() {
                         </span>
                         <span>
                             {activeSeason?.flowVersion === 2 ? 'Judge' : 'Judges'}:{' '}
-                            {battle.judges.map((j) => j.name).join(', ') || 'TBD'}
+                            {activeSeason?.flowVersion === 2
+                                ? battle.isAssignedJudge
+                                    ? 'You (Anonymous Judge)'
+                                    : battle.judges.length > 0 && isAdmin
+                                    ? battle.judges.map((j) => j.name).join(', ')
+                                    : 'Anonymous Judge'
+                                : battle.judges.map((j) => j.name).join(', ') || 'TBD'}
                         </span>
                         {activeSeason?.flowVersion === 2 && battle.matchTier && (
                             <span className="text-emerald-400/90">
@@ -875,10 +894,38 @@ export default function OmsSeason() {
     const modalIsJudge = Boolean(
         selectedBattle &&
             !modalIsParticipant &&
-            selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId)
+            (selectedBattle.isAssignedJudge ||
+                selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId))
     );
     const myBattleScore =
         selectedBattle?.scores.find((s) => s.judgeMemberId === currentUser?.memberId) ?? null;
+
+    useEffect(() => {
+        setSessionLinkDraft(selectedBattle?.sessionUrl ?? '');
+    }, [selectedBattle?.id, selectedBattle?.sessionUrl]);
+
+    const handleSaveSessionLink = async () => {
+        if (!selectedBattle) return;
+        const url = sessionLinkDraft.trim();
+        if (!url) {
+            toast.error('Please enter a valid live battle or recording link.');
+            return;
+        }
+        setBusy(true);
+        try {
+            const res = await omsApi.postBattleSessionLink(selectedBattle.id, url);
+            toast.success(
+                res.judgeNotified
+                    ? 'Link saved & anonymous judge notified! Remember to drop it in the OMS group too.'
+                    : 'Link saved! Remember to drop it in the OMS group too.'
+            );
+            await loadSeason(activeSeason?.id, true);
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : 'Failed to save battle link');
+        } finally {
+            setBusy(false);
+        }
+    };
 
     const forfeitTargetName = selectedBattle
         ? getParticipantName(
@@ -1172,6 +1219,22 @@ export default function OmsSeason() {
                             >
                                 All Fixtures ({data?.battles.length ?? 0})
                             </TabsTrigger>
+                            {activeSeason?.flowVersion === 2 && (
+                                <>
+                                    <TabsTrigger
+                                        value="sessions"
+                                        className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                    >
+                                        Open Sessions
+                                    </TabsTrigger>
+                                    <TabsTrigger
+                                        value="dialogues"
+                                        className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                    >
+                                        Open Dialogues
+                                    </TabsTrigger>
+                                </>
+                            )}
                             <TabsTrigger
                                 value="tree"
                                 className="data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
@@ -1344,6 +1407,29 @@ export default function OmsSeason() {
                             )}
                         </TabsContent>
 
+                        {activeSeason?.flowVersion === 2 && (
+                            <>
+                                <TabsContent value="sessions" className="space-y-6">
+                                    <OmsOpenSessionsPanel
+                                        seasonId={activeSeason.id}
+                                        sessions={data?.openSessions ?? []}
+                                        currentMemberId={currentUser?.memberId ?? null}
+                                        isAdmin={isAdmin}
+                                        onRefresh={() => void loadSeason(activeSeason.id, true)}
+                                    />
+                                </TabsContent>
+                                <TabsContent value="dialogues" className="space-y-6">
+                                    <OmsOpenDialoguesPanel
+                                        seasonId={activeSeason.id}
+                                        dialogues={data?.openDialogues ?? []}
+                                        currentMemberId={currentUser?.memberId ?? null}
+                                        isAdmin={isAdmin}
+                                        onRefresh={() => void loadSeason(activeSeason.id, true)}
+                                    />
+                                </TabsContent>
+                            </>
+                        )}
+
                         <TabsContent value="standings" className="space-y-6">
                             {isSeasonCompleted && data?.awards && (
                                 <section className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-zinc-950 to-emerald-500/5 p-5 space-y-4">
@@ -1485,54 +1571,117 @@ export default function OmsSeason() {
                                         <h2 className="font-semibold text-white">XP Leaderboard</h2>
                                     </div>
                                     <span className="text-xs text-zinc-500 line-clamp-2 sm:line-clamp-none">
-                                        Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over
+                                        {activeSeason?.flowVersion === 2
+                                            ? 'Battles: +100 winner-takes-all · Open Session: 0–20/member (48h) · Dialogue: +100 each · Judge bonus paid at Season end'
+                                            : 'Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over'}
                                     </span>
                                 </div>
+                                {data?.prizesFinalized === false && (
+                                    <div className="border-b border-amber-500/25 bg-amber-500/10 px-5 py-2.5 text-xs text-amber-200">
+                                        <strong className="text-amber-300">Prizes yet to be finalized</strong>{' '}
+                                        — rewards run by final position; tied members receive the same prize.
+                                    </div>
+                                )}
                                 <div className="overflow-x-auto">
                                     <table className="w-full text-left text-sm">
                                         <thead className="border-b border-primary/25 text-xs uppercase text-zinc-500">
                                             <tr>
-                                                <th className="px-5 py-3">Rank</th>
+                                                <th className="px-5 py-3">Pos</th>
                                                 <th className="px-5 py-3">Member</th>
-                                                <th className="px-5 py-3">XP Balance</th>
-                                                <th className="px-5 py-3">Wins</th>
-                                                <th className="px-5 py-3">Battles</th>
-                                                <th className="px-5 py-3">Judged</th>
-                                                <th className="px-5 py-3">Categories</th>
+                                                <th className="px-5 py-3">Points</th>
+                                                {activeSeason?.flowVersion === 2 ? (
+                                                    <>
+                                                        <th className="px-5 py-3">Battles</th>
+                                                        <th className="px-5 py-3">Session</th>
+                                                        <th className="px-5 py-3">Dialogue</th>
+                                                        <th className="px-5 py-3">Prize Tier</th>
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <th className="px-5 py-3">Wins</th>
+                                                        <th className="px-5 py-3">Battles</th>
+                                                        <th className="px-5 py-3">Judged</th>
+                                                        <th className="px-5 py-3">Categories</th>
+                                                    </>
+                                                )}
+                                                <th className="px-5 py-3 text-right">Details</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-zinc-800/70">
-                                            {(data?.leaderboard ?? []).map((row, idx) => (
-                                                <tr key={row.userId} className="hover:bg-black">
-                                                    <td className="px-5 py-3 font-mono text-zinc-400">#{idx + 1}</td>
-                                                    <td className="px-5 py-3 font-medium text-white">{row.name}</td>
-                                                    <td className="px-5 py-3 font-semibold text-emerald-400 tabular-nums">
-                                                        <div>{row.totalXp.toLocaleString()}</div>
-                                                        <div className="text-[11px] font-normal text-zinc-500">
-                                                            {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-5 py-3 text-zinc-300 tabular-nums">{row.wins}</td>
-                                                    <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                        {row.battlesCompleted}
-                                                    </td>
-                                                    <td className="px-5 py-3 text-zinc-300 tabular-nums">
-                                                        {row.judgedCount}
-                                                    </td>
-                                                    <td className="px-5 py-3">
-                                                        <Badge
-                                                            variant="outline"
-                                                            className={
-                                                                row.categoriesCovered.length >= 3
-                                                                    ? 'border-emerald-500/40 text-emerald-300'
-                                                                    : 'border-primary/30 text-zinc-400'
-                                                            }
-                                                        >
-                                                            {row.categoriesCovered.length}/3
-                                                        </Badge>
-                                                    </td>
-                                                </tr>
-                                            ))}
+                                            {(data?.leaderboard ?? []).map((row, idx) => {
+                                                const rank = row.rank ?? idx + 1;
+                                                return (
+                                                    <tr key={row.userId} className="hover:bg-black">
+                                                        <td className="px-5 py-3 font-mono text-zinc-300 whitespace-nowrap">
+                                                            #{rank}
+                                                            {row.tied ? (
+                                                                <span className="ml-1.5 text-[10px] text-amber-300">
+                                                                    Tied
+                                                                </span>
+                                                            ) : null}
+                                                        </td>
+                                                        <td className="px-5 py-3 font-medium text-white">
+                                                            {row.name}
+                                                        </td>
+                                                        <td className="px-5 py-3 font-semibold text-emerald-400 tabular-nums">
+                                                            <div>{row.totalXp.toLocaleString()}</div>
+                                                            <div className="text-[11px] font-normal text-zinc-500">
+                                                                {(row.seasonXp ?? row.totalXp).toLocaleString()} this season
+                                                            </div>
+                                                        </td>
+                                                        {activeSeason?.flowVersion === 2 ? (
+                                                            <>
+                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                                    {(row.battleXp ?? 0).toLocaleString()}
+                                                                </td>
+                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                                    {(row.openSessionXp ?? 0).toLocaleString()}
+                                                                </td>
+                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                                    {(row.openDialogueXp ?? 0).toLocaleString()}
+                                                                </td>
+                                                                <td className="px-5 py-3 text-xs text-zinc-300 whitespace-nowrap">
+                                                                    {getClientPrizeBracketForRank(rank)}
+                                                                </td>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                                    {row.wins}
+                                                                </td>
+                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                                    {row.battlesCompleted}
+                                                                </td>
+                                                                <td className="px-5 py-3 text-zinc-300 tabular-nums">
+                                                                    {row.judgedCount}
+                                                                </td>
+                                                                <td className="px-5 py-3">
+                                                                    <Badge
+                                                                        variant="outline"
+                                                                        className={
+                                                                            row.categoriesCovered.length >= 3
+                                                                                ? 'border-emerald-500/40 text-emerald-300'
+                                                                                : 'border-primary/30 text-zinc-400'
+                                                                        }
+                                                                    >
+                                                                        {row.categoriesCovered.length}/3
+                                                                    </Badge>
+                                                                </td>
+                                                            </>
+                                                        )}
+                                                        <td className="px-5 py-3 text-right">
+                                                            <Button
+                                                                size="sm"
+                                                                variant="outline"
+                                                                className="h-7 text-xs border-primary/30"
+                                                                onClick={() => setBreakdownRow(row)}
+                                                            >
+                                                                Breakdown
+                                                            </Button>
+                                                        </td>
+                                                    </tr>
+                                                );
+                                            })}
                                         </tbody>
                                     </table>
                                 </div>
@@ -1628,9 +1777,17 @@ export default function OmsSeason() {
                                     {selectedBattle.memberB?.displayName ?? 'Member B'}
                                 </DialogTitle>
                                 <DialogDescription className="text-zinc-400">
-                                    Battle #{selectedBattle.id} · Topic Picker:{' '}
-                                    {selectedBattle.topicPicker?.displayName ?? 'TBD'} · Judges:{' '}
-                                    {selectedBattle.judges.map((j) => j.name).join(', ') || 'TBD'}
+                                    Battle #{selectedBattle.id} ·{' '}
+                                    {activeSeason?.flowVersion === 2 ? 'Challenger' : 'Topic Picker'}:{' '}
+                                    {selectedBattle.topicPicker?.displayName ?? 'TBD'} ·{' '}
+                                    {activeSeason?.flowVersion === 2 ? 'Judge' : 'Judges'}:{' '}
+                                    {activeSeason?.flowVersion === 2
+                                        ? selectedBattle.isAssignedJudge
+                                            ? 'You (Anonymous Judge)'
+                                            : selectedBattle.judges.length > 0 && isAdmin
+                                            ? selectedBattle.judges.map((j) => j.name).join(', ')
+                                            : 'Anonymous Judge'
+                                        : selectedBattle.judges.map((j) => j.name).join(', ') || 'TBD'}
                                 </DialogDescription>
                             </DialogHeader>
 
@@ -1641,6 +1798,68 @@ export default function OmsSeason() {
                                             Battle Topic
                                         </div>
                                         <div className="text-zinc-100">{selectedBattle.topic}</div>
+                                    </div>
+                                )}
+
+                                {(selectedBattle.sessionUrl || modalIsParticipant || isAdmin) && (
+                                    <div className="rounded-lg border border-primary/25 bg-zinc-950/70 p-3.5 space-y-2.5">
+                                        <div className="text-[11px] uppercase tracking-wider text-zinc-400">
+                                            Live Session / Recording Link
+                                        </div>
+                                        {selectedBattle.sessionUrl && (
+                                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                                                <a
+                                                    href={selectedBattle.sessionUrl}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="text-emerald-400 underline break-all"
+                                                >
+                                                    {selectedBattle.sessionUrl}
+                                                </a>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 text-[11px]"
+                                                    onClick={() => {
+                                                        void navigator.clipboard?.writeText(
+                                                            selectedBattle.sessionUrl!
+                                                        );
+                                                        toast.success(
+                                                            'Copied! Drop this link in the OMS group too.'
+                                                        );
+                                                    }}
+                                                >
+                                                    Copy for Group
+                                                </Button>
+                                            </div>
+                                        )}
+                                        {(modalIsParticipant || isAdmin) &&
+                                            selectedBattle.status === 'scheduled' && (
+                                                <div className="space-y-2">
+                                                    <div className="flex gap-2">
+                                                        <Input
+                                                            placeholder="Paste live call / recording URL (https://...)"
+                                                            value={sessionLinkDraft}
+                                                            onChange={(e) =>
+                                                                setSessionLinkDraft(e.target.value)
+                                                            }
+                                                            className="bg-black border-primary/25 h-9 text-xs"
+                                                        />
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            disabled={busy}
+                                                            onClick={handleSaveSessionLink}
+                                                        >
+                                                            Notify Judge
+                                                        </Button>
+                                                    </div>
+                                                    <p className="text-[11px] text-zinc-400">
+                                                        Your anonymous judge is emailed immediately — please drop the link in the OMS group too so anyone can join.
+                                                    </p>
+                                                </div>
+                                            )}
                                     </div>
                                 )}
 
@@ -1908,9 +2127,16 @@ export default function OmsSeason() {
                                             {modalIsJudge && (
                                                 <div className="space-y-2.5">
                                                     <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                                                        Judge Scoring (0–100)
+                                                        {activeSeason?.flowVersion === 2
+                                                            ? 'Anonymous Judge Scoring (0–100 · Winner Takes All +100 XP · Irreversible)'
+                                                            : 'Judge Scoring (0–100)'}
                                                     </h3>
-                                                    {selectedBattle.scores.length > 0 && (
+                                                    {activeSeason?.flowVersion === 2 && (
+                                                        <p className="text-[11px] text-amber-300/90">
+                                                            Scores cannot tie or be reversed once submitted. Your +30 XP judging bonus is credited in a batch with all judges at the end of the Season.
+                                                        </p>
+                                                    )}
+                                                    {selectedBattle.scores.length > 0 && activeSeason?.flowVersion !== 2 && (
                                                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-black px-3 py-2 text-xs text-zinc-400">
                                                             <span>
                                                                 Judge scores submitted:{' '}
@@ -2115,6 +2341,14 @@ export default function OmsSeason() {
                     )}
                 </DialogContent>
             </Dialog>
+
+            <OmsEventBreakdownDialog
+                open={breakdownRow !== null}
+                onOpenChange={(open) => {
+                    if (!open) setBreakdownRow(null);
+                }}
+                row={breakdownRow}
+            />
 
             <OmsV2AnnouncementModal
                 userId={authSession?.user?.id ?? currentUser?.id}

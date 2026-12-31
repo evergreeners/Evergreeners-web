@@ -13,6 +13,112 @@ export const OMS_REWARD_AVAILABILITIES = ['available', 'limited', 'coming_soon']
 
 export type OmsRewardAvailability = (typeof OMS_REWARD_AVAILABILITIES)[number];
 
+export interface OmsPositionTierPreset {
+    id: string;
+    label: string;
+    positionMin: number;
+    positionMax: number | null;
+}
+
+export const OMS_POSITION_TIER_PRESETS: ReadonlyArray<OmsPositionTierPreset> = [
+    { id: 'pos-1', label: '1st Place', positionMin: 1, positionMax: 1 },
+    { id: 'pos-2', label: '2nd Place', positionMin: 2, positionMax: 2 },
+    { id: 'pos-3', label: '3rd Place', positionMin: 3, positionMax: 3 },
+    { id: 'pos-4-6', label: '4th – 6th Place', positionMin: 4, positionMax: 6 },
+    { id: 'pos-7-plus', label: 'All Finishers (7th+)', positionMin: 7, positionMax: null },
+];
+
+export interface ResolvedRewardPosition {
+    positionMin: number;
+    positionMax: number | null;
+    positionLabel: string;
+}
+
+function ordinal(n: number): string {
+    const mod100 = n % 100;
+    if (mod100 >= 11 && mod100 <= 13) return `${n}th`;
+    const mod10 = n % 10;
+    if (mod10 === 1) return `${n}st`;
+    if (mod10 === 2) return `${n}nd`;
+    if (mod10 === 3) return `${n}rd`;
+    return `${n}th`;
+}
+
+export function formatPositionRange(positionMin: number, positionMax: number | null | undefined): string {
+    if (positionMax === null || positionMax === undefined) {
+        return `All Finishers (${ordinal(positionMin)}+)`;
+    }
+    if (positionMin === positionMax) {
+        return `${ordinal(positionMin)} Place`;
+    }
+    return `${ordinal(positionMin)} – ${ordinal(positionMax)} Place`;
+}
+
+export function resolveRewardPosition(item: {
+    category: string;
+    pointsCost: number;
+    positionMin?: number | null;
+    positionMax?: number | null;
+    positionLabel?: string | null;
+}): ResolvedRewardPosition {
+    if (typeof item.positionMin === 'number' && Number.isInteger(item.positionMin) && item.positionMin >= 1) {
+        const positionMax =
+            typeof item.positionMax === 'number' &&
+            Number.isInteger(item.positionMax) &&
+            item.positionMax >= item.positionMin
+                ? item.positionMax
+                : null;
+        const positionLabel =
+            typeof item.positionLabel === 'string' && item.positionLabel.trim().length > 0
+                ? item.positionLabel.trim().slice(0, 60)
+                : formatPositionRange(item.positionMin, positionMax);
+        return { positionMin: item.positionMin, positionMax, positionLabel };
+    }
+
+    if (item.category === 'premium') {
+        if (item.pointsCost >= 1800) {
+            return { positionMin: 1, positionMax: 1, positionLabel: '1st Place' };
+        }
+        if (item.pointsCost >= 1200) {
+            return { positionMin: 2, positionMax: 2, positionLabel: '2nd Place' };
+        }
+        return { positionMin: 3, positionMax: 3, positionLabel: '3rd Place' };
+    }
+    if (item.category === 'mid') {
+        return { positionMin: 4, positionMax: 6, positionLabel: '4th – 6th Place' };
+    }
+    return { positionMin: 7, positionMax: null, positionLabel: 'All Finishers (7th+)' };
+}
+
+export function getPrizeTierForRank<
+    T extends {
+        name: string;
+        category: string;
+        pointsCost: number;
+        positionMin?: number | null;
+        positionMax?: number | null;
+        positionLabel?: string | null;
+    }
+>(rank: number, items: ReadonlyArray<T>): { positionLabel: string; prizeNames: string[] } {
+    const safeRank = Math.max(1, Math.floor(rank));
+    const matches = items
+        .map((item) => ({ item, pos: resolveRewardPosition(item) }))
+        .filter(({ pos }) => safeRank >= pos.positionMin && (pos.positionMax === null || safeRank <= pos.positionMax));
+
+    if (matches.length === 0) {
+        const preset =
+            OMS_POSITION_TIER_PRESETS.find(
+                (p) => safeRank >= p.positionMin && (p.positionMax === null || safeRank <= p.positionMax)
+            ) ?? OMS_POSITION_TIER_PRESETS[OMS_POSITION_TIER_PRESETS.length - 1];
+        return { positionLabel: preset.label, prizeNames: [] };
+    }
+
+    return {
+        positionLabel: matches[0].pos.positionLabel,
+        prizeNames: matches.map((m) => m.item.name),
+    };
+}
+
 export interface ParsedCreateRewardInput {
     id?: string;
     name: string;
@@ -25,6 +131,9 @@ export interface ParsedCreateRewardInput {
     featured: boolean;
     spec: string | null;
     sortOrder?: number;
+    positionMin?: number | null;
+    positionMax?: number | null;
+    positionLabel?: string | null;
 }
 
 export interface ParsedUpdateRewardInput {
@@ -38,6 +147,9 @@ export interface ParsedUpdateRewardInput {
     featured?: boolean;
     spec?: string | null;
     sortOrder?: number;
+    positionMin?: number | null;
+    positionMax?: number | null;
+    positionLabel?: string | null;
 }
 
 export type ParseResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -148,6 +260,41 @@ export function parseCreateRewardInput(raw: unknown): ParseResult<ParsedCreateRe
         sortOrder = parsedSort;
     }
 
+    let positionMin: number | null | undefined;
+    let positionMax: number | null | undefined;
+    let positionLabel: string | null | undefined;
+    if (body.positionMin !== undefined) {
+        if (body.positionMin === null || body.positionMin === '') {
+            positionMin = null;
+        } else {
+            const pMin = Number(body.positionMin);
+            if (!Number.isInteger(pMin) || pMin < 1 || pMin > 1000) {
+                return { ok: false, error: 'positionMin must be a positive integer.' };
+            }
+            positionMin = pMin;
+        }
+    }
+    if (body.positionMax !== undefined) {
+        if (body.positionMax === null || body.positionMax === '') {
+            positionMax = null;
+        } else {
+            const pMax = Number(body.positionMax);
+            if (!Number.isInteger(pMax) || pMax < 1 || pMax > 1000) {
+                return { ok: false, error: 'positionMax must be a positive integer.' };
+            }
+            positionMax = pMax;
+        }
+    }
+    if (typeof positionMin === 'number' && typeof positionMax === 'number' && positionMax < positionMin) {
+        return { ok: false, error: 'positionMax must be greater than or equal to positionMin.' };
+    }
+    if (body.positionLabel !== undefined) {
+        positionLabel =
+            typeof body.positionLabel === 'string' && body.positionLabel.trim()
+                ? body.positionLabel.trim().slice(0, 60)
+                : null;
+    }
+
     let id: string | undefined;
     if (typeof body.id === 'string' && body.id.trim()) {
         const cleaned = body.id.trim().toLowerCase();
@@ -174,6 +321,9 @@ export function parseCreateRewardInput(raw: unknown): ParseResult<ParsedCreateRe
             featured,
             spec,
             ...(sortOrder !== undefined ? { sortOrder } : {}),
+            ...(positionMin !== undefined ? { positionMin } : {}),
+            ...(positionMax !== undefined ? { positionMax } : {}),
+            ...(positionLabel !== undefined ? { positionLabel } : {}),
         },
     };
 }
@@ -271,6 +421,45 @@ export function parseUpdateRewardInput(raw: unknown): ParseResult<ParsedUpdateRe
             return { ok: false, error: 'sortOrder must be an integer.' };
         }
         updates.sortOrder = sortOrder;
+    }
+
+    if (body.positionMin !== undefined) {
+        if (body.positionMin === null || body.positionMin === '') {
+            updates.positionMin = null;
+        } else {
+            const pMin = Number(body.positionMin);
+            if (!Number.isInteger(pMin) || pMin < 1 || pMin > 1000) {
+                return { ok: false, error: 'positionMin must be a positive integer.' };
+            }
+            updates.positionMin = pMin;
+        }
+    }
+
+    if (body.positionMax !== undefined) {
+        if (body.positionMax === null || body.positionMax === '') {
+            updates.positionMax = null;
+        } else {
+            const pMax = Number(body.positionMax);
+            if (!Number.isInteger(pMax) || pMax < 1 || pMax > 1000) {
+                return { ok: false, error: 'positionMax must be a positive integer.' };
+            }
+            updates.positionMax = pMax;
+        }
+    }
+
+    if (
+        typeof updates.positionMin === 'number' &&
+        typeof updates.positionMax === 'number' &&
+        updates.positionMax < updates.positionMin
+    ) {
+        return { ok: false, error: 'positionMax must be greater than or equal to positionMin.' };
+    }
+
+    if (body.positionLabel !== undefined) {
+        updates.positionLabel =
+            typeof body.positionLabel === 'string' && body.positionLabel.trim()
+                ? body.positionLabel.trim().slice(0, 60)
+                : null;
     }
 
     if (Object.keys(updates).length === 0) {
