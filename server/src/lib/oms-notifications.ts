@@ -49,8 +49,12 @@ function truncateText(text: string, maxLength: number): string {
     return `${trimmed.slice(0, maxLength - 1).trimEnd()}…`;
 }
 
+function hasValidEmail(user: OmsNotifiableUser): user is OmsNotifiableUser & { email: string } {
+    return typeof user.email === 'string' && user.email.trim().length > 0;
+}
+
 function shouldEmailUser(user: OmsNotifiableUser): user is OmsNotifiableUser & { email: string } {
-    return typeof user.email === 'string' && user.email.trim().length > 0 && user.emailNotifications === true;
+    return hasValidEmail(user) && user.emailNotifications === true;
 }
 
 export function createOmsNotifier(deps: OmsNotificationDeps) {
@@ -76,7 +80,8 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
 
     async function fanOutEmails(
         userIds: string[],
-        sendForUser: (user: OmsNotifiableUser & { email: string }) => Promise<unknown>
+        sendForUser: (user: OmsNotifiableUser & { email: string }) => Promise<unknown>,
+        options?: { forceEmail?: boolean }
     ): Promise<void> {
         const recipients = uniqueIds(userIds);
         if (recipients.length === 0) return;
@@ -89,7 +94,9 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             return;
         }
 
-        const optedIn = users.filter(shouldEmailUser);
+        const optedIn = options?.forceEmail
+            ? users.filter(hasValidEmail)
+            : users.filter(shouldEmailUser);
         if (optedIn.length === 0) return;
 
         await Promise.allSettled(
@@ -141,15 +148,18 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                 link: '/oms/season',
             });
 
-            await fanOutEmails(params.judgeUserIds, (user) =>
-                deps.emails.sendTopicSubmitted({
-                    to: user.email,
-                    name: user.name || user.username || 'there',
-                    topic: params.topic,
-                    categoryLabel,
-                    submittedBy: params.submittedByName,
-                    seasonUrl,
-                })
+            await fanOutEmails(
+                params.judgeUserIds,
+                (user) =>
+                    deps.emails.sendTopicSubmitted({
+                        to: user.email,
+                        name: user.name || user.username || 'there',
+                        topic: params.topic,
+                        categoryLabel,
+                        submittedBy: params.submittedByName,
+                        seasonUrl,
+                    }),
+                { forceEmail: true }
             );
         },
 
@@ -312,17 +322,20 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             });
 
             if (deps.emails.sendJudgeBattleScheduled) {
-                await fanOutEmails([params.judgeUserId], (user) =>
-                    deps.emails.sendJudgeBattleScheduled!({
-                        to: user.email,
-                        name: user.name || user.username || 'there',
-                        challengerName: params.challengerName,
-                        hostName: params.hostName,
-                        topic: params.topic,
-                        nicheLabel: params.nicheLabel,
-                        scheduledAtLabel: params.scheduledAtLabel,
-                        seasonUrl,
-                    })
+                await fanOutEmails(
+                    [params.judgeUserId],
+                    (user) =>
+                        deps.emails.sendJudgeBattleScheduled!({
+                            to: user.email,
+                            name: user.name || user.username || 'there',
+                            challengerName: params.challengerName,
+                            hostName: params.hostName,
+                            topic: params.topic,
+                            nicheLabel: params.nicheLabel,
+                            scheduledAtLabel: params.scheduledAtLabel,
+                            seasonUrl,
+                        }),
+                    { forceEmail: true }
                 );
             }
         },
@@ -342,16 +355,19 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             });
 
             if (deps.emails.sendJudgeBattleLink) {
-                await fanOutEmails([params.judgeUserId], (user) =>
-                    deps.emails.sendJudgeBattleLink!({
-                        to: user.email,
-                        name: user.name || user.username || 'there',
-                        challengerName: params.challengerName,
-                        hostName: params.hostName,
-                        topic: params.topic,
-                        sessionUrl: params.sessionUrl,
-                        seasonUrl,
-                    })
+                await fanOutEmails(
+                    [params.judgeUserId],
+                    (user) =>
+                        deps.emails.sendJudgeBattleLink!({
+                            to: user.email,
+                            name: user.name || user.username || 'there',
+                            challengerName: params.challengerName,
+                            hostName: params.hostName,
+                            topic: params.topic,
+                            sessionUrl: params.sessionUrl,
+                            seasonUrl,
+                        }),
+                    { forceEmail: true }
                 );
             }
         },

@@ -4091,14 +4091,18 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 id: schema.omsBattles.id,
                 seasonId: schema.omsBattles.seasonId,
                 seasonStatus: schema.omsSeasons.status,
+                flowVersion: schema.omsSeasons.flowVersion,
                 status: schema.omsBattles.status,
                 topic: schema.omsBattles.topic,
-                memberAId: schema.omsPairings.memberAId,
-                memberBId: schema.omsPairings.memberBId,
+                challengerMemberId: schema.omsBattles.challengerMemberId,
+                hostMemberId: schema.omsBattles.hostMemberId,
+                judgeMemberId: schema.omsBattles.judgeMemberId,
+                pairingMemberAId: schema.omsPairings.memberAId,
+                pairingMemberBId: schema.omsPairings.memberBId,
             })
             .from(schema.omsBattles)
             .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
-            .innerJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
+            .leftJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
             .where(eq(schema.omsBattles.id, battleId))
             .limit(1);
 
@@ -4109,27 +4113,37 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const stateError = getBattleForfeitStateError(battle.status);
         if (stateError) return reply.code(400).send({ error: stateError });
 
-        const judges = await db
-            .select({ userId: schema.omsMembers.userId })
-            .from(schema.omsJudgeAssignments)
-            .innerJoin(
-                schema.omsMembers,
-                eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
-            )
-            .where(eq(schema.omsJudgeAssignments.battleId, battleId));
+        const memberAId = battle.pairingMemberAId ?? battle.challengerMemberId;
+        const memberBId = battle.pairingMemberBId ?? battle.hostMemberId;
+        if (!memberAId || !memberBId) {
+            return reply.code(400).send({ error: 'Battle is missing participant assignments.' });
+        }
 
-        const isJudge = judges.some((j) => j.userId === user.id);
-        if (!isJudge && user.role !== 'admin') {
+        const [legacyJudges, v2JudgeRows] = await Promise.all([
+            db
+                .select({ userId: schema.omsMembers.userId })
+                .from(schema.omsJudgeAssignments)
+                .innerJoin(
+                    schema.omsMembers,
+                    eq(schema.omsJudgeAssignments.judgeMemberId, schema.omsMembers.id)
+                )
+                .where(eq(schema.omsJudgeAssignments.battleId, battleId)),
+            battle.judgeMemberId
+                ? db
+                      .select({ userId: schema.omsMembers.userId })
+                      .from(schema.omsMembers)
+                      .where(eq(schema.omsMembers.id, battle.judgeMemberId))
+                : Promise.resolve([]),
+        ]);
+
+        const isJudge = [...legacyJudges, ...v2JudgeRows].some((j) => j.userId === user.id);
+        if (!isJudge && !isOmsAdminUser(user)) {
             return reply
                 .code(403)
                 .send({ error: 'Only an assigned judge or admin can record a forfeit.' });
         }
 
-        const outcome = resolveForfeitOutcome(
-            battle.memberAId,
-            battle.memberBId,
-            body.forfeitMemberId
-        );
+        const outcome = resolveForfeitOutcome(memberAId, memberBId, body.forfeitMemberId);
         if (!outcome.ok) {
             return reply.code(400).send({ error: outcome.error });
         }
@@ -4141,7 +4155,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 displayName: schema.omsMembers.displayName,
             })
             .from(schema.omsMembers)
-            .where(inArray(schema.omsMembers.id, [battle.memberAId, battle.memberBId]));
+            .where(inArray(schema.omsMembers.id, [memberAId, memberBId]));
         const participantById = new Map(participants.map((p) => [p.id, p]));
         const winnerMember = participantById.get(outcome.winnerMemberId);
         const forfeitedMember = participantById.get(outcome.forfeitedByMemberId);
@@ -4168,14 +4182,24 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     forfeitedByMemberId: outcome.forfeitedByMemberId,
                     winnerMemberId: outcome.winnerMemberId,
                     completedAt: new Date(),
+                    ...(battle.flowVersion === 2
+                        ? { verificationStatus: 'verified', verifiedAt: new Date() }
+                        : {}),
                 })
                 .where(eq(schema.omsBattles.id, battleId));
 
-            const xpEntries = planForfeitBattleXp({
-                battleId,
-                seasonId: battle.seasonId,
-                winnerUserId: winnerMember?.userId,
-            });
+            const xpEntries =
+                battle.flowVersion === 2
+                    ? planV2BattleWinnerXp({
+                          battleId,
+                          seasonId: battle.seasonId,
+                          winnerUserId: winnerMember?.userId,
+                      })
+                    : planForfeitBattleXp({
+                          battleId,
+                          seasonId: battle.seasonId,
+                          winnerUserId: winnerMember?.userId,
+                      });
             if (xpEntries.length > 0) {
                 await tx
                     .insert(schema.omsXpEntries)
@@ -4191,8 +4215,8 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
 
         try {
-            const memberA = participantById.get(battle.memberAId);
-            const memberB = participantById.get(battle.memberBId);
+            const memberA = participantById.get(memberAId);
+            const memberB = participantById.get(memberBId);
             await omsNotifier.notifyBattleForfeit({
                 topic: battle.topic,
                 memberAName: memberA?.displayName ?? 'Challenger A',
@@ -4205,6 +4229,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             console.error('Failed to send battle forfeit notifications:', err);
         }
 
+        broadcastOmsUpdate('battle-forfeit');
         return reply.send({
             ok: true,
             status: 'forfeit',

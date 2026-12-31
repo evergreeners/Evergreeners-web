@@ -36,29 +36,46 @@ describe('OMS Focus & Sub-Niche taxonomy', () => {
         assert.equal(isValidSubNicheForFocus('tech_innovation', 'finance_economics'), false);
     });
 
-    it('parseMemberNicheChoices sorts valid 1-3 choices and rejects invalid inputs', () => {
+    it('parseMemberNicheChoices sorts valid 1-10 choices and rejects invalid inputs', () => {
         const ok = parseMemberNicheChoices([
-            { focusId: 'business_entrepreneurship', subNicheId: 'startups_strategy', priority: 3 },
+            { focusId: 'business_entrepreneurship', subNicheId: 'startups_strategy', priority: 5 },
             { focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 1 },
             { focusId: 'tech_innovation', subNicheId: 'ai_data', priority: 2 },
+            { focusId: 'tech_innovation', subNicheId: 'security', priority: 3 },
+            { focusId: 'culture_creativity', subNicheId: 'design_visual_arts', priority: 4 },
         ]);
         assert.equal(ok.ok, true);
         if (ok.ok) {
             assert.deepEqual(
                 ok.choices.map((c) => c.priority),
-                [1, 2, 3]
+                [1, 2, 3, 4, 5]
             );
             assert.equal(ok.choices[0].subNicheId, 'backend_systems');
         }
 
         assert.equal(parseMemberNicheChoices([]).ok, false);
         assert.equal(parseMemberNicheChoices('nope').ok, false);
+        // Priority out of bounds (> 10)
+        assert.equal(
+            parseMemberNicheChoices([
+                { focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 11 },
+            ]).ok,
+            false
+        );
+        // More than 10 choices
         assert.equal(
             parseMemberNicheChoices([
                 { focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 1 },
                 { focusId: 'tech_innovation', subNicheId: 'frontend_ui', priority: 2 },
                 { focusId: 'tech_innovation', subNicheId: 'mobile', priority: 3 },
-                { focusId: 'tech_innovation', subNicheId: 'ai_data', priority: 3 },
+                { focusId: 'tech_innovation', subNicheId: 'ai_data', priority: 4 },
+                { focusId: 'tech_innovation', subNicheId: 'devops_cloud', priority: 5 },
+                { focusId: 'tech_innovation', subNicheId: 'security', priority: 6 },
+                { focusId: 'business_entrepreneurship', subNicheId: 'startups_strategy', priority: 7 },
+                { focusId: 'business_entrepreneurship', subNicheId: 'product_management', priority: 8 },
+                { focusId: 'business_entrepreneurship', subNicheId: 'marketing_growth', priority: 9 },
+                { focusId: 'business_entrepreneurship', subNicheId: 'finance_economics', priority: 10 },
+                { focusId: 'culture_creativity', subNicheId: 'media_film', priority: 11 },
             ]).ok,
             false
         );

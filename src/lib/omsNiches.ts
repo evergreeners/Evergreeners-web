@@ -9,10 +9,12 @@ export interface OmsFocusDefinition {
     subNiches: ReadonlyArray<OmsSubNicheDefinition>;
 }
 
+export const OMS_MAX_NICHE_PRIORITIES = 10;
+
 export interface OmsNicheChoice {
     focusId: string;
     subNicheId: string;
-    priority: 1 | 2 | 3;
+    priority: number;
 }
 
 export type OmsMatchTier = 'sub_niche' | 'focus' | 'manual_override';

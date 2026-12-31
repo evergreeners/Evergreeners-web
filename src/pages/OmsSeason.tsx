@@ -80,6 +80,16 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 function getBattleDisplayStatus(battle: OmsBattleInfo): {
     key: string;
@@ -167,6 +177,7 @@ export default function OmsSeason() {
     const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
     const [sessionLinkDraft, setSessionLinkDraft] = useState('');
     const [breakdownRow, setBreakdownRow] = useState<OmsLeaderboardRow | null>(null);
+    const [confirmV2ScoreOpen, setConfirmV2ScoreOpen] = useState(false);
     const [episodeForm, setEpisodeForm] = useState({
         memberAId: '',
         memberBId: '',
@@ -2197,11 +2208,19 @@ export default function OmsSeason() {
                                                         <Button
                                                             size="sm"
                                                             disabled={busy}
-                                                            onClick={handleSubmitScore}
+                                                            onClick={() => {
+                                                                if (activeSeason?.flowVersion === 2) {
+                                                                    setConfirmV2ScoreOpen(true);
+                                                                } else {
+                                                                    void handleSubmitScore();
+                                                                }
+                                                            }}
                                                             className="bg-emerald-500 text-black hover:bg-emerald-400"
                                                         >
                                                             <Gavel className="h-3.5 w-3.5 mr-1.5" />
-                                                            {myBattleScore
+                                                            {activeSeason?.flowVersion === 2
+                                                                ? 'Submit Final Winner Score'
+                                                                : myBattleScore
                                                                 ? 'Update Judge Score'
                                                                 : 'Save Judge Score'}
                                                         </Button>
@@ -2341,6 +2360,32 @@ export default function OmsSeason() {
                     )}
                 </DialogContent>
             </Dialog>
+
+            <AlertDialog open={confirmV2ScoreOpen} onOpenChange={setConfirmV2ScoreOpen}>
+                <AlertDialogContent className="bg-zinc-950 border-primary/25 text-zinc-100">
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Confirm final battle result?</AlertDialogTitle>
+                        <AlertDialogDescription className="text-zinc-400">
+                            {selectedBattle
+                                ? `${selectedBattle.memberA?.displayName ?? 'Challenger'}: ${scoreForm.scoreA || '—'} · ${selectedBattle.memberB?.displayName ?? 'Host'}: ${scoreForm.scoreB || '—'}. Winner takes all (+100 XP). This result is final and cannot be reversed.`
+                                : 'This result is final and cannot be reversed.'}
+                        </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel className="border-white/15 bg-transparent text-zinc-200 hover:bg-white/10">
+                            Cancel
+                        </AlertDialogCancel>
+                        <AlertDialogAction
+                            onClick={() => {
+                                setConfirmV2ScoreOpen(false);
+                                void handleSubmitScore();
+                            }}
+                        >
+                            Submit Final Result
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
 
             <OmsEventBreakdownDialog
                 open={breakdownRow !== null}
