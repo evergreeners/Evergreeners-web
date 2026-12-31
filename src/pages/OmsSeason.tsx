@@ -1114,9 +1114,9 @@ export default function OmsSeason() {
                                         Sign In with Evergreeners
                                     </Button>
                                 </Link>
-                                <Link to="/oms/help">
+                                <Link to={getOmsRoutePath('/oms')}>
                                     <Button variant="outline" className="border-primary/25 font-semibold">
-                                        How OMS Works
+                                        About OMS
                                     </Button>
                                 </Link>
                             </div>

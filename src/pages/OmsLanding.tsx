@@ -1,172 +1,112 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import {
     ArrowRight,
     BookOpen,
-    CheckCircle2,
+    Calendar,
+    Check,
     Compass,
-    Gift,
+    Fingerprint,
     Layers,
-    Lock,
     MessageSquare,
     ShieldCheck,
-    Sparkles,
     Swords,
-    Trophy,
+    Users,
+    X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
-import {
-    OmsV2AnnouncementModal,
-    OmsV2GuideButton,
-} from '@/components/oms/OmsV2AnnouncementModal';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CosmicButton } from '@/components/ui/cosmic-button';
 import { useSession } from '@/lib/auth-client';
-import { omsApi, type OmsMyInviteDto, type OmsSeasonPayload } from '@/lib/omsApi';
-import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
-import { OMS_FOCUS_CATALOGUE } from '@/lib/omsNiches';
+import {
+    omsApi,
+    type OmsMyInviteDto,
+    type OmsPublicLeaderboardPayload,
+    type OmsSeasonPayload,
+} from '@/lib/omsApi';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
-import { getOmsRoutePath } from '@/lib/omsSubdomain';
+import { getMainSiteUrl, getOmsRoutePath } from '@/lib/omsSubdomain';
 import { cn } from '@/lib/utils';
 
-const OmsWinterCanvas = lazy(() =>
-    import('@/components/oms/OmsWinterCanvas').then((m) => ({ default: m.OmsWinterCanvas }))
-);
-
-const SEASON_STAGES = [
+const AREAS_OF_INQUIRY = [
     {
-        step: 'Stage 1',
-        window: 'Months 1–2',
-        title: 'Battles',
-        summary:
-            'Every member fights 8 niche-matched battles: 4 as Challenger (picking the topic inside the shared niche) and 4 as Host (defending).',
-        detail: 'Scored by 1 single non-participating Judge. No rigid deadline — participants choose their own date within the Season timeframe.',
-        icon: Swords,
-        borderClass: 'border-amber-500/30 hover:border-amber-400/50',
-        glowClass: 'from-amber-500/15 via-orange-500/5 to-transparent',
-        pillClass: 'border-amber-500/35 bg-amber-500/10 text-amber-300',
-        iconClass: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        title: 'Tech & Innovation',
+        note: 'Engineering, AI, systems, and product craft',
     },
     {
-        step: 'Stage 2',
-        window: 'Month 3',
-        title: 'Open Session',
-        summary:
-            'Every member teaches the entire circle something from their discipline or chosen topic during the third month.',
-        detail: 'Pick your preferred session day, share slides or a recording link if you wish, and earn points after admin check.',
-        icon: BookOpen,
-        borderClass: 'border-sky-500/30 hover:border-sky-400/50',
-        glowClass: 'from-sky-500/15 via-cyan-500/5 to-transparent',
-        pillClass: 'border-sky-500/35 bg-sky-500/10 text-sky-300',
-        iconClass: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+        title: 'Business & Entrepreneurship',
+        note: 'Markets, strategy, startups, and execution',
     },
     {
-        step: 'Stage 3',
-        window: 'Month 4',
-        title: 'Open Dialogue',
-        summary:
-            'The system auto-pairs everyone (creating one trio if the roster is odd) for a free-form talk, debate, or podcast.',
-        detail: 'Upload the discussion link in the app. Everyone who participates and clears admin verification earns points.',
-        icon: MessageSquare,
-        borderClass: 'border-violet-500/30 hover:border-violet-400/50',
-        glowClass: 'from-violet-500/15 via-fuchsia-500/5 to-transparent',
-        pillClass: 'border-violet-500/35 bg-violet-500/10 text-violet-300',
-        iconClass: 'bg-violet-500/15 text-violet-300 border-violet-500/30',
+        title: 'Knowledge & Current Affairs',
+        note: 'History, policy, economics, and world events',
+    },
+    {
+        title: 'Psychology & Relationships',
+        note: 'Behavior, communication, and human dynamics',
+    },
+    {
+        title: 'Personal Development & Lifestyle',
+        note: 'Habits, health, focus, and longevity',
+    },
+    {
+        title: 'Culture & Creativity',
+        note: 'Design, media, writing, and art',
     },
 ] as const;
 
-const MATCHING_TIERS = [
-    {
-        rank: 'Tier 1',
-        title: 'Exact Sub-Niche Overlap',
-        description:
-            'Members sharing the exact same Sub-Niche (ranked #1 to #3) are paired first so battles stay deep and fair.',
-        badgeClass: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
-    },
-    {
-        rank: 'Tier 2',
-        title: 'Shared Parent Focus Fallback',
-        description:
-            'When a Sub-Niche pool is small, the matcher pairs members within the same parent Focus discipline.',
-        badgeClass: 'border-sky-500/35 bg-sky-500/10 text-sky-300',
-    },
-    {
-        rank: 'Tier 3',
-        title: 'Admin Draw Preview Safety Net',
-        description:
-            'Lone-wolf niches are flagged before lock so members can expand priorities or admins can approve an override.',
-        badgeClass: 'border-amber-500/35 bg-amber-500/10 text-amber-300',
-    },
-] as const;
-
-const PRIORITY_XP_ROWS = [
-    {
-        priority: 'P1',
-        stage: 'Stage 1 · Battles',
-        activity: 'Battle completion (Challenger & Host)',
-        xp: '+30 XP',
-        tone: 'border-amber-500/35 bg-amber-500/10 text-amber-300',
-    },
-    {
-        priority: 'P1',
-        stage: 'Stage 1 · Battles',
-        activity: 'Battle win bonus (0 on ties)',
-        xp: '+60 XP',
-        tone: 'border-amber-500/35 bg-amber-500/10 text-amber-300',
-    },
-    {
-        priority: 'P1',
-        stage: 'Stage 1 · Battles',
-        activity: 'Single-Judge duty & written feedback',
-        xp: '+25 XP',
-        tone: 'border-amber-500/35 bg-amber-500/10 text-amber-300',
-    },
-    {
-        priority: 'P2',
-        stage: 'Stage 2 · Open Session',
-        activity: 'Teach the entire circle (verified)',
-        xp: '+120 XP',
-        tone: 'border-sky-500/35 bg-sky-500/10 text-sky-300',
-    },
-    {
-        priority: 'P3',
-        stage: 'Stage 3 · Open Dialogue',
-        activity: 'Verified discussion link upload (each member)',
-        xp: '+80 XP',
-        tone: 'border-violet-500/35 bg-violet-500/10 text-violet-300',
-    },
-] as const;
-
-const HOUSE_RULES = [
+const CIRCLE_CHARTER = [
     'Challenge the idea, never the person.',
-    'Never judge your own battle.',
-    'Every member competes inside their chosen Focus & Sub-Niche.',
-    'Agree on dates early and stay within the Season timeframe.',
+    'Stay curious across disciplines.',
+    'Never judge your own work.',
+    'Teach what you study and master.',
     'The friendship always comes first.',
+] as const;
+
+const STARTED_SEASON_STATUSES = new Set(['drawn', 'active', 'completed']);
+
+const STANDING_PILLARS = [
+    {
+        title: 'Head-to-Head Battles',
+        description: 'Compete in peer-judged matches inside shared areas of focus.',
+    },
+    {
+        title: 'Open Sessions',
+        description: 'Teach the circle something you build, study, or practice.',
+    },
+    {
+        title: 'Open Dialogues',
+        description: 'Hold a candid conversation with a fellow member and share it with the society.',
+    },
 ] as const;
 
 export default function OmsLanding() {
     const { data: session, isPending } = useSession();
     const [seasonData, setSeasonData] = useState<OmsSeasonPayload | null>(null);
+    const [publicLeaderboard, setPublicLeaderboard] =
+        useState<OmsPublicLeaderboardPayload | null>(null);
     const [accessState, setAccessState] = useState<'loading' | 'member' | 'restricted' | 'guest'>(
         'loading'
     );
     const [pendingInvites, setPendingInvites] = useState<OmsMyInviteDto[]>([]);
     const [accepting, setAccepting] = useState(false);
-    const [holidayEnabled, setHolidayEnabled] = useState(() => getOmsHolidayEnabled());
-    const [selectedFocusId, setSelectedFocusId] = useState<string>(OMS_FOCUS_CATALOGUE[0].id);
-    const [guideOpen, setGuideOpen] = useState(false);
 
     useEffect(() => {
+        let cancelled = false;
         omsApi
-            .getHolidayMode()
-            .then((res) => {
-                setHolidayEnabled(res.holidayEnabled);
-                setOmsHolidayEnabled(res.holidayEnabled);
+            .getPublicLeaderboard()
+            .then((payload) => {
+                if (!cancelled) {
+                    setPublicLeaderboard(payload);
+                }
             })
-            .catch(() => {});
+            .catch(() => {
+                // Keep fallback cleanly without surfacing errors on public preview
+            });
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     useEffect(() => {
@@ -236,511 +176,580 @@ export default function OmsLanding() {
 
     const currentUser = seasonData?.currentUser ?? null;
     const isAdmin = Boolean(currentUser?.isOmsAdmin || currentUser?.role === 'admin');
-    const activeSeason = seasonData?.activeSeason ?? null;
-    const selectedFocus =
-        OMS_FOCUS_CATALOGUE.find((f) => f.id === selectedFocusId) ?? OMS_FOCUS_CATALOGUE[0];
-
-    const loginRedirect = `/login?redirect=${encodeURIComponent(getOmsRoutePath('/oms/season'))}`;
     const seasonHref = getOmsRoutePath('/oms/season');
     const rewardsHref = getOmsRoutePath('/oms/rewards');
-    const adminHref = getOmsRoutePath('/oms/admin');
+    const loginHref = `/login?redirect=${encodeURIComponent(seasonHref)}`;
+    const primaryCtaHref = accessState === 'member' ? seasonHref : loginHref;
+    const primaryCtaLabel =
+        accessState === 'member' ? 'Open Season Hub' : 'Sign in with Evergreeners';
+
+    const fallbackFromSession: OmsPublicLeaderboardPayload | null =
+        seasonData?.activeSeason &&
+        STARTED_SEASON_STATUSES.has(seasonData.activeSeason.status) &&
+        seasonData.leaderboard.length > 0
+            ? {
+                  started: true,
+                  season: {
+                      id: seasonData.activeSeason.id,
+                      number: seasonData.activeSeason.number,
+                      name: seasonData.activeSeason.name,
+                      status: seasonData.activeSeason.status,
+                      memberCount: seasonData.leaderboard.length,
+                      startsAt: seasonData.activeSeason.startsAt ?? null,
+                      endsAt: seasonData.activeSeason.endsAt ?? null,
+                  },
+                  leaderboard: seasonData.leaderboard.map((row, idx) => ({
+                      rank: idx + 1,
+                      name: row.name,
+                      username: row.username,
+                      image: row.image,
+                      points: row.totalXp,
+                      seasonXp: row.seasonXp ?? row.totalXp,
+                      wins: row.wins,
+                      battlesCompleted: row.battlesCompleted,
+                  })),
+              }
+            : null;
+
+    const standings =
+        publicLeaderboard?.started && publicLeaderboard.leaderboard.length > 0
+            ? publicLeaderboard
+            : fallbackFromSession ?? publicLeaderboard;
+
+    const visibleStandings = standings?.started ? standings.leaderboard.slice(0, 10) : [];
+    const standingsCtaLabel =
+        accessState === 'member' ? 'Open Season Hub' : 'Sign in to compete';
+    const fallbackCtaLabel =
+        accessState === 'member' ? 'Open Season Hub' : 'Sign in with Evergreeners';
 
     return (
-        <div className="font-oms relative min-h-screen bg-black text-zinc-100 overflow-x-hidden">
-            {/* Ambient radial spotlight */}
-            <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-[560px] bg-[radial-gradient(ellipse_65%_50%_at_50%_-10%,rgba(34,197,94,0.18),transparent_70%)]"
-            />
-
-            {holidayEnabled && (
-                <Suspense fallback={null}>
-                    <OmsWinterCanvas />
-                </Suspense>
-            )}
-
-            <div className="relative z-20 mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-8 lg:px-10 space-y-16 sm:space-y-20 pb-28 md:pb-20">
-                <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
-
-                {/* Hero + Live Access Card */}
-                <section className="grid gap-10 lg:grid-cols-12 lg:items-center pt-2 sm:pt-4">
-                    <motion.div
-                        initial={{ opacity: 0, y: 14 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                        className="lg:col-span-7 space-y-6"
-                    >
-                        <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-semibold text-emerald-300">
-                            <Sparkles className="h-3.5 w-3.5" />
-                            Open Minds Society · Invite-Only Circle
-                        </div>
-
-                        <div className="space-y-4">
-                            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[3.5rem] font-semibold tracking-tight text-white leading-[1.06]">
-                                A private circle for sharp arguments and honest craft.
-                            </h1>
-                            <p className="text-base sm:text-lg text-zinc-300 leading-relaxed max-w-2xl">
-                                Hosted under Evergreeners, OMS brings builders and thinkers together for niche-matched battles, circle-wide Open Sessions, and closing Open Dialogues — all backed by verified XP and real swag.
-                            </p>
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-3 pt-1">
-                            {accessState === 'member' ? (
-                                <Link to={seasonHref}>
-                                    <Button className="h-11 px-6 rounded-full bg-emerald-500 text-black hover:bg-emerald-400 font-semibold gap-2">
-                                        Open Season Hub
-                                        <ArrowRight className="h-4 w-4" />
-                                    </Button>
-                                </Link>
-                            ) : (
-                                <Link to={loginRedirect}>
-                                    <Button className="h-11 px-6 rounded-full bg-emerald-500 text-black hover:bg-emerald-400 font-semibold gap-2">
-                                        Sign in with Evergreeners
-                                        <ArrowRight className="h-4 w-4" />
-                                    </Button>
-                                </Link>
-                            )}
-                            <OmsV2GuideButton
-                                onClick={() => setGuideOpen(true)}
-                                className="h-11 px-5 text-sm"
-                            />
-                        </div>
-
-                        {/* Proof strip */}
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 max-w-2xl">
-                            {[
-                                { label: '4 Months', sub: '3 structured stages' },
-                                { label: '8 Battles', sub: '4 Challenger · 4 Host · 1 Judge' },
-                                { label: 'Dynamic Roster', sub: 'Auto-handles any group size' },
-                            ].map((item) => (
-                                <div
-                                    key={item.label}
-                                    className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3"
-                                >
-                                    <div className="text-sm font-bold text-white">{item.label}</div>
-                                    <div className="text-xs text-zinc-400 mt-0.5">{item.sub}</div>
-                                </div>
-                            ))}
-                        </div>
-                    </motion.div>
-
-                    <motion.div
-                        initial={{ opacity: 0, y: 18 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.5, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-                        className="lg:col-span-5"
-                    >
-                        {accessState === 'loading' ? (
-                            <div className="rounded-3xl border border-white/10 bg-zinc-950/90 p-7 space-y-4 animate-pulse">
-                                <div className="h-4 w-32 rounded bg-white/10" />
-                                <div className="h-8 w-3/4 rounded bg-white/10" />
-                                <div className="h-4 w-full rounded bg-white/10" />
-                                <div className="h-10 w-44 rounded-full bg-white/10" />
-                            </div>
-                        ) : accessState === 'member' && currentUser ? (
-                            <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-b from-emerald-500/[0.08] via-zinc-950 to-black p-7 space-y-5 shadow-2xl shadow-emerald-950/30">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                                        Verified Member
-                                    </span>
-                                    {activeSeason && (
-                                        <Badge
-                                            variant="outline"
-                                            className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 capitalize"
-                                        >
-                                            {activeSeason.status}
-                                        </Badge>
-                                    )}
-                                </div>
-                                <div className="space-y-1.5">
-                                    <p className="text-sm text-zinc-400">
-                                        Welcome back,{' '}
-                                        <span className="text-white font-semibold">
-                                            {currentUser.name}
-                                        </span>
-                                    </p>
-                                    <h2 className="font-serif text-2xl sm:text-3xl font-semibold text-white">
-                                        {activeSeason
-                                            ? `${activeSeason.name} is live`
-                                            : 'Ready for Season 1'}
-                                    </h2>
-                                    {activeSeason && (
-                                        <p className="text-sm text-zinc-400">
-                                            {seasonData?.members.length ?? 0} member
-                                            {(seasonData?.members.length ?? 0) === 1 ? '' : 's'} on
-                                            roster · {seasonData?.battles.length ?? 0} battles drawn
-                                        </p>
-                                    )}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                                    <Link to={seasonHref}>
-                                        <Button className="h-10 px-5 rounded-full font-semibold">
-                                            Open Season Hub
-                                        </Button>
-                                    </Link>
-                                    <Link to={rewardsHref}>
-                                        <Button
-                                            variant="outline"
-                                            className="h-10 px-4 rounded-full border-white/20 bg-transparent text-white hover:bg-white/10 font-semibold"
-                                        >
-                                            <Gift className="h-4 w-4 mr-1.5 text-primary" />
-                                            {currentUser.xpBalance.toLocaleString()} XP
-                                        </Button>
-                                    </Link>
-                                    {isAdmin && (
-                                        <Link to={adminHref}>
-                                            <Button
-                                                variant="ghost"
-                                                className="h-10 px-3.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 font-semibold"
-                                            >
-                                                Admin
-                                            </Button>
-                                        </Link>
-                                    )}
-                                </div>
-                            </div>
-                        ) : accessState === 'restricted' ? (
-                            <div className="rounded-3xl border border-amber-500/35 bg-gradient-to-b from-amber-500/[0.08] via-zinc-950 to-black p-7 space-y-5 shadow-2xl shadow-black/40">
-                                <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/15 text-amber-300">
-                                    <Lock className="h-5 w-5" />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <h2 className="font-serif text-2xl font-semibold text-white">
-                                        {pendingInvites.length > 0
-                                            ? 'You have an OMS invite'
-                                            : 'Invite-only circle'}
-                                    </h2>
-                                    <p className="text-sm text-zinc-300 leading-relaxed">
-                                        {pendingInvites.length > 0
-                                            ? `Link your Evergreeners account to join${
-                                                  pendingInvites[0].seasonName
-                                                      ? ` ${pendingInvites[0].seasonName}`
-                                                      : ''
-                                              } and pick your Focus & Sub-Niches.`
-                                            : 'Your Evergreeners account is signed in, but an OMS admin must invite you before you can enter the Season Hub.'}
-                                    </p>
-                                </div>
-                                {pendingInvites.length > 0 && (
-                                    <Button
-                                        disabled={accepting}
-                                        onClick={() => handleAcceptInvite(pendingInvites[0].id)}
-                                        className="h-10 px-5 rounded-full bg-amber-500 text-black hover:bg-amber-400 font-semibold"
-                                    >
-                                        {accepting
-                                            ? 'Linking account...'
-                                            : 'Accept Invite & Enter OMS'}
-                                    </Button>
-                                )}
-                            </div>
-                        ) : (
-                            <div className="rounded-3xl border border-primary/25 bg-gradient-to-b from-primary/[0.07] via-zinc-950 to-black p-7 space-y-5 shadow-2xl shadow-black/40">
-                                <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-primary/35 bg-primary/15 text-primary">
-                                    <ShieldCheck className="h-5 w-5" />
-                                </div>
-                                <div className="space-y-1.5">
-                                    <h2 className="font-serif text-2xl font-semibold text-white">
-                                        Members sign in with Evergreeners
-                                    </h2>
-                                    <p className="text-sm text-zinc-300 leading-relaxed">
-                                        There is no separate OMS account. Sign in with your Evergreeners login to accept an invite, pick your niches, battle, or check the leaderboard.
-                                    </p>
-                                </div>
-                                <div className="flex flex-wrap items-center gap-3">
-                                    <Link to={loginRedirect}>
-                                        <Button className="h-10 px-5 rounded-full font-semibold">
-                                            Sign in
-                                        </Button>
-                                    </Link>
-                                    <Link to={seasonHref}>
-                                        <Button
-                                            variant="ghost"
-                                            className="h-10 px-4 rounded-full text-zinc-300 hover:text-white hover:bg-white/10 font-semibold"
-                                        >
-                                            View Season Hub
-                                        </Button>
-                                    </Link>
-                                </div>
-                            </div>
-                        )}
-                    </motion.div>
-                </section>
-
-                {/* Section 2: 4-Month, 3-Stage Season Arc */}
-                <section className="space-y-7 border-t border-white/10 pt-14">
-                    <div className="flex flex-wrap items-end justify-between gap-4">
-                        <div className="space-y-2 max-w-2xl">
-                            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-emerald-400">
-                                <Layers className="h-3.5 w-3.5" />
-                                How a Season Runs
-                            </div>
-                            <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-white tracking-tight">
-                                Three distinct stages over four months.
-                            </h2>
-                        </div>
-                        <p className="text-sm text-zinc-400 max-w-sm">
-                            Admin adds any number of members — the system handles matching, judging load, and Open Dialogue pairing automatically.
-                        </p>
-                    </div>
-
-                    <div className="grid gap-5 lg:grid-cols-3">
-                        {SEASON_STAGES.map((stage) => {
-                            const Icon = stage.icon;
-                            return (
-                                <article
-                                    key={stage.step}
-                                    className={cn(
-                                        'group relative overflow-hidden rounded-3xl border bg-zinc-950/90 p-6 sm:p-7 space-y-5 transition-colors',
-                                        stage.borderClass
-                                    )}
-                                >
-                                    <div
-                                        aria-hidden="true"
-                                        className={cn(
-                                            'pointer-events-none absolute inset-x-0 top-0 h-36 bg-gradient-to-b',
-                                            stage.glowClass
-                                        )}
-                                    />
-                                    <div className="relative flex items-center justify-between gap-2">
-                                        <span
-                                            className={cn(
-                                                'inline-flex h-10 w-10 items-center justify-center rounded-2xl border',
-                                                stage.iconClass
-                                            )}
-                                        >
-                                            <Icon className="h-5 w-5" />
-                                        </span>
-                                        <span
-                                            className={cn(
-                                                'rounded-full border px-3 py-1 text-[11px] font-bold uppercase tracking-wider',
-                                                stage.pillClass
-                                            )}
-                                        >
-                                            {stage.step} · {stage.window}
-                                        </span>
-                                    </div>
-                                    <div className="relative space-y-2.5">
-                                        <h3 className="font-serif text-2xl font-semibold text-white">
-                                            {stage.title}
-                                        </h3>
-                                        <p className="text-sm text-zinc-200 leading-relaxed">
-                                            {stage.summary}
-                                        </p>
-                                        <p className="text-xs text-zinc-400 leading-relaxed pt-1 border-t border-white/10">
-                                            {stage.detail}
-                                        </p>
-                                    </div>
-                                </article>
-                            );
-                        })}
-                    </div>
-                </section>
-
-                {/* Section 3: Interactive Focus & Sub-Niche Explorer */}
-                <section className="space-y-7 border-t border-white/10 pt-14">
-                    <div className="space-y-2 max-w-2xl">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-sky-400">
-                            <Compass className="h-3.5 w-3.5" />
-                            Focus &amp; Sub-Niche Matching
-                        </div>
-                        <h2 className="font-serif text-3xl sm:text-4xl font-semibold text-white tracking-tight">
-                            Compete inside your lane. Never outside it.
-                        </h2>
-                        <p className="text-sm sm:text-base text-zinc-400">
-                            Before the Season locks, every member ranks their top 3 Focus → Sub-Niche priorities. Explore the six disciplines below.
-                        </p>
-                    </div>
-
-                    <div className="grid gap-6 lg:grid-cols-12">
-                        <div className="lg:col-span-7 rounded-3xl border border-white/10 bg-zinc-950/90 p-6 space-y-5">
-                            <div
-                                role="tablist"
-                                aria-label="OMS Focus disciplines"
-                                className="flex flex-wrap gap-2"
-                            >
-                                {OMS_FOCUS_CATALOGUE.map((focus) => {
-                                    const active = focus.id === selectedFocus.id;
-                                    return (
-                                        <button
-                                            key={focus.id}
-                                            type="button"
-                                            role="tab"
-                                            aria-selected={active}
-                                            onClick={() => setSelectedFocusId(focus.id)}
-                                            className={cn(
-                                                'rounded-full border px-3.5 py-1.5 text-xs sm:text-sm font-semibold transition-all',
-                                                active
-                                                    ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
-                                                    : 'border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/25 hover:text-white'
-                                            )}
-                                        >
-                                            {focus.label}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-
-                            <div className="rounded-2xl border border-white/10 bg-black/70 p-5 space-y-3">
-                                <div className="flex items-center justify-between gap-2">
-                                    <h3 className="text-base font-bold text-white">
-                                        {selectedFocus.label}
-                                    </h3>
-                                    <span className="text-xs text-zinc-500">
-                                        {selectedFocus.subNiches.length} Sub-Niches
-                                    </span>
-                                </div>
-                                <div className="flex flex-wrap gap-2">
-                                    {selectedFocus.subNiches.map((sub) => (
-                                        <span
-                                            key={sub.id}
-                                            className="rounded-xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-1.5 text-xs sm:text-sm font-medium text-emerald-100"
-                                        >
-                                            {sub.label}
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-                        </div>
-
-                        <div className="lg:col-span-5 rounded-3xl border border-white/10 bg-zinc-950/90 p-6 space-y-3.5">
-                            <h3 className="text-sm font-bold uppercase tracking-wider text-zinc-400">
-                                Priority Matching Order
-                            </h3>
-                            <div className="space-y-2.5">
-                                {MATCHING_TIERS.map((tier) => (
-                                    <div
-                                        key={tier.rank}
-                                        className="rounded-2xl border border-white/10 bg-black/70 p-4 space-y-1.5"
-                                    >
-                                        <div className="flex items-center gap-2">
-                                            <span
-                                                className={cn(
-                                                    'rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider',
-                                                    tier.badgeClass
-                                                )}
-                                            >
-                                                {tier.rank}
-                                            </span>
-                                            <span className="text-sm font-bold text-white">
-                                                {tier.title}
-                                            </span>
-                                        </div>
-                                        <p className="text-xs text-zinc-400 leading-relaxed">
-                                            {tier.description}
-                                        </p>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                </section>
-
-                {/* Section 4: Priority XP & House Rules */}
-                <section className="grid gap-8 lg:grid-cols-12 border-t border-white/10 pt-14">
-                    <div className="lg:col-span-7 space-y-5">
-                        <div className="space-y-2">
-                            <div className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] text-emerald-400">
-                                <Trophy className="h-3.5 w-3.5" />
-                                Priority Points &amp; Leaderboard
-                            </div>
-                            <h2 className="font-serif text-3xl font-semibold text-white tracking-tight">
-                                Admin-verified XP that carries across seasons.
-                            </h2>
-                            <p className="text-sm text-zinc-400 max-w-xl">
-                                Every point is verified by an admin before entering the append-only ledger. Track everyone live on the Season leaderboard and swap XP for swag.
-                            </p>
-                        </div>
-
-                        <div className="divide-y divide-white/10 rounded-3xl border border-white/10 bg-zinc-950/90 overflow-hidden">
-                            {PRIORITY_XP_ROWS.map((row) => (
-                                <div
-                                    key={row.activity}
-                                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
-                                >
-                                    <div className="flex items-center gap-3 min-w-0">
-                                        <span
-                                            className={cn(
-                                                'rounded-lg border px-2 py-0.5 text-[11px] font-bold shrink-0',
-                                                row.tone
-                                            )}
-                                        >
-                                            {row.priority}
-                                        </span>
-                                        <div className="min-w-0">
-                                            <div className="text-sm font-semibold text-white">
-                                                {row.activity}
-                                            </div>
-                                            <div className="text-xs text-zinc-500">{row.stage}</div>
-                                        </div>
-                                    </div>
-                                    <span className="font-bold tabular-nums text-emerald-400 text-sm shrink-0">
-                                        {row.xp}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-5 py-4 text-xs sm:text-sm text-emerald-100">
-                            <span className="flex items-center gap-2">
-                                <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" />
-                                Non-monetary, non-transferable XP redeemable on /oms/rewards.
-                            </span>
-                            <Link
-                                to={rewardsHref}
-                                className="font-semibold text-emerald-300 hover:text-white inline-flex items-center gap-1 whitespace-nowrap"
-                            >
-                                Browse Swag
-                                <ArrowRight className="h-3.5 w-3.5" />
-                            </Link>
-                        </div>
-                    </div>
-
-                    <aside className="lg:col-span-5 flex flex-col gap-6">
-                        <div className="rounded-3xl border border-white/10 bg-zinc-950/90 p-6 space-y-4">
-                            <h2 className="font-serif text-2xl font-semibold text-white">
-                                House rules
-                            </h2>
-                            <ul className="space-y-3 text-sm text-zinc-200">
-                                {HOUSE_RULES.map((rule) => (
-                                    <li key={rule} className="flex items-start gap-3">
-                                        <CheckCircle2 className="mt-0.5 h-4 w-4 text-emerald-400 shrink-0" />
-                                        <span>{rule}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-
-                        <div className="rounded-3xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/15 via-zinc-950 to-black p-6 space-y-4 mt-auto">
-                            <div className="space-y-1.5">
-                                <h3 className="font-serif text-2xl font-semibold text-white">
-                                    Ready for Season 1?
-                                </h3>
-                                <p className="text-sm text-zinc-300">
-                                    Pick your three ranked niches before the roster locks, or flip through the 5-card guide.
-                                </p>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2.5">
-                                <Link to={accessState === 'member' ? seasonHref : loginRedirect}>
-                                    <Button className="h-10 px-5 rounded-full bg-emerald-500 text-black hover:bg-emerald-400 font-semibold">
-                                        {accessState === 'member'
-                                            ? 'Go to Season Hub'
-                                            : 'Sign in to Join'}
-                                    </Button>
-                                </Link>
-                                <OmsV2GuideButton onClick={() => setGuideOpen(true)} />
-                            </div>
-                        </div>
-                    </aside>
-                </section>
+        <div className="min-h-screen bg-black text-foreground font-sans selection:bg-primary/30 overflow-x-hidden relative">
+            {/* Soft ambient radial washes (matches smooth .glass-nav aesthetic) */}
+            <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+                <div className="absolute -top-40 right-[-10%] h-[520px] w-[520px] rounded-full bg-primary/[0.08] blur-[140px]" />
+                <div className="absolute top-[42%] -left-48 h-[480px] w-[480px] rounded-full bg-emerald-500/[0.05] blur-[160px]" />
+                <div className="absolute bottom-[-120px] right-[18%] h-[420px] w-[420px] rounded-full bg-primary/[0.06] blur-[150px]" />
             </div>
 
-            <OmsV2AnnouncementModal
-                userId={session?.user?.id ?? currentUser?.id}
-                eligible={accessState === 'member' || pendingInvites.length > 0}
-                seasonName={activeSeason?.name ?? pendingInvites[0]?.seasonName}
-                isAdmin={isAdmin}
-                open={guideOpen}
-                onOpenChange={setGuideOpen}
-            />
+            <div className="relative z-20">
+                <div className="container mx-auto px-4 max-w-7xl pt-6">
+                    <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
+                </div>
+
+                <main className="pt-20 md:pt-28 pb-24 md:pb-0">
+                    {/* --- Hero Section --- */}
+                    <section className="container mx-auto px-4 max-w-7xl mb-28 lg:mb-36 relative">
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-20 items-center">
+                            {/* Left Column */}
+                            <div className="space-y-8 relative z-20">
+                                <h1 className="text-5xl md:text-7xl font-bold tracking-tighter leading-[1.08]">
+                                    Open Minds.
+                                    <span className="text-primary block">Sharper Craft.</span>
+                                </h1>
+
+                                <p className="text-xl text-muted-foreground/80 leading-relaxed max-w-xl">
+                                    A private intellectual and craft society hosted under
+                                    Evergreeners. We bring builders and thinkers together to
+                                    challenge ideas, teach what we learn, and grow through honest
+                                    conversation.
+                                </p>
+
+                                <div className="flex flex-col sm:flex-row sm:items-center gap-6">
+                                    <Link to={primaryCtaHref}>
+                                        <CosmicButton>{primaryCtaLabel}</CosmicButton>
+                                    </Link>
+                                    <a
+                                        href={getMainSiteUrl('/')}
+                                        className="flex items-center gap-2 text-muted-foreground hover:text-white transition-colors group text-sm font-medium"
+                                    >
+                                        About Evergreeners
+                                        <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                                    </a>
+                                </div>
+
+                                {accessState === 'restricted' && pendingInvites.length > 0 && (
+                                    <div className="glass-nav rounded-2xl border border-primary/25 bg-primary/[0.06] p-5 max-w-md space-y-3 shadow-xl shadow-black/40">
+                                        <p className="text-sm text-white font-medium">
+                                            You have a pending invitation to join Open Minds
+                                            Society.
+                                        </p>
+                                        <Button
+                                            disabled={accepting}
+                                            onClick={() => handleAcceptInvite(pendingInvites[0].id)}
+                                            className="font-semibold"
+                                        >
+                                            {accepting
+                                                ? 'Linking account...'
+                                                : 'Accept Invite & Enter'}
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Right Column: Circle Charter Card */}
+                            <div className="relative z-10">
+                                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[320px] h-[320px] bg-primary/15 blur-[100px] rounded-full opacity-45 pointer-events-none" />
+                                <div className="glass-nav relative rounded-3xl border border-primary/20 bg-primary/[0.04] p-8 md:p-10 shadow-2xl shadow-black/50 overflow-hidden">
+                                    <div className="relative z-10 space-y-6">
+                                        <div className="space-y-1.5 pb-2">
+                                            <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
+                                                Circle Charter
+                                            </div>
+                                            <h2 className="text-2xl font-bold text-white tracking-tight">
+                                                Principles that guide every gathering
+                                            </h2>
+                                        </div>
+
+                                        <ol className="space-y-3">
+                                            {CIRCLE_CHARTER.map((rule, idx) => (
+                                                <li
+                                                    key={rule}
+                                                    className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-4 py-3.5 flex items-start gap-4 text-base text-zinc-200 transition-colors hover:border-primary/25 hover:bg-primary/[0.04]"
+                                                >
+                                                    <span className="font-mono text-xs text-primary pt-1 shrink-0">
+                                                        0{idx + 1}
+                                                    </span>
+                                                    <span>{rule}</span>
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* --- Contrast Section ("Why the Society Exists") --- */}
+                    <section className="relative overflow-hidden py-24">
+                        <div className="container mx-auto px-4 max-w-7xl relative z-10">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-16 lg:gap-24 items-center">
+                                <div className="space-y-8">
+                                    <h2 className="text-4xl md:text-5xl font-bold tracking-tight">
+                                        Depth is the new <br />
+                                        <span className="text-primary/50 line-through decoration-primary">
+                                            noise
+                                        </span>{' '}
+                                        <span className="text-white">superpower.</span>
+                                    </h2>
+                                    <p className="text-xl text-muted-foreground leading-relaxed">
+                                        Most online spaces reward speed and shallow takes. Open
+                                        Minds Society is built for slow thinking, honest inquiry,
+                                        and learning alongside people who push you to be sharper.
+                                    </p>
+                                    <ul className="space-y-4">
+                                        <li className="flex items-center gap-3 text-lg">
+                                            <X className="w-6 h-6 text-red-500/50 shrink-0" />
+                                            <span className="text-muted-foreground line-through decoration-white/20">
+                                                Noisy, surface-level group chats
+                                            </span>
+                                        </li>
+                                        <li className="flex items-center gap-3 text-lg">
+                                            <X className="w-6 h-6 text-red-500/50 shrink-0" />
+                                            <span className="text-muted-foreground line-through decoration-white/20">
+                                                Passive reading without accountability
+                                            </span>
+                                        </li>
+                                        <li className="flex items-center gap-3 text-lg">
+                                            <X className="w-6 h-6 text-red-500/50 shrink-0" />
+                                            <span className="text-muted-foreground line-through decoration-white/20">
+                                                Echo chambers where ideas go untested
+                                            </span>
+                                        </li>
+                                        <li className="flex items-center gap-3 text-lg">
+                                            <Check className="w-6 h-6 text-primary shrink-0" />
+                                            <span className="text-white font-medium">
+                                                Structured inquiry, peer teaching, and honest craft
+                                            </span>
+                                        </li>
+                                    </ul>
+                                </div>
+
+                                <div className="space-y-4">
+                                    <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
+                                        Six Areas of Inquiry
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                        {AREAS_OF_INQUIRY.map((area) => (
+                                            <div
+                                                key={area.title}
+                                                className="glass-nav rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4 transition-all duration-300 hover:border-primary/30 hover:bg-primary/[0.05] space-y-1.5"
+                                            >
+                                                <h3 className="text-base font-bold text-white">
+                                                    {area.title}
+                                                </h3>
+                                                <p className="text-sm text-muted-foreground leading-relaxed">
+                                                    {area.note}
+                                                </p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    {/* --- Workflow Section ("What the Society Does") --- */}
+                    <section className="py-24 lg:py-28 container mx-auto px-4 max-w-7xl relative">
+                        <h2 className="text-center text-4xl font-bold mb-14 tracking-tight">
+                            What the Society Does
+                        </h2>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <WorkflowStep
+                                icon={<Swords />}
+                                number={1}
+                                title="Debate"
+                                description="Test ideas head-to-head inside shared areas of craft with impartial peer feedback."
+                            />
+                            <WorkflowStep
+                                icon={<BookOpen />}
+                                number={2}
+                                title="Teach"
+                                description="Share what you build, study, or master directly with the rest of the circle."
+                            />
+                            <WorkflowStep
+                                icon={<MessageSquare />}
+                                number={3}
+                                title="Converse"
+                                description="Hold candid discussions and dialogues that deepen perspective and friendship."
+                            />
+                        </div>
+                    </section>
+
+                    {/* --- Season Standings / Between Seasons Section --- */}
+                    <section className="py-16 container mx-auto px-4 max-w-7xl relative">
+                        <div className="glass-nav rounded-3xl border border-primary/20 bg-primary/[0.04] p-6 sm:p-8 md:p-10 shadow-2xl shadow-black/50">
+                            {standings?.started && visibleStandings.length > 0 ? (
+                                <div className="space-y-8">
+                                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                                        <div className="space-y-2">
+                                            <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
+                                                {standings.season?.status === 'completed'
+                                                    ? 'Final Standings'
+                                                    : 'Season Standings'}
+                                            </div>
+                                            <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-white">
+                                                {standings.season?.name ?? 'Season Standings'}
+                                            </h2>
+                                            <p className="text-sm text-muted-foreground">
+                                                {standings.leaderboard.length}{' '}
+                                                {standings.leaderboard.length === 1
+                                                    ? 'member'
+                                                    : 'members'}{' '}
+                                                on the board
+                                            </p>
+                                        </div>
+
+                                        <Link
+                                            to={primaryCtaHref}
+                                            className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:text-white transition-colors group shrink-0"
+                                        >
+                                            {standingsCtaLabel}
+                                            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                                        </Link>
+                                    </div>
+
+                                    <ol className="space-y-2.5">
+                                        {visibleStandings.map((entry) => {
+                                            const initials = entry.name
+                                                .split(/\s+/)
+                                                .filter(Boolean)
+                                                .slice(0, 2)
+                                                .map((part) => part[0]?.toUpperCase() ?? '')
+                                                .join('');
+                                            const rowTone =
+                                                entry.rank === 1
+                                                    ? 'border-primary/30 bg-primary/[0.08]'
+                                                    : entry.rank <= 3
+                                                      ? 'border-white/12 bg-white/[0.04]'
+                                                      : 'border-white/[0.06] bg-white/[0.02] hover:border-primary/20 hover:bg-primary/[0.03]';
+                                            return (
+                                                <li
+                                                    key={`${entry.rank}-${entry.username ?? entry.name}`}
+                                                    className={cn(
+                                                        'rounded-2xl border px-4 py-3.5 flex items-center justify-between gap-4 transition-colors',
+                                                        rowTone
+                                                    )}
+                                                >
+                                                    <div className="flex items-center gap-3.5 min-w-0">
+                                                        <span
+                                                            className={cn(
+                                                                'font-mono text-sm w-7 shrink-0',
+                                                                entry.rank <= 3
+                                                                    ? 'text-primary font-semibold'
+                                                                    : 'text-muted-foreground'
+                                                            )}
+                                                        >
+                                                            {String(entry.rank).padStart(2, '0')}
+                                                        </span>
+                                                        {entry.image ? (
+                                                            <img
+                                                                src={entry.image}
+                                                                alt={entry.name}
+                                                                className="h-9 w-9 rounded-full object-cover border border-primary/25 shrink-0"
+                                                            />
+                                                        ) : (
+                                                            <div
+                                                                aria-hidden="true"
+                                                                className="h-9 w-9 rounded-full border border-primary/25 bg-primary/10 text-primary text-xs font-semibold flex items-center justify-center shrink-0"
+                                                            >
+                                                                {initials || 'OM'}
+                                                            </div>
+                                                        )}
+                                                        <div className="min-w-0">
+                                                            <div className="text-sm sm:text-base font-semibold text-white truncate">
+                                                                {entry.name}
+                                                            </div>
+                                                            {entry.username && (
+                                                                <div className="text-xs text-muted-foreground truncate">
+                                                                    @{entry.username}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-4 shrink-0">
+                                                        {entry.battlesCompleted > 0 && (
+                                                            <span className="hidden sm:block text-xs text-muted-foreground tabular-nums">
+                                                                {entry.wins}{' '}
+                                                                {entry.wins === 1 ? 'win' : 'wins'}
+                                                            </span>
+                                                        )}
+                                                        <span className="text-sm sm:text-base font-semibold text-white tabular-nums">
+                                                            {entry.points.toLocaleString()} XP
+                                                        </span>
+                                                    </div>
+                                                </li>
+                                            );
+                                        })}
+                                    </ol>
+
+                                    {standings.leaderboard.length > 10 && (
+                                        <p className="text-xs text-muted-foreground text-center">
+                                            Showing top 10 of {standings.leaderboard.length} members
+                                        </p>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                                    <div className="lg:col-span-5 space-y-5">
+                                        <div className="text-xs font-mono uppercase tracking-[0.2em] text-primary">
+                                            Standings
+                                        </div>
+                                        <h2 className="text-3xl md:text-4xl font-bold tracking-tight text-white">
+                                            {standings?.season
+                                                ? 'Next Season Forming'
+                                                : 'Between Seasons'}
+                                        </h2>
+                                        <p className="text-muted-foreground leading-relaxed">
+                                            {standings?.season
+                                                ? `${standings.season.name} is preparing its roster${
+                                                      standings.season.memberCount > 0
+                                                          ? ` with ${standings.season.memberCount} ${
+                                                                standings.season.memberCount === 1
+                                                                    ? 'member'
+                                                                    : 'members'
+                                                            } seated`
+                                                          : ''
+                                                  }. Member standings and points will appear here the moment the Season begins.`
+                                                : 'No Season is underway right now. The moment the circle locks its roster and starts the next Season, member names and standings will appear right here.'}
+                                        </p>
+                                        <Link
+                                            to={primaryCtaHref}
+                                            className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:text-white transition-colors group"
+                                        >
+                                            {fallbackCtaLabel}
+                                            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                                        </Link>
+                                    </div>
+
+                                    <ol className="lg:col-span-7 space-y-3">
+                                        {STANDING_PILLARS.map((pillar, idx) => (
+                                            <li
+                                                key={pillar.title}
+                                                className="rounded-2xl bg-white/[0.03] border border-white/[0.06] px-4 py-3.5 flex items-start gap-4 transition-colors hover:border-primary/25 hover:bg-primary/[0.04]"
+                                            >
+                                                <span className="font-mono text-xs text-primary pt-1 shrink-0">
+                                                    0{idx + 1}
+                                                </span>
+                                                <div className="space-y-0.5">
+                                                    <h3 className="text-sm sm:text-base font-semibold text-white">
+                                                        {pillar.title}
+                                                    </h3>
+                                                    <p className="text-sm text-muted-foreground leading-relaxed">
+                                                        {pillar.description}
+                                                    </p>
+                                                </div>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                </div>
+                            )}
+                        </div>
+                    </section>
+
+                    {/* --- Bento Grid Section --- */}
+                    <section className="py-24 container mx-auto px-4 max-w-7xl">
+                        <div className="flex items-end justify-between mb-12">
+                            <h2 className="text-4xl md:text-5xl font-bold tracking-tight">
+                                Built for <span className="text-white">Real Growth</span>
+                            </h2>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                            <BentoItem
+                                icon={<Users className="w-5 h-5 text-primary" />}
+                                title="Private Circle"
+                                description="Invite-only membership hosted under Evergreeners so every conversation stays focused, respectful, and high-trust."
+                            />
+                            <BentoItem
+                                icon={<Compass className="w-5 h-5 text-primary" />}
+                                title="Mutual Focus"
+                                description="Members choose the disciplines they care about most so challenges stay grounded in genuine interest and craft."
+                            />
+                            <BentoItem
+                                icon={<ShieldCheck className="w-5 h-5 text-primary" />}
+                                title="Peer Accountability"
+                                description="Show up prepared, evaluate work fairly, and follow through on commitments made to the circle."
+                            />
+                            <BentoItem
+                                icon={<Layers className="w-5 h-5 text-primary" />}
+                                title="Cross-Disciplinary Craft"
+                                description="Engineers, founders, writers, and curious thinkers trading perspective across six broad domains."
+                            />
+                            <BentoItem
+                                icon={<Calendar className="w-5 h-5 text-primary" />}
+                                title="Periodic Seasons"
+                                description="The society runs invite-only Seasons with structured battles, teaching sessions, open dialogues, and community swag."
+                            />
+                            <BentoItem
+                                icon={<Fingerprint className="w-5 h-5 text-primary" />}
+                                title="One Evergreeners Identity"
+                                description="Sign in with your existing Evergreeners account—no separate signup or fragmented profile to manage."
+                            />
+                        </div>
+                    </section>
+
+                    {/* --- Closing CTA & Footer --- */}
+                    <section className="relative overflow-hidden mt-12">
+                        <div className="container mx-auto px-4 max-w-5xl">
+                            <div className="glass-nav relative overflow-hidden rounded-[2rem] border border-primary/20 bg-primary/[0.05] px-6 py-16 md:px-14 md:py-20 text-center shadow-2xl shadow-black/50">
+                                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,hsl(var(--primary)/0.16),transparent_65%)]" />
+                                <div className="relative z-10">
+                                    <h2 className="text-5xl md:text-7xl font-bold tracking-tight mb-8">
+                                        Ready to think <span className="text-primary">deeper?</span>
+                                    </h2>
+                                    <p className="text-xl text-muted-foreground mb-12 max-w-2xl mx-auto">
+                                        Open Minds Society is invite-only under Evergreeners. Sign
+                                        in with your existing account to step inside the circle.
+                                    </p>
+                                    <div className="flex justify-center">
+                                        <Link to={primaryCtaHref}>
+                                            <CosmicButton>{primaryCtaLabel}</CosmicButton>
+                                        </Link>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <footer className="py-12 mt-20 bg-transparent relative z-20 border-t border-white/10">
+                            <div className="container mx-auto px-4 flex flex-col md:flex-row justify-between items-center gap-4 text-sm text-white/60">
+                                <div>© 2026 Evergreeners · Open Minds Society</div>
+                                <div className="flex flex-wrap justify-center gap-8">
+                                    <Link
+                                        to={seasonHref}
+                                        className="hover:text-primary transition-colors"
+                                    >
+                                        Season Hub
+                                    </Link>
+                                    <Link
+                                        to={rewardsHref}
+                                        className="hover:text-primary transition-colors"
+                                    >
+                                        Swag
+                                    </Link>
+                                    <a
+                                        href={getMainSiteUrl('/')}
+                                        className="hover:text-primary transition-colors"
+                                    >
+                                        Evergreeners
+                                    </a>
+                                    <a
+                                        href="https://docs.evergreeners.dev"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="hover:text-primary transition-colors"
+                                    >
+                                        Documentation
+                                    </a>
+                                    <a
+                                        href="https://github.com/evergreeners"
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="hover:text-primary transition-colors"
+                                    >
+                                        GitHub
+                                    </a>
+                                </div>
+                            </div>
+                        </footer>
+                    </section>
+                </main>
+            </div>
+        </div>
+    );
+}
+
+function WorkflowStep({
+    icon,
+    number,
+    title,
+    description,
+}: {
+    icon: ReactNode;
+    number: number;
+    title: string;
+    description: string;
+}) {
+    return (
+        <div className="glass-nav rounded-3xl border border-white/10 bg-white/[0.03] p-8 text-left space-y-5 transition-all duration-300 hover:border-primary/35 hover:bg-primary/[0.05] shadow-xl shadow-black/40 group">
+            <div className="flex items-center justify-between">
+                <div className="w-12 h-12 rounded-2xl border border-primary/25 bg-primary/10 text-primary flex items-center justify-center transition-colors group-hover:border-primary/40 group-hover:bg-primary/15 [&>svg]:w-6 [&>svg]:h-6">
+                    {icon}
+                </div>
+                <span className="font-mono text-sm text-primary/70">0{number}</span>
+            </div>
+            <h3 className="text-xl font-bold text-white">{title}</h3>
+            <p className="text-muted-foreground leading-relaxed">{description}</p>
+        </div>
+    );
+}
+
+function BentoItem({
+    icon,
+    title,
+    description,
+    className,
+}: {
+    icon: ReactNode;
+    title: string;
+    description: string;
+    className?: string;
+}) {
+    return (
+        <div
+            className={cn(
+                'glass-nav rounded-3xl border border-white/10 bg-white/[0.03] p-8 transition-all duration-300 hover:border-primary/35 hover:bg-primary/[0.05] shadow-xl shadow-black/30 group flex flex-col',
+                className
+            )}
+        >
+            <div className="mb-6 inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-primary/20 bg-primary/10 text-primary transition-colors group-hover:border-primary/40 group-hover:bg-primary/15">
+                {icon}
+            </div>
+            <h3 className="text-2xl font-bold text-foreground mb-4">{title}</h3>
+            <p className="text-muted-foreground leading-relaxed text-base flex-grow">
+                {description}
+            </p>
         </div>
     );
 }

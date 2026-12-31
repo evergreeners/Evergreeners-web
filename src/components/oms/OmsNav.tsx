@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Gift, HelpCircle, LogIn, LogOut, Shield, Swords, User } from 'lucide-react';
+import { Gift, LogIn, LogOut, Shield, Swords, User } from 'lucide-react';
 import { toast } from 'sonner';
 import {
     AlertDialog,
@@ -53,7 +53,6 @@ export function OmsNav({
     const [loggingOut, setLoggingOut] = useState(false);
 
     const landingHref = getOmsRoutePath('/oms');
-    const helpHref = getOmsRoutePath('/oms/help');
     const rewardsHref = getOmsRoutePath('/oms/rewards');
     const adminHref = getOmsRoutePath('/oms/admin');
 
@@ -84,7 +83,6 @@ export function OmsNav({
         ? [...PRIMARY_SECTIONS, { to: '/oms/admin', label: 'Admin', icon: Shield } as const]
         : PRIMARY_SECTIONS;
 
-    const isHelpActive = pathname === helpHref || pathname === '/oms/help' || pathname === '/help';
     const showMobileBottomNav = !minimal;
 
     const isSectionActive = (to: string) => {
@@ -127,8 +125,10 @@ export function OmsNav({
             <header
                 aria-label="OMS Navigation"
                 className={cn(
-                    'font-oms relative z-40 flex items-center justify-between gap-2 sm:gap-4 border-b pb-3.5 sm:pb-4 min-w-0',
-                    isLight ? 'border-stone-200' : 'border-white/15',
+                    'font-oms relative z-40 flex items-center justify-between gap-2 sm:gap-4 rounded-full border px-4 sm:px-6 py-2.5 min-w-0 transition-all duration-300',
+                    isLight
+                        ? 'bg-white/85 backdrop-blur-xl border-stone-200/90 shadow-lg shadow-stone-900/10 hover:border-stone-300'
+                        : 'glass-nav border-white/10 bg-black/60 shadow-2xl shadow-black/50 hover:border-primary/25 hover:bg-black/70',
                     className
                 )}
             >
@@ -204,22 +204,6 @@ export function OmsNav({
                                     {effectiveXp.toLocaleString()} XP
                                 </Link>
                             )}
-
-                            <Link
-                                to={helpHref}
-                                aria-label="How OMS works"
-                                title="How OMS works"
-                                className={cn(
-                                    'inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border transition-colors shrink-0',
-                                    isHelpActive
-                                        ? 'border-primary/40 bg-primary/15 text-primary'
-                                        : isLight
-                                        ? 'border-stone-200 bg-white text-stone-600 hover:border-stone-300 hover:text-stone-950'
-                                        : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:border-white/25 hover:text-white'
-                                )}
-                            >
-                                <HelpCircle className="h-4 w-4" />
-                            </Link>
 
                             {isSignedIn ? (
                                 <button
