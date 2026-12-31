@@ -3659,7 +3659,6 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                             isClosedTest: schema.omsSeasons.isClosedTest,
                             status: schema.omsSeasons.status,
                             lockedAt: schema.omsSeasons.lockedAt,
-                            maxMembers: schema.omsSeasons.maxMembers,
                         })
                         .from(schema.omsSeasons)
                         .where(eq(schema.omsSeasons.id, seasonId))
@@ -3688,7 +3687,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                                 .limit(1);
                             if (!u) continue;
 
-                            if (!memberSet.has(u.id) && currentCount < season.maxMembers) {
+                            if (!memberSet.has(u.id) && currentCount < 12) {
                                 await tx.insert(schema.omsMembers).values({
                                     seasonId,
                                     userId: u.id,
