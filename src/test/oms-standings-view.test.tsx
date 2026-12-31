@@ -130,7 +130,9 @@ describe("OmsFixturesBoard", () => {
     expect(screen.getByText("#1")).toBeInTheDocument();
     expect(screen.getByText("Submission")).toBeInTheDocument();
     expect(screen.getByLabelText("Fixture progress: 1/3 Topic")).toBeInTheDocument();
-    fireEvent.click(screen.getByText(/Amina vs Bola/));
+    expect(screen.getByText("Amina")).toBeInTheDocument();
+    expect(screen.getByText("Bola")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Amina"));
     expect(onOpenBattle).toHaveBeenCalledWith(battles[0]);
   });
 });

@@ -1,5 +1,6 @@
-import { CheckCircle2, Clock, FileText, Flag, Gavel, Swords } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, FileText, Flag, Gavel, Swords, Video } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { OmsMemberAvatar } from '@/components/oms/OmsMemberAvatar';
 import type { OmsBattleInfo } from '@/lib/omsApi';
 import { getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import { cn } from '@/lib/utils';
@@ -200,27 +201,41 @@ export function OmsFixturesBoard({
                                                 type="button"
                                                 onClick={() => onOpenBattle(battle)}
                                                 className={cn(
-                                                    'w-full min-w-0 text-left rounded-xl border p-3.5 space-y-2.5 transition-all hover:border-primary/50 hover:bg-primary/[0.04]',
+                                                    'w-full min-w-0 overflow-hidden text-left rounded-xl border p-3.5 space-y-2.5 transition-all hover:border-primary/50 hover:bg-primary/[0.04]',
                                                     isParticipant || isJudge
-                                                        ? 'border-primary/35 bg-primary/[0.03]'
+                                                        ? 'border-primary/40 bg-zinc-950'
                                                         : 'border-white/10 bg-white/[0.02]'
                                                 )}
                                             >
                                                 <div className="flex items-start justify-between gap-2">
-                                                    <div className="min-w-0 flex-1">
+                                                    <div className="min-w-0 flex-1 space-y-1.5">
+                                                        {/* Visual Challenger -> Host Matchup Row */}
                                                         <div className="flex items-center gap-1.5 min-w-0">
                                                             <span className="font-mono text-[11px] text-zinc-500 shrink-0">
                                                                 #{battle.battleNumber ?? battle.id}
                                                             </span>
-                                                            <span className="text-sm font-semibold text-white truncate">
-                                                                {battle.memberA?.displayName ??
-                                                                    'Member A'}{' '}
-                                                                vs{' '}
-                                                                {battle.memberB?.displayName ??
-                                                                    'Member B'}
-                                                            </span>
+                                                            <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                                                                <OmsMemberAvatar
+                                                                    name={battle.memberA?.displayName}
+                                                                    image={battle.memberA?.image}
+                                                                    size="xs"
+                                                                />
+                                                                <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                                                                    {battle.memberA?.displayName ?? 'Member A'}
+                                                                </span>
+                                                                <ArrowRight className="h-3 w-3 text-primary shrink-0" />
+                                                                <OmsMemberAvatar
+                                                                    name={battle.memberB?.displayName}
+                                                                    image={battle.memberB?.image}
+                                                                    size="xs"
+                                                                />
+                                                                <span className="text-xs sm:text-sm font-semibold text-white truncate">
+                                                                    {battle.memberB?.displayName ?? 'Member B'}
+                                                                </span>
+                                                            </div>
                                                         </div>
-                                                        <div className="text-xs text-zinc-400 truncate mt-0.5">
+
+                                                        <div className="text-xs text-zinc-400 truncate">
                                                             {battle.topic
                                                                 ? battle.topic
                                                                 : battle.matchedSubNicheId
@@ -237,27 +252,37 @@ export function OmsFixturesBoard({
                                                     ) : null}
                                                 </div>
 
-                                                {(isSubmission || peerVotingOpen) && (
-                                                    <div className="flex flex-wrap items-center gap-1.5">
-                                                        {isSubmission && (
-                                                            <Badge
-                                                                variant="outline"
-                                                                className="border-sky-500/35 bg-sky-500/10 text-sky-300 text-[10px] h-5 px-1.5 gap-1"
-                                                            >
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <Badge
+                                                        variant="outline"
+                                                        className={cn(
+                                                            'text-[10px] h-5 px-1.5 gap-1',
+                                                            isSubmission
+                                                                ? 'border-sky-500/35 bg-sky-500/10 text-sky-300'
+                                                                : 'border-white/15 bg-transparent text-zinc-400'
+                                                        )}
+                                                    >
+                                                        {isSubmission ? (
+                                                            <>
                                                                 <FileText className="h-2.5 w-2.5" />
                                                                 Submission
-                                                            </Badge>
+                                                            </>
+                                                        ) : (
+                                                            <>
+                                                                <Video className="h-2.5 w-2.5" />
+                                                                Live Session
+                                                            </>
                                                         )}
-                                                        {peerVotingOpen && (
-                                                            <Badge
-                                                                variant="outline"
-                                                                className="border-teal-500/35 bg-teal-500/10 text-teal-300 text-[10px] h-5 px-1.5"
-                                                            >
-                                                                Peer Voting Open
-                                                            </Badge>
-                                                        )}
-                                                    </div>
-                                                )}
+                                                    </Badge>
+                                                    {peerVotingOpen && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="border-teal-500/35 bg-teal-500/10 text-teal-300 text-[10px] h-5 px-1.5"
+                                                        >
+                                                            Peer Voting Open
+                                                        </Badge>
+                                                    )}
+                                                </div>
 
                                                 {battle.status === 'completed' &&
                                                     battle.memberAAvgScore != null &&

@@ -194,3 +194,28 @@ export function resolveForfeitOutcome(
         error: 'forfeitMemberId must be one of the battle participants.',
     };
 }
+
+const SUBMISSION_SUB_NICHES = new Set([
+    'backend_systems',
+    'frontend_ui',
+    'mobile',
+    'ai_data',
+    'devops_cloud',
+    'security',
+    'design_visual_arts',
+    'writing_storytelling',
+]);
+
+export function getRecommendedBattleFormat(input: {
+    matchedSubNicheId?: string | null;
+    matchedFocusId?: string | null;
+    category?: string | null;
+}): 'live_session' | 'submission' {
+    if (input.matchedSubNicheId) {
+        return SUBMISSION_SUB_NICHES.has(input.matchedSubNicheId) ? 'submission' : 'live_session';
+    }
+    if (input.matchedFocusId === 'tech_innovation' || input.category === 'tech_innovation') {
+        return 'submission';
+    }
+    return 'live_session';
+}

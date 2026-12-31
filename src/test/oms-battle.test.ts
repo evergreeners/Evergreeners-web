@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     formatScoreSubmitToast,
     getParticipantName,
+    getRecommendedBattleFormat,
     validateJudgeScoreForm,
 } from "@/lib/omsBattle";
 
@@ -102,5 +103,37 @@ describe("getParticipantName", () => {
         expect(getParticipantName(1, 1, 2, "Amina", "Bola")).toBe("Amina");
         expect(getParticipantName(2, 1, 2, "Amina", "Bola")).toBe("Bola");
         expect(getParticipantName(null, 1, 2, "Amina", "Bola")).toBe("Unknown member");
+    });
+});
+
+describe("getRecommendedBattleFormat", () => {
+    it("recommends submission for artifact/build sub-niches", () => {
+        expect(
+            getRecommendedBattleFormat({ matchedSubNicheId: "backend_systems" }).format
+        ).toBe("submission");
+        expect(
+            getRecommendedBattleFormat({ matchedSubNicheId: "design_visual_arts" }).format
+        ).toBe("submission");
+        expect(
+            getRecommendedBattleFormat({ matchedSubNicheId: "writing_storytelling" }).format
+        ).toBe("submission");
+    });
+
+    it("recommends live_session for discussion/strategy sub-niches", () => {
+        expect(
+            getRecommendedBattleFormat({ matchedSubNicheId: "startup_strategy" }).format
+        ).toBe("live_session");
+        expect(
+            getRecommendedBattleFormat({ matchedSubNicheId: "public_speaking" }).format
+        ).toBe("live_session");
+    });
+
+    it("falls back to focus or category when sub-niche is absent", () => {
+        expect(
+            getRecommendedBattleFormat({ matchedFocusId: "tech_innovation" }).format
+        ).toBe("submission");
+        expect(
+            getRecommendedBattleFormat({ category: "business_entrepreneurship" }).format
+        ).toBe("live_session");
     });
 });

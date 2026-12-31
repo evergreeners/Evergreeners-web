@@ -40,6 +40,7 @@ import {
 import {
     formatScoreSubmitToast,
     getParticipantName,
+    getRecommendedBattleFormat,
     validateJudgeScoreForm,
 } from '@/lib/omsBattle';
 import { computeTopicCategoryGuardrail } from '@/lib/omsSeasonGuardrails';
@@ -51,6 +52,7 @@ import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { OmsNichePickerCard } from '@/components/oms/OmsNichePickerCard';
 import { OmsStandingsView } from '@/components/oms/OmsStandingsView';
 import { OmsFixturesBoard } from '@/components/oms/OmsFixturesBoard';
+import { OmsMemberAvatar } from '@/components/oms/OmsMemberAvatar';
 import { getClientPrizeBracketForRank } from '@/data/omsRewards';
 import { OmsV2GuideButton } from '@/components/oms/OmsV2AnnouncementModal';
 import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
@@ -714,16 +716,32 @@ export default function OmsSeason() {
                 className="w-full min-w-0 overflow-hidden text-left group rounded-xl border border-primary/25 bg-black hover:bg-black/70 hover:border-primary/30 transition-colors p-3.5 sm:p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
                 <div className="space-y-1.5 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
                         <span className="text-xs font-mono text-zinc-500 shrink-0">
                             #{battle.battleNumber ?? battle.id}
                         </span>
-                        <span className="font-semibold text-white break-words leading-snug max-w-full">
-                            {battle.memberA?.displayName ?? 'Member A'}
+                        <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                            <OmsMemberAvatar
+                                userId={battle.memberA?.userId}
+                                displayName={battle.memberA?.displayName ?? 'Member A'}
+                                avatarUrl={battle.memberA?.avatarUrl}
+                                size="xs"
+                            />
+                            <span className="font-semibold text-white break-words leading-snug">
+                                {battle.memberA?.displayName ?? 'Member A'}
+                            </span>
                         </span>
-                        <span className="text-xs text-zinc-500 shrink-0">vs</span>
-                        <span className="font-semibold text-white break-words leading-snug max-w-full">
-                            {battle.memberB?.displayName ?? 'Member B'}
+                        <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
+                        <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                            <OmsMemberAvatar
+                                userId={battle.memberB?.userId}
+                                displayName={battle.memberB?.displayName ?? 'Member B'}
+                                avatarUrl={battle.memberB?.avatarUrl}
+                                size="xs"
+                            />
+                            <span className="font-semibold text-white break-words leading-snug">
+                                {battle.memberB?.displayName ?? 'Member B'}
+                            </span>
                         </span>
                         {isSubmissionFormat && (
                             <Badge
@@ -1981,6 +1999,116 @@ export default function OmsSeason() {
                             </DialogHeader>
 
                             <div className="space-y-4 pt-2">
+                                {(() => {
+                                    const viewerMemberId = data?.myMembership?.id ?? null;
+                                    const focusMemberId =
+                                        viewerMemberId &&
+                                        (selectedBattle.memberA?.id === viewerMemberId ||
+                                            selectedBattle.memberB?.id === viewerMemberId)
+                                            ? viewerMemberId
+                                            : selectedBattle.memberA?.id ?? null;
+                                    const nextBattle = focusMemberId
+                                        ? (data?.battles ?? []).find(
+                                              (b) =>
+                                                  b.id !== selectedBattle.id &&
+                                                  b.status === 'scheduled' &&
+                                                  (b.memberA?.id === focusMemberId ||
+                                                      b.memberB?.id === focusMemberId)
+                                          ) ?? null
+                                        : null;
+                                    const nextOpponent = nextBattle
+                                        ? nextBattle.memberA?.id === focusMemberId
+                                            ? nextBattle.memberB
+                                            : nextBattle.memberA
+                                        : null;
+
+                                    return (
+                                        <div className="rounded-xl border border-primary/25 bg-zinc-950/70 p-3.5 space-y-3">
+                                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                                <div className="flex items-center gap-2.5 min-w-0">
+                                                    <OmsMemberAvatar
+                                                        userId={selectedBattle.memberA?.userId}
+                                                        displayName={
+                                                            selectedBattle.memberA?.displayName ??
+                                                            'Member A'
+                                                        }
+                                                        avatarUrl={selectedBattle.memberA?.avatarUrl}
+                                                        size="md"
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <div className="text-[10px] uppercase tracking-wider text-amber-300/90 font-medium">
+                                                            {activeSeason?.flowVersion === 2
+                                                                ? 'Challenger'
+                                                                : 'Member A'}
+                                                        </div>
+                                                        <div className="text-sm font-semibold text-white truncate">
+                                                            {selectedBattle.memberA?.displayName ??
+                                                                'Member A'}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex items-center justify-center shrink-0 px-1">
+                                                    <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-medium text-primary">
+                                                        <ArrowRight className="h-3 w-3" />
+                                                        Faces
+                                                    </span>
+                                                </div>
+
+                                                <div className="flex items-center gap-2.5 min-w-0 sm:justify-end">
+                                                    <OmsMemberAvatar
+                                                        userId={selectedBattle.memberB?.userId}
+                                                        displayName={
+                                                            selectedBattle.memberB?.displayName ??
+                                                            'Member B'
+                                                        }
+                                                        avatarUrl={selectedBattle.memberB?.avatarUrl}
+                                                        size="md"
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <div className="text-[10px] uppercase tracking-wider text-sky-300/90 font-medium">
+                                                            {activeSeason?.flowVersion === 2
+                                                                ? 'Host'
+                                                                : 'Member B'}
+                                                        </div>
+                                                        <div className="text-sm font-semibold text-white truncate">
+                                                            {selectedBattle.memberB?.displayName ??
+                                                                'Member B'}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {nextBattle && nextOpponent && (
+                                                <div className="pt-2 border-t border-primary/15 flex flex-wrap items-center justify-between gap-2">
+                                                    <span className="text-[11px] text-zinc-400">
+                                                        Up next after this battle:
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openBattleModal(nextBattle)}
+                                                        className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-black px-2.5 py-1 text-xs text-zinc-200 hover:border-primary/60 hover:text-white transition-colors min-w-0 max-w-full"
+                                                    >
+                                                        <ArrowRight className="h-3 w-3 text-primary shrink-0" />
+                                                        <OmsMemberAvatar
+                                                            userId={nextOpponent.userId}
+                                                            displayName={nextOpponent.displayName}
+                                                            avatarUrl={nextOpponent.avatarUrl}
+                                                            size="xs"
+                                                        />
+                                                        <span className="truncate font-medium">
+                                                            {nextOpponent.displayName}
+                                                        </span>
+                                                        <span className="text-[10px] font-mono text-zinc-500 shrink-0">
+                                                            #{nextBattle.battleNumber ?? nextBattle.id}
+                                                        </span>
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+
                                 {selectedBattle.topic && (
                                     <div className="rounded-lg border border-primary/25 bg-black p-3 text-sm">
                                         <div className="text-[11px] uppercase tracking-wider text-zinc-500 mb-1">
@@ -1994,46 +2122,68 @@ export default function OmsSeason() {
                                 {activeSeason?.flowVersion === 2 &&
                                     selectedBattle.status === 'scheduled' &&
                                     !isSeasonCompleted &&
-                                    (modalIsParticipant || modalIsJudge || isAdmin) && (
-                                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-zinc-950/60 px-3.5 py-2.5">
-                                            <div className="text-xs text-zinc-400">
-                                                Battle Format
+                                    (modalIsParticipant || modalIsJudge || isAdmin) && (() => {
+                                        const rec = getRecommendedBattleFormat({
+                                            matchedSubNicheId: selectedBattle.matchedSubNicheId,
+                                            matchedFocusId: selectedBattle.matchedFocusId,
+                                            category: selectedBattle.category,
+                                        });
+                                        const currentFmt =
+                                            selectedBattle.battleFormat ?? 'live_session';
+                                        return (
+                                            <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-primary/20 bg-zinc-950/60 px-3.5 py-2.5">
+                                                <div className="space-y-0.5 min-w-0">
+                                                    <div className="text-xs font-medium text-zinc-300">
+                                                        Battle Format
+                                                    </div>
+                                                    <div className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
+                                                        <Sparkles className="h-2.5 w-2.5 text-primary shrink-0" />
+                                                        <span>
+                                                            Auto-suggested:{' '}
+                                                            <strong className="text-zinc-200">
+                                                                {rec.format === 'submission'
+                                                                    ? 'Submission'
+                                                                    : 'Live Session'}
+                                                            </strong>{' '}
+                                                            · {rec.reason}
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                                <div className="inline-flex rounded-md border border-primary/25 bg-black p-0.5 gap-1">
+                                                    <button
+                                                        type="button"
+                                                        disabled={busy}
+                                                        onClick={() =>
+                                                            void handleChangeBattleFormat('live_session')
+                                                        }
+                                                        className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                                                            currentFmt === 'live_session'
+                                                                ? 'border-[1.5px] border-emerald-400 bg-transparent text-emerald-300'
+                                                                : 'border border-transparent text-zinc-400 hover:text-zinc-200'
+                                                        }`}
+                                                    >
+                                                        <Video className="h-3 w-3" />
+                                                        Live Session
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={busy}
+                                                        onClick={() =>
+                                                            void handleChangeBattleFormat('submission')
+                                                        }
+                                                        className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                                                            currentFmt === 'submission'
+                                                                ? 'border-[1.5px] border-sky-400 bg-transparent text-sky-300'
+                                                                : 'border border-transparent text-zinc-400 hover:text-zinc-200'
+                                                        }`}
+                                                    >
+                                                        <FileText className="h-3 w-3" />
+                                                        Submission
+                                                    </button>
+                                                </div>
                                             </div>
-                                            <div className="inline-flex rounded-md border border-primary/25 bg-black p-0.5">
-                                                <button
-                                                    type="button"
-                                                    disabled={busy}
-                                                    onClick={() =>
-                                                        void handleChangeBattleFormat('live_session')
-                                                    }
-                                                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                                                        (selectedBattle.battleFormat ?? 'live_session') ===
-                                                        'live_session'
-                                                            ? 'bg-emerald-500 text-black'
-                                                            : 'text-zinc-400 hover:text-zinc-200'
-                                                    }`}
-                                                >
-                                                    <Video className="h-3 w-3" />
-                                                    Live Session
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    disabled={busy}
-                                                    onClick={() =>
-                                                        void handleChangeBattleFormat('submission')
-                                                    }
-                                                    className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-                                                        selectedBattle.battleFormat === 'submission'
-                                                            ? 'bg-sky-500 text-black'
-                                                            : 'text-zinc-400 hover:text-zinc-200'
-                                                    }`}
-                                                >
-                                                    <FileText className="h-3 w-3" />
-                                                    Submission
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
+                                        );
+                                    })()}
 
                                 {selectedBattle.battleFormat === 'submission' ? (
                                     <div className="rounded-lg border border-sky-500/25 bg-zinc-950/70 p-3.5 space-y-3">
