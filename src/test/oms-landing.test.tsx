@@ -48,7 +48,7 @@ describe("OmsLanding", () => {
     });
   });
 
-  it("renders the Evergreeners-themed society overview with minimal season info and no online indicators", async () => {
+  it("hides niches, standings, and OMS nav links when signed out", async () => {
     mockUseSession.mockReturnValue({ data: null, isPending: false });
 
     renderLanding();
@@ -62,15 +62,14 @@ describe("OmsLanding", () => {
     expect(screen.getByText("Teach")).toBeInTheDocument();
     expect(screen.getByText("Converse")).toBeInTheDocument();
     expect(screen.getByText("Periodic Seasons")).toBeInTheDocument();
-    expect(await screen.findByText("Between Seasons")).toBeInTheDocument();
 
-    // All six areas of inquiry
-    expect(screen.getByText("Tech & Innovation")).toBeInTheDocument();
-    expect(screen.getByText("Business & Entrepreneurship")).toBeInTheDocument();
-    expect(screen.getByText("Knowledge & Current Affairs")).toBeInTheDocument();
-    expect(screen.getByText("Psychology & Relationships")).toBeInTheDocument();
-    expect(screen.getByText("Personal Development & Lifestyle")).toBeInTheDocument();
-    expect(screen.getByText("Culture & Creativity")).toBeInTheDocument();
+    // Niches (areas of inquiry), standings, and nav links are hidden when signed out
+    expect(screen.queryByText("Six Areas of Inquiry")).not.toBeInTheDocument();
+    expect(screen.queryByText("Tech & Innovation")).not.toBeInTheDocument();
+    expect(screen.queryByText("Between Seasons")).not.toBeInTheDocument();
+    expect(screen.queryByText("Season Standings")).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "OMS Desktop Navigation" })).not.toBeInTheDocument();
+    expect(mockGetPublicLeaderboard).not.toHaveBeenCalled();
 
     // No online status indicators or heavy season cards
     expect(screen.queryByText(/All systems normal/i)).not.toBeInTheDocument();
@@ -82,8 +81,19 @@ describe("OmsLanding", () => {
     ).toBeGreaterThan(0);
   });
 
-  it("renders the season leaderboard with member names when a season has started", async () => {
-    mockUseSession.mockReturnValue({ data: null, isPending: false });
+  it("renders the season leaderboard with member names when signed in and a season has started", async () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "u1", name: "Amina" } },
+      isPending: false,
+    });
+    mockGetMe.mockResolvedValue({
+      hasAccess: true,
+      isAdmin: false,
+      isMember: true,
+      hasAcceptedInvite: true,
+      xpBalance: 500,
+      pendingInvites: [],
+    });
     mockGetPublicLeaderboard.mockResolvedValue({
       started: true,
       season: {
@@ -144,8 +154,19 @@ describe("OmsLanding", () => {
     expect(screen.queryByText("Between Seasons")).not.toBeInTheDocument();
   });
 
-  it("renders tied competition ranks and prizes-not-finalized notice", async () => {
-    mockUseSession.mockReturnValue({ data: null, isPending: false });
+  it("renders tied competition ranks and prizes-not-finalized notice when signed in", async () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "u1", name: "Amina" } },
+      isPending: false,
+    });
+    mockGetMe.mockResolvedValue({
+      hasAccess: true,
+      isAdmin: false,
+      isMember: true,
+      hasAcceptedInvite: true,
+      xpBalance: 200,
+      pendingInvites: [],
+    });
     mockGetPublicLeaderboard.mockResolvedValue({
       started: true,
       prizesFinalized: false,
@@ -173,8 +194,19 @@ describe("OmsLanding", () => {
     expect(screen.getByText("3rd Place")).toBeInTheDocument();
   });
 
-  it("renders Next Season Forming fallback for a draft season without exposing a leaderboard", async () => {
-    mockUseSession.mockReturnValue({ data: null, isPending: false });
+  it("renders Next Season Forming fallback for a draft season without exposing a leaderboard when signed in", async () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "u1", name: "Amina" } },
+      isPending: false,
+    });
+    mockGetMe.mockResolvedValue({
+      hasAccess: true,
+      isAdmin: false,
+      isMember: true,
+      hasAcceptedInvite: true,
+      xpBalance: 0,
+      pendingInvites: [],
+    });
     mockGetPublicLeaderboard.mockResolvedValue({
       started: false,
       season: {

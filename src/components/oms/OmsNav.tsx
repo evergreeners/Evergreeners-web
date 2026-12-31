@@ -84,7 +84,7 @@ export function OmsNav({
         ? [...PRIMARY_SECTIONS, { to: '/oms/admin', label: 'Admin', icon: Shield } as const]
         : PRIMARY_SECTIONS;
 
-    const showMobileBottomNav = !minimal;
+    const showMobileBottomNav = !minimal && isSignedIn;
 
     const isSectionActive = (to: string) => {
         const targetTo = getOmsRoutePath(to);
@@ -147,52 +147,54 @@ export function OmsNav({
 
                 {!minimal && (
                     <>
-                        {/* Center Desktop Pill Nav */}
-                        <nav
-                            aria-label="OMS Desktop Navigation"
-                            className={cn(
-                                'hidden md:flex items-center gap-1 rounded-full border p-1',
-                                isLight
-                                    ? 'border-stone-200 bg-stone-100/80'
-                                    : 'border-white/10 bg-white/[0.04]'
-                            )}
-                        >
-                            {navSections.map((item) => {
-                                const Icon = item.icon;
-                                const targetTo = getOmsRoutePath(item.to);
-                                const active = isSectionActive(item.to);
-                                return (
-                                    <Link
-                                        key={item.to}
-                                        to={targetTo}
-                                        onMouseEnter={() => prefetchOmsRoute(queryClient, item.to)}
-                                        onFocus={() => prefetchOmsRoute(queryClient, item.to)}
-                                        className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap transition-all duration-200',
-                                            active
-                                                ? isLight
-                                                    ? 'border-primary/40 bg-primary/15 text-stone-950 shadow-sm'
-                                                    : 'border-primary/45 bg-primary/15 text-white shadow-sm'
-                                                : isLight
-                                                ? 'border-transparent text-stone-600 hover:bg-white hover:text-stone-950'
-                                                : 'border-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-white'
-                                        )}
-                                    >
-                                        <Icon
+                        {/* Center Desktop Pill Nav (only when signed in) */}
+                        {isSignedIn && (
+                            <nav
+                                aria-label="OMS Desktop Navigation"
+                                className={cn(
+                                    'hidden md:flex items-center gap-1 rounded-full border p-1',
+                                    isLight
+                                        ? 'border-stone-200 bg-stone-100/80'
+                                        : 'border-white/10 bg-white/[0.04]'
+                                )}
+                            >
+                                {navSections.map((item) => {
+                                    const Icon = item.icon;
+                                    const targetTo = getOmsRoutePath(item.to);
+                                    const active = isSectionActive(item.to);
+                                    return (
+                                        <Link
+                                            key={item.to}
+                                            to={targetTo}
+                                            onMouseEnter={() => prefetchOmsRoute(queryClient, item.to)}
+                                            onFocus={() => prefetchOmsRoute(queryClient, item.to)}
                                             className={cn(
-                                                'h-3.5 w-3.5 shrink-0',
-                                                active && 'text-primary'
+                                                'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap transition-all duration-200',
+                                                active
+                                                    ? isLight
+                                                        ? 'border-primary/40 bg-primary/15 text-stone-950 shadow-sm'
+                                                        : 'border-primary/45 bg-primary/15 text-white shadow-sm'
+                                                    : isLight
+                                                    ? 'border-transparent text-stone-600 hover:bg-white hover:text-stone-950'
+                                                    : 'border-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-white'
                                             )}
-                                        />
-                                        <span>{item.label}</span>
-                                    </Link>
-                                );
-                            })}
-                        </nav>
+                                        >
+                                            <Icon
+                                                className={cn(
+                                                    'h-3.5 w-3.5 shrink-0',
+                                                    active && 'text-primary'
+                                                )}
+                                            />
+                                            <span>{item.label}</span>
+                                        </Link>
+                                    );
+                                })}
+                            </nav>
+                        )}
 
                         {/* Right Actions: XP Pill, Help, Auth */}
                         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
-                            {typeof effectiveXp === 'number' && (
+                            {isSignedIn && typeof effectiveXp === 'number' && (
                                 <Link
                                     to={rewardsHref}
                                     className={cn(

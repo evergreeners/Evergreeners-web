@@ -88,6 +88,10 @@ export function FloatingNav() {
     };
   }, []);
 
+  if (!session?.user) {
+    return null;
+  }
+
   return (
     <nav className={cn(
       "fixed bottom-6 left-1/2 -translate-x-1/2 z-50 md:hidden transition-transform duration-300",
