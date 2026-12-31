@@ -1132,10 +1132,10 @@ export default function OmsSeason() {
                                 </p>
                             </div>
 
-                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
+                            <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1.5 min-w-0">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
-                                    <span>Battles Progress</span>
-                                    <Swords className="h-3.5 w-3.5 text-emerald-400" />
+                                    <span className="truncate">Battles Progress</span>
+                                    <Swords className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
                                 </div>
                                 <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {seasonStats.completedBattles}
@@ -1144,7 +1144,23 @@ export default function OmsSeason() {
                                         / {seasonStats.totalBattles}
                                     </span>
                                 </div>
-                                <p className="text-[11px] text-zinc-500">
+                                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                                    <div
+                                        className="h-full rounded-full bg-emerald-400 transition-all duration-500"
+                                        style={{
+                                            width: `${
+                                                seasonStats.totalBattles > 0
+                                                    ? Math.round(
+                                                          (seasonStats.completedBattles /
+                                                              seasonStats.totalBattles) *
+                                                              100
+                                                      )
+                                                    : 0
+                                            }%`,
+                                        }}
+                                    />
+                                </div>
+                                <p className="text-[11px] text-zinc-500 truncate">
                                     {seasonStats.totalBattles - seasonStats.completedBattles} remaining
                                 </p>
                             </div>

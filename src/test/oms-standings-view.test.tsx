@@ -55,6 +55,7 @@ describe("OmsStandingsView", () => {
 
     expect(screen.getByLabelText("Your current standing")).toBeInTheDocument();
     expect(screen.getByLabelText("Top 3 Podium")).toBeInTheDocument();
+    expect(screen.getByLabelText("Season XP distribution")).toBeInTheDocument();
     expect(screen.getByText(/Your Standing · Bola Ade/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("tab", { name: /Judges/i }));
@@ -63,7 +64,7 @@ describe("OmsStandingsView", () => {
 });
 
 describe("OmsFixturesBoard", () => {
-  it("groups fixtures by stage with progress indicators and opens battle on click", () => {
+  it("groups fixtures by stage with progress indicators, PR #286 badges, and opens battle on click", () => {
     const onOpenBattle = vi.fn();
     const memberA = {
       id: 1,
@@ -93,6 +94,7 @@ describe("OmsFixturesBoard", () => {
         battleNumber: 1,
         seasonId: 1,
         pairingId: 1,
+        battleFormat: "submission",
         topic: null,
         category: null,
         topicStatus: "pending",
@@ -124,6 +126,9 @@ describe("OmsFixturesBoard", () => {
       />
     );
 
+    expect(screen.getByLabelText("Fixture stage overview")).toBeInTheDocument();
+    expect(screen.getByText("#1")).toBeInTheDocument();
+    expect(screen.getByText("Submission")).toBeInTheDocument();
     expect(screen.getByLabelText("Fixture progress: 1/3 Topic")).toBeInTheDocument();
     fireEvent.click(screen.getByText(/Amina vs Bola/));
     expect(onOpenBattle).toHaveBeenCalledWith(battles[0]);
