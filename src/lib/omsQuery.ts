@@ -64,11 +64,6 @@ export function prefetchOmsRoute(queryClient: QueryClient, path: string): void {
         queryFn: () => omsApi.getSeason(),
         staleTime: 60_000,
     });
-    void queryClient.prefetchQuery({
-        queryKey: omsKeys.xp(),
-        queryFn: () => omsApi.getMyXp(),
-        staleTime: 60_000,
-    });
 }
 
 /**
