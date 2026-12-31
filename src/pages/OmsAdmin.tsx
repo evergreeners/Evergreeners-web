@@ -934,10 +934,10 @@ export default function OmsAdmin() {
                             </section>
 
                             {activeSeason ? (
-                                <section className="lg:col-span-2 min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-5">
+                                <section className="lg:col-span-2 min-w-0 overflow-hidden rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-5">
                                     <div className="flex flex-wrap items-center justify-between gap-3">
-                                        <div className="flex flex-wrap items-center gap-2.5">
-                                            <Users className="h-4 w-4 text-emerald-400" />
+                                        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                                            <Users className="h-4 w-4 text-emerald-400 shrink-0" />
                                             <h2 className="text-base font-bold text-white">
                                                 {activeSeason.name} Roster (
                                                 {activeSeason.flowVersion === 2
@@ -1049,9 +1049,9 @@ export default function OmsAdmin() {
                                                     return (
                                                         <div
                                                             key={m.id}
-                                                            className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-black px-3.5 py-2.5 text-sm text-zinc-100 font-medium"
+                                                            className="min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-black px-3.5 py-2.5 text-sm text-zinc-100 font-medium"
                                                         >
-                                                            <div className="min-w-0">
+                                                            <div className="min-w-0 flex-1">
                                                                 <span className="truncate block">
                                                                     <span className="text-zinc-500 mr-2 font-semibold">
                                                                         {idx + 1}.
@@ -1060,7 +1060,7 @@ export default function OmsAdmin() {
                                                                     {m.username ? ` (@${m.username})` : ''}
                                                                 </span>
                                                                 <span
-                                                                    className={`text-[11px] font-medium ${
+                                                                    className={`block truncate text-[11px] font-medium ${
                                                                         niches.length > 0
                                                                             ? 'text-emerald-400'
                                                                             : 'text-amber-400'
@@ -1094,13 +1094,13 @@ export default function OmsAdmin() {
                                                 return (
                                                     <div
                                                         key={m ? m.id : `empty-${idx}`}
-                                                        className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm ${
+                                                        className={`min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${
                                                             m
                                                                 ? 'border-primary/25 bg-black text-zinc-100 font-medium'
                                                                 : 'border-dashed border-primary/20 text-zinc-600'
                                                         }`}
                                                     >
-                                                        <span className="truncate">
+                                                        <span className="truncate min-w-0 flex-1">
                                                             <span className="text-zinc-500 mr-2 font-semibold">
                                                                 {idx + 1}.
                                                             </span>
@@ -1114,7 +1114,7 @@ export default function OmsAdmin() {
                                                                 variant="ghost"
                                                                 disabled={busy}
                                                                 onClick={() => handleRemoveMember(m.userId)}
-                                                                className="h-7 w-7 text-red-400 hover:text-red-300"
+                                                                className="h-7 w-7 text-red-400 hover:text-red-300 shrink-0"
                                                             >
                                                                 <Trash2 className="h-3.5 w-3.5" />
                                                             </Button>
