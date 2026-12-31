@@ -121,19 +121,43 @@ The randomized assignment of Season pairings, two non-participating judges per b
 _Avoid_: Bracket, matchmaking, fixture shuffle
 
 **Battle**:
-A head-to-head OMS match between two members on one approved topic, scored independently by two assigned judges.
+A head-to-head OMS match between two members on one approved topic, scored independently by two assigned judges (or a single non-participating Judge under the v2 Season flow).
 _Avoid_: Match, duel, competition, bout
 
+**Focus**:
+A broad OMS discipline category representing a member's primary area of interest or expertise (such as Tech & Innovation or Business & Entrepreneurship).
+_Avoid_: Track, major, bucket, vertical
+
+**Sub-Niche**:
+A specific topic area nested under a parent Focus that members rank by priority so Battles stay within mutual areas of expertise.
+_Avoid_: Sub-category, tag, specialty, topic group
+
+**Challenger**:
+The Battle participant assigned to propose the topic within the mutual niche and initiate the challenge against the Host.
+_Avoid_: Attacker, opener, proposer
+
+**Host**:
+The Battle participant defending against the topic chosen by the Challenger.
+_Avoid_: Defender, respondent, owner
+
 **Topic Picker**:
-The challenger designated by the draw to propose a Battle's topic and category for judge approval.
-_Avoid_: Challenger, host, prompt author
+The challenger designated by the draw to propose a Battle's topic and category for judge approval (v1 terminology; superseded by **Challenger** in v2).
+_Avoid_: Prompt author
 
 **Judge**:
-One of two OMS members assigned to approve a Battle's topic, score both challengers out of 100, and provide short feedback without participating in that Battle.
+A non-participating OMS member assigned to approve a Battle's topic, score both participants out of 100, and provide short feedback. OMS v1 assigns two Judges per Battle; OMS v2 assigns a single Judge per Battle.
 _Avoid_: Referee, reviewer, grader, panelist
 
+**Open Session**:
+Stage 2 of an OMS v2 Season (Month 3), in which each member teaches the entire circle a topic from their discipline or chosen area.
+_Avoid_: Lecture, workshop, seminar, webinar
+
+**Open Dialogue**:
+Stage 3 of an OMS v2 Season (Month 4), in which auto-paired members (with one trio when roster size is odd) hold a free-form talk, debate, or podcast discussion and submit the link for admin verification.
+_Avoid_: Finale show, hangout, chat session
+
 **Episode**:
-An end-of-season debate or podcast recorded by a pair of OMS members on a shared topic.
+An end-of-season debate or podcast recorded by a pair of OMS members on a shared topic (v1 terminology; evolves into **Open Dialogue** in v2).
 _Avoid_: Finale show, session, recording, talk
 
 **OMS XP**:
