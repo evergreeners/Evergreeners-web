@@ -319,12 +319,43 @@ export const omsSeasons = mySchema.table('oms_seasons', {
     number: integer('number').notNull().unique(),
     name: text('name').notNull(),
     status: text('status').notNull().default('draft'), // 'draft' | 'locked' | 'drawn' | 'active' | 'completed'
+    flowVersion: integer('flow_version').notNull().default(1), // 1 = legacy S1–S4 random draw; 2 = niche-matched 3-stage flow
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     lockedBy: text('locked_by').references(() => users.id, { onDelete: 'set null' }),
     startsAt: timestamp('starts_at', { withTimezone: true }),
+    stage1EndsAt: timestamp('stage1_ends_at', { withTimezone: true }),
+    stage2EndsAt: timestamp('stage2_ends_at', { withTimezone: true }),
     endsAt: timestamp('ends_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const omsMemberNiches = mySchema.table('oms_member_niches', {
+    id: serial('id').primaryKey(),
+    seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    focusId: text('focus_id').notNull(),
+    subNicheId: text('sub_niche_id').notNull(),
+    priority: integer('priority').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueSeasonUserPriority: unique('oms_member_niches_season_user_priority_unique').on(
+        table.seasonId,
+        table.userId,
+        table.priority
+    ),
+    uniqueSeasonUserNiche: unique('oms_member_niches_season_user_niche_unique').on(
+        table.seasonId,
+        table.userId,
+        table.focusId,
+        table.subNicheId
+    ),
+    priorityCheck: check('oms_member_niches_priority_check', sql`${table.priority} BETWEEN 1 AND 3`),
+    seasonNicheIdx: index('oms_member_niches_season_niche_idx').on(
+        table.seasonId,
+        table.focusId,
+        table.subNicheId
+    ),
+}));
 
 export const omsMembers = mySchema.table('oms_members', {
     id: serial('id').primaryKey(),
@@ -353,7 +384,15 @@ export const omsPairings = mySchema.table('oms_pairings', {
 export const omsBattles = mySchema.table('oms_battles', {
     id: serial('id').primaryKey(),
     seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
-    pairingId: integer('pairing_id').notNull().unique().references(() => omsPairings.id, { onDelete: 'cascade' }),
+    pairingId: integer('pairing_id').unique().references(() => omsPairings.id, { onDelete: 'cascade' }), // v1 only; null for v2 directed battles
+    challengerMemberId: integer('challenger_member_id').references(() => omsMembers.id, { onDelete: 'cascade' }),
+    hostMemberId: integer('host_member_id').references(() => omsMembers.id, { onDelete: 'cascade' }),
+    judgeMemberId: integer('judge_member_id').references(() => omsMembers.id, { onDelete: 'cascade' }),
+    legNumber: integer('leg_number').notNull().default(1),
+    matchedFocusId: text('matched_focus_id'),
+    matchedSubNicheId: text('matched_sub_niche_id'),
+    matchTier: text('match_tier'), // 'sub_niche' | 'focus' | 'manual_override'
+    suggestedAt: timestamp('suggested_at', { withTimezone: true }),
     topic: text('topic'),
     category: text('category'), // 'tech_innovation' | 'business_entrepreneurship' | 'knowledge_current_affairs' | 'psychology_relationships' | 'personal_development_lifestyle' | 'culture_creativity'
     topicStatus: text('topic_status').notNull().default('pending'), // 'pending' | 'submitted' | 'approved' | 'changes_requested'
@@ -366,8 +405,24 @@ export const omsBattles = mySchema.table('oms_battles', {
     memberAAvgScore: doublePrecision('member_a_avg_score'),
     memberBAvgScore: doublePrecision('member_b_avg_score'),
     completedAt: timestamp('completed_at', { withTimezone: true }),
+    verificationStatus: text('verification_status').notNull().default('pending'), // 'pending' | 'verified' | 'rejected'
+    verifiedBy: text('verified_by').references(() => users.id, { onDelete: 'set null' }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    verificationNote: text('verification_note'),
 }, (table) => ({
     seasonIdx: index('oms_battles_season_idx').on(table.seasonId),
+    seasonVerificationIdx: index('oms_battles_season_verification_idx').on(
+        table.seasonId,
+        table.verificationStatus
+    ),
+    distinctOpponentsCheck: check(
+        'oms_battles_distinct_opponents_check',
+        sql`${table.challengerMemberId} IS NULL OR ${table.hostMemberId} IS NULL OR ${table.challengerMemberId} <> ${table.hostMemberId}`
+    ),
+    judgeNotParticipantCheck: check(
+        'oms_battles_judge_not_participant_check',
+        sql`${table.judgeMemberId} IS NULL OR ((${table.challengerMemberId} IS NULL OR ${table.judgeMemberId} <> ${table.challengerMemberId}) AND (${table.hostMemberId} IS NULL OR ${table.judgeMemberId} <> ${table.hostMemberId}))`
+    ),
 }));
 
 export const omsJudgeAssignments = mySchema.table('oms_judge_assignments', {
@@ -432,15 +487,65 @@ export const omsRedemptionRequests = mySchema.table('oms_redemption_requests', {
     userStatusIdx: index('oms_redemption_requests_user_status_idx').on(table.userId, table.status),
 }));
 
+export const omsOpenSessions = mySchema.table('oms_open_sessions', {
+    id: serial('id').primaryKey(),
+    seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
+    memberId: integer('member_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    topic: text('topic').notNull(),
+    focusId: text('focus_id'),
+    subNicheId: text('sub_niche_id'),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    resourceUrl: text('resource_url'),
+    status: text('status').notNull().default('planned'), // 'planned' | 'submitted' | 'verified' | 'rejected'
+    verifiedBy: text('verified_by').references(() => users.id, { onDelete: 'set null' }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    verificationNote: text('verification_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueSeasonMember: unique('oms_open_sessions_season_member_unique').on(
+        table.seasonId,
+        table.memberId
+    ),
+    seasonStatusIdx: index('oms_open_sessions_season_status_idx').on(table.seasonId, table.status),
+}));
+
+export const omsOpenDialogues = mySchema.table('oms_open_dialogues', {
+    id: serial('id').primaryKey(),
+    seasonId: integer('season_id').notNull().references(() => omsSeasons.id, { onDelete: 'cascade' }),
+    title: text('title'),
+    discussionUrl: text('discussion_url'),
+    status: text('status').notNull().default('paired'), // 'paired' | 'submitted' | 'verified' | 'rejected'
+    verifiedBy: text('verified_by').references(() => users.id, { onDelete: 'set null' }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    verificationNote: text('verification_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    seasonStatusIdx: index('oms_open_dialogues_season_status_idx').on(table.seasonId, table.status),
+}));
+
+export const omsOpenDialogueParticipants = mySchema.table('oms_open_dialogue_participants', {
+    id: serial('id').primaryKey(),
+    dialogueId: integer('dialogue_id').notNull().references(() => omsOpenDialogues.id, { onDelete: 'cascade' }),
+    memberId: integer('member_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueDialogueMember: unique('oms_open_dialogue_participants_unique').on(
+        table.dialogueId,
+        table.memberId
+    ),
+}));
+
 export const omsXpEntries = mySchema.table('oms_xp_entries', {
     id: serial('id').primaryKey(),
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     seasonId: integer('season_id').references(() => omsSeasons.id, { onDelete: 'set null' }),
     amount: integer('amount').notNull(),
-    reason: text('reason').notNull(), // 'battle_finish' | 'battle_win' | 'battle_judge' | 'episode' | 'reward_redemption'
+    reason: text('reason').notNull(), // 'battle_finish' | 'battle_win' | 'battle_primary_niche' | 'battle_judge' | 'open_session' | 'open_dialogue' | 'episode' | 'reward_redemption'
     battleId: integer('battle_id').references(() => omsBattles.id, { onDelete: 'cascade' }),
     episodeId: integer('episode_id').references(() => omsEpisodes.id, { onDelete: 'cascade' }),
     redemptionId: integer('redemption_id').references(() => omsRedemptionRequests.id, { onDelete: 'cascade' }),
+    openSessionId: integer('open_session_id').references(() => omsOpenSessions.id, { onDelete: 'cascade' }),
+    openDialogueId: integer('open_dialogue_id').references(() => omsOpenDialogues.id, { onDelete: 'cascade' }),
     idempotencyKey: text('idempotency_key').notNull().unique(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
@@ -451,7 +556,9 @@ export const omsXpEntries = mySchema.table('oms_xp_entries', {
         sql`(
             (${table.battleId} IS NOT NULL)::int +
             (${table.episodeId} IS NOT NULL)::int +
-            (${table.redemptionId} IS NOT NULL)::int
+            (${table.redemptionId} IS NOT NULL)::int +
+            (${table.openSessionId} IS NOT NULL)::int +
+            (${table.openDialogueId} IS NOT NULL)::int
         ) = 1`
     ),
 }));

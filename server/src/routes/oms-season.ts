@@ -63,12 +63,14 @@ import {
     classifyUserInviteStatus,
     parseBulkInviteUserIds,
 } from '../lib/oms-invites.js';
+import { ensureOmsV2Schema } from '../lib/oms-v2-schema.js';
 
 let mockPurgePromise: Promise<void> | null = null;
 
 function ensureOmsMockDataPurged(): Promise<void> {
     if (!mockPurgePromise) {
-        mockPurgePromise = purgeOmsMockData(db)
+        mockPurgePromise = ensureOmsV2Schema(db)
+            .then(() => purgeOmsMockData(db))
             .then((res) => {
                 if (res.purgedUsers > 0 || res.purgedSeasons > 0) {
                     console.log(
