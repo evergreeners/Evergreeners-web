@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
+import { OmsClosedTestCard } from '@/components/oms/OmsClosedTestCard';
 import { OmsPositionPrizesAdmin } from '@/components/oms/OmsPositionPrizesAdmin';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
@@ -89,6 +90,7 @@ export default function OmsAdmin() {
     } | null>(null);
     const [newSeasonNum, setNewSeasonNum] = useState('1');
     const [newSeasonFlowVersion, setNewSeasonFlowVersion] = useState<1 | 2>(2);
+    const [newSeasonClosedTest, setNewSeasonClosedTest] = useState(false);
     const [guideOpen, setGuideOpen] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [previewLoading, setPreviewLoading] = useState(false);
@@ -346,9 +348,10 @@ export default function OmsAdmin() {
                 number: num,
                 name: `Season ${num}`,
                 flowVersion: newSeasonFlowVersion,
+                isClosedTest: newSeasonClosedTest,
             });
             toast.success(
-                `Created ${res.season.name} (${newSeasonFlowVersion === 2 ? 'v2 Niche-Matched' : 'v1 Legacy'})`
+                `Created ${res.season.name} (${newSeasonFlowVersion === 2 ? 'v2 Niche-Matched' : 'v1 Legacy'}${newSeasonClosedTest ? ' · Closed Test' : ''})`
             );
             setSelectedSeasonId(res.season.id);
             await loadAll(res.season.id);
@@ -368,6 +371,64 @@ export default function OmsAdmin() {
             await loadAll(activeSeason.id);
         } catch (err: unknown) {
             toast.error(getErrorMessage(err, 'Failed to switch season to v2'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleToggleClosedTest = async (enabled: boolean) => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            await omsApi.updateSeason(activeSeason.id, { isClosedTest: enabled });
+            toast.success(
+                enabled
+                    ? `${activeSeason.name} is now in Closed Testing Mode.`
+                    : `${activeSeason.name} switched to Live Mode.`
+            );
+            await loadAll(activeSeason.id);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to update Closed Testing Mode'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleAutofillClosedTestNiches = async () => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            const res = await omsApi.autofillClosedTestNiches(activeSeason.id);
+            toast.success(
+                res.filledCount > 0
+                    ? `Auto-filled test niches for ${res.filledCount} member${res.filledCount === 1 ? '' : 's'}.`
+                    : 'All seated members already have niches.'
+            );
+            await loadAll(activeSeason.id);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to auto-fill test niches'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleResetClosedTest = async (opts: {
+        keepRoster: boolean;
+        keepNiches: boolean;
+        exitClosedTest: boolean;
+    }) => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            await omsApi.resetClosedTest(activeSeason.id, opts);
+            toast.success(
+                opts.exitClosedTest
+                    ? `${activeSeason.name} test data wiped — season is now a clean Live Draft!`
+                    : `${activeSeason.name} closed test reset to clean Draft.`
+            );
+            await loadAll(activeSeason.id);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to reset closed test'));
         } finally {
             setBusy(false);
         }
@@ -635,13 +696,20 @@ export default function OmsAdmin() {
                             >
                                 {data.seasons.map((s) => (
                                     <option key={s.id} value={s.id}>
-                                        {s.name} ({s.status})
+                                        {s.name} ({s.status}){s.isClosedTest ? ' [Closed Test]' : ''}
                                     </option>
                                 ))}
                             </select>
                         )}
                     </div>
                 </header>
+
+                {activeSeason?.isClosedTest && (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                        <strong className="font-semibold text-amber-300">Closed Testing Mode:</strong>{' '}
+                        {activeSeason.name} is hidden from the public leaderboard and non-tester members, outbound emails are suppressed, and you can reset cleanly anytime below.
+                    </div>
+                )}
 
                 {loading ? (
                     <EvergreenersLoader label="Loading OMS Admin" />
@@ -694,6 +762,19 @@ export default function OmsAdmin() {
                                         <option value="2">OMS v2 · Niche-Matched 3-Stage (Recommended)</option>
                                         <option value="1">OMS v1 · Legacy 10–11 Random Draw</option>
                                     </select>
+                                    <label className="flex items-start gap-2.5 text-xs text-zinc-300 cursor-pointer select-none">
+                                        <Checkbox
+                                            checked={newSeasonClosedTest}
+                                            onCheckedChange={(checked) =>
+                                                setNewSeasonClosedTest(checked === true)
+                                            }
+                                            className="mt-0.5"
+                                        />
+                                        <span>
+                                            Start in <strong className="text-amber-300">Closed Testing Mode</strong>{' '}
+                                            (hidden from public, emails suppressed, resettable)
+                                        </span>
+                                    </label>
                                     <div className="flex flex-wrap items-center gap-2.5">
                                         <Input
                                             type="number"
@@ -836,7 +917,7 @@ export default function OmsAdmin() {
                                                                     }`}
                                                                 >
                                                                     {niches.length > 0
-                                                                        ? `${niches.length}/3 niches · #1 ${getSubNicheLabel(niches[0].subNicheId)}`
+                                                                        ? `${niches.length} niche${niches.length === 1 ? '' : 's'} · #1 ${getSubNicheLabel(niches[0].subNicheId)}`
                                                                         : 'No niches selected yet'}
                                                                 </span>
                                                             </div>
@@ -905,6 +986,21 @@ export default function OmsAdmin() {
                                 </section>
                             )}
                         </div>
+
+                        {activeSeason && (
+                            <OmsClosedTestCard
+                                season={activeSeason}
+                                members={data?.members ?? []}
+                                memberNichesByUserId={data?.memberNichesByUserId ?? {}}
+                                battles={data?.battles ?? []}
+                                openSessions={data?.openSessions ?? []}
+                                openDialogues={data?.openDialogues ?? []}
+                                busy={busy}
+                                onToggleClosedTest={handleToggleClosedTest}
+                                onAutofillNiches={handleAutofillClosedTestNiches}
+                                onResetTest={handleResetClosedTest}
+                            />
+                        )}
 
                         {/* Always-visible Evergreeners Member Directory */}
                         <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-4">

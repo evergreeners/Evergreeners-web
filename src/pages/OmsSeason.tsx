@@ -908,6 +908,9 @@ export default function OmsSeason() {
             (selectedBattle.isAssignedJudge ||
                 selectedBattle.judges.some((j) => j.judgeMemberId === currentUser?.memberId))
     );
+    const canScoreBattle =
+        modalIsJudge ||
+        Boolean(activeSeason?.isClosedTest && activeSeason?.flowVersion === 2 && isAdmin);
     const myBattleScore =
         selectedBattle?.scores.find((s) => s.judgeMemberId === currentUser?.memberId) ?? null;
 
@@ -990,6 +993,14 @@ export default function OmsSeason() {
                                         : activeSeason.status}
                                 </Badge>
                             )}
+                            {activeSeason?.isClosedTest && (
+                                <Badge
+                                    variant="outline"
+                                    className="border-amber-500/50 bg-amber-500/15 text-amber-300"
+                                >
+                                    Closed Test
+                                </Badge>
+                            )}
                         </div>
                         <p className="text-sm text-zinc-400">
                             Organized fixtures, judging assignments, XP standings, and season episodes.
@@ -1014,7 +1025,7 @@ export default function OmsSeason() {
                                 <SelectContent className="bg-black border-primary/25">
                                     {data.seasons.map((s) => (
                                         <SelectItem key={s.id} value={String(s.id)}>
-                                            {s.name} ({s.status})
+                                            {s.name} ({s.status}){s.isClosedTest ? ' [Closed Test]' : ''}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
@@ -1022,6 +1033,13 @@ export default function OmsSeason() {
                         )}
                     </div>
                 </header>
+
+                {activeSeason?.isClosedTest && (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
+                        <strong className="font-semibold text-amber-300">Closed Testing Mode:</strong>{' '}
+                        This season is hidden from the public leaderboard and non-tester members. Outbound emails are suppressed while testing.
+                    </div>
+                )}
 
                 {/* Season Phase Stepper & KPI Strip */}
                 {activeSeason && (
@@ -1424,8 +1442,10 @@ export default function OmsSeason() {
                                     <OmsOpenSessionsPanel
                                         seasonId={activeSeason.id}
                                         sessions={data?.openSessions ?? []}
+                                        members={data?.members ?? []}
                                         currentMemberId={currentUser?.memberId ?? null}
                                         isAdmin={isAdmin}
+                                        isClosedTest={Boolean(activeSeason.isClosedTest)}
                                         onRefresh={() => void loadSeason(activeSeason.id, true)}
                                     />
                                 </TabsContent>
@@ -2135,8 +2155,13 @@ export default function OmsSeason() {
                                                 </div>
                                             )}
 
-                                            {modalIsJudge && (
+                                            {canScoreBattle && (
                                                 <div className="space-y-2.5">
+                                                    {!modalIsJudge && activeSeason?.isClosedTest && isAdmin && (
+                                                        <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                                                            Admin Closed-Test Override — submitting score on behalf of the assigned anonymous judge.
+                                                        </div>
+                                                    )}
                                                     <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                                                         {activeSeason?.flowVersion === 2
                                                             ? 'Anonymous Judge Scoring (0–100 · Winner Takes All +100 XP · Irreversible)'

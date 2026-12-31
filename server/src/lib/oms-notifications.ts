@@ -81,8 +81,9 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
     async function fanOutEmails(
         userIds: string[],
         sendForUser: (user: OmsNotifiableUser & { email: string }) => Promise<unknown>,
-        options?: { forceEmail?: boolean }
+        options?: { forceEmail?: boolean; skipEmail?: boolean }
     ): Promise<void> {
+        if (options?.skipEmail) return;
         const recipients = uniqueIds(userIds);
         if (recipients.length === 0) return;
 
@@ -115,6 +116,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             seasonName: string;
             pairingsCount: number;
             memberUserIds: string[];
+            skipEmail?: boolean;
         }): Promise<void> {
             await fanOutInApp(params.memberUserIds, {
                 type: 'oms',
@@ -123,14 +125,17 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                 link: '/oms/season',
             });
 
-            await fanOutEmails(params.memberUserIds, (user) =>
-                deps.emails.sendSeasonDrawn({
-                    to: user.email,
-                    name: user.name || user.username || 'there',
-                    seasonName: params.seasonName,
-                    pairingsCount: params.pairingsCount,
-                    seasonUrl,
-                })
+            await fanOutEmails(
+                params.memberUserIds,
+                (user) =>
+                    deps.emails.sendSeasonDrawn({
+                        to: user.email,
+                        name: user.name || user.username || 'there',
+                        seasonName: params.seasonName,
+                        pairingsCount: params.pairingsCount,
+                        seasonUrl,
+                    }),
+                { skipEmail: params.skipEmail }
             );
         },
 
@@ -139,6 +144,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             category: string;
             submittedByName: string;
             judgeUserIds: string[];
+            skipEmail?: boolean;
         }): Promise<void> {
             const categoryLabel = resolveCategoryLabel(params.category);
             await fanOutInApp(params.judgeUserIds, {
@@ -159,7 +165,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                         submittedBy: params.submittedByName,
                         seasonUrl,
                     }),
-                { forceEmail: true }
+                { forceEmail: true, skipEmail: params.skipEmail }
             );
         },
 
@@ -168,6 +174,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             decision: 'approved' | 'changes_requested';
             reviewerName: string;
             participantUserIds: string[];
+            skipEmail?: boolean;
         }): Promise<void> {
             const approved = params.decision === 'approved';
             await fanOutInApp(params.participantUserIds, {
@@ -179,15 +186,18 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                 link: '/oms/season',
             });
 
-            await fanOutEmails(params.participantUserIds, (user) =>
-                deps.emails.sendTopicReviewed({
-                    to: user.email,
-                    name: user.name || user.username || 'there',
-                    topic: params.topic,
-                    decision: params.decision,
-                    reviewerName: params.reviewerName,
-                    seasonUrl,
-                })
+            await fanOutEmails(
+                params.participantUserIds,
+                (user) =>
+                    deps.emails.sendTopicReviewed({
+                        to: user.email,
+                        name: user.name || user.username || 'there',
+                        topic: params.topic,
+                        decision: params.decision,
+                        reviewerName: params.reviewerName,
+                        seasonUrl,
+                    }),
+                { skipEmail: params.skipEmail }
             );
         },
 
@@ -201,6 +211,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             isTie: boolean;
             feedbackItems: Array<{ judgeName: string; feedback: string }>;
             participantUserIds: string[];
+            skipEmail?: boolean;
         }): Promise<void> {
             const scoreLine = `${params.memberAName} ${params.memberAAvgScore.toFixed(1)} vs ${params.memberBName} ${params.memberBAvgScore.toFixed(1)}`;
             const verdict = params.isTie
@@ -222,21 +233,24 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                 link: '/oms/season',
             });
 
-            await fanOutEmails(params.participantUserIds, (user) =>
-                deps.emails.sendBattleResult({
-                    to: user.email,
-                    name: user.name || user.username || 'there',
-                    topic: params.topic,
-                    outcome: 'scored',
-                    memberAName: params.memberAName,
-                    memberBName: params.memberBName,
-                    memberAAvgScore: params.memberAAvgScore,
-                    memberBAvgScore: params.memberBAvgScore,
-                    winnerName: params.winnerName,
-                    isTie: params.isTie,
-                    feedbackItems: params.feedbackItems,
-                    seasonUrl,
-                })
+            await fanOutEmails(
+                params.participantUserIds,
+                (user) =>
+                    deps.emails.sendBattleResult({
+                        to: user.email,
+                        name: user.name || user.username || 'there',
+                        topic: params.topic,
+                        outcome: 'scored',
+                        memberAName: params.memberAName,
+                        memberBName: params.memberBName,
+                        memberAAvgScore: params.memberAAvgScore,
+                        memberBAvgScore: params.memberBAvgScore,
+                        winnerName: params.winnerName,
+                        isTie: params.isTie,
+                        feedbackItems: params.feedbackItems,
+                        seasonUrl,
+                    }),
+                { skipEmail: params.skipEmail }
             );
         },
 
@@ -247,6 +261,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             winnerName: string | null;
             forfeitedByName: string | null;
             participantUserIds: string[];
+            skipEmail?: boolean;
         }): Promise<void> {
             const message =
                 params.winnerName && params.forfeitedByName
@@ -260,18 +275,21 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                 link: '/oms/season',
             });
 
-            await fanOutEmails(params.participantUserIds, (user) =>
-                deps.emails.sendBattleResult({
-                    to: user.email,
-                    name: user.name || user.username || 'there',
-                    topic: params.topic,
-                    outcome: 'forfeit',
-                    memberAName: params.memberAName,
-                    memberBName: params.memberBName,
-                    winnerName: params.winnerName,
-                    forfeitedByName: params.forfeitedByName,
-                    seasonUrl,
-                })
+            await fanOutEmails(
+                params.participantUserIds,
+                (user) =>
+                    deps.emails.sendBattleResult({
+                        to: user.email,
+                        name: user.name || user.username || 'there',
+                        topic: params.topic,
+                        outcome: 'forfeit',
+                        memberAName: params.memberAName,
+                        memberBName: params.memberBName,
+                        winnerName: params.winnerName,
+                        forfeitedByName: params.forfeitedByName,
+                        seasonUrl,
+                    }),
+                { skipEmail: params.skipEmail }
             );
         },
 
@@ -313,6 +331,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             topic?: string | null;
             nicheLabel?: string | null;
             scheduledAtLabel: string;
+            skipEmail?: boolean;
         }): Promise<void> {
             await fanOutInApp([params.judgeUserId], {
                 type: 'oms',
@@ -335,7 +354,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                             scheduledAtLabel: params.scheduledAtLabel,
                             seasonUrl,
                         }),
-                    { forceEmail: true }
+                    { forceEmail: true, skipEmail: params.skipEmail }
                 );
             }
         },
@@ -346,6 +365,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
             hostName: string;
             topic?: string | null;
             sessionUrl: string;
+            skipEmail?: boolean;
         }): Promise<void> {
             await fanOutInApp([params.judgeUserId], {
                 type: 'oms',
@@ -367,7 +387,7 @@ export function createOmsNotifier(deps: OmsNotificationDeps) {
                             sessionUrl: params.sessionUrl,
                             seasonUrl,
                         }),
-                    { forceEmail: true }
+                    { forceEmail: true, skipEmail: params.skipEmail }
                 );
             }
         },

@@ -91,6 +91,13 @@ import {
     type OmsSubNicheId,
 } from '../lib/oms-niches.js';
 import { generateOpenDialogueGroups, generateV2SeasonDraw } from '../lib/oms-draw-v2.js';
+import {
+    buildDeterministicTestNiches,
+    canAdminScoreV2BattleInClosedTest,
+    filterVisibleOmsSeasons,
+    getClosedTestAutofillError,
+    getClosedTestResetError,
+} from '../lib/oms-closed-test.js';
 
 function parseOptionalDate(raw: unknown): Date | null | 'invalid' {
     if (raw === undefined || raw === null || raw === '') return null;
@@ -491,6 +498,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             db
                 .select()
                 .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.isClosedTest, false))
                 .orderBy(desc(schema.omsSeasons.number))
                 .limit(1),
             getPrizesFinalizedSetting(),
@@ -545,10 +553,26 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const query = (req.query || {}) as { seasonId?: string };
         const currentUser = getAuthUser(req);
 
-        const allSeasons = await db
+        const rawAllSeasons = await db
             .select()
             .from(schema.omsSeasons)
             .orderBy(asc(schema.omsSeasons.number));
+
+        const isRequestAdmin = isOmsAdminUser(currentUser);
+        const memberSeasonIds = new Set<number>();
+        if (!isRequestAdmin && currentUser) {
+            const memberships = await db
+                .select({ seasonId: schema.omsMembers.seasonId })
+                .from(schema.omsMembers)
+                .where(eq(schema.omsMembers.userId, currentUser.id));
+            for (const row of memberships) {
+                memberSeasonIds.add(row.seasonId);
+            }
+        }
+        const allSeasons = filterVisibleOmsSeasons(rawAllSeasons, {
+            isAdmin: isRequestAdmin,
+            memberSeasonIds,
+        });
 
         const activeSeason =
             query.seasonId && Number.isInteger(Number(query.seasonId))
@@ -1855,6 +1879,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             number?: number;
             name?: string;
             flowVersion?: number;
+            isClosedTest?: boolean;
             startsAt?: string | null;
             stage1EndsAt?: string | null;
             stage2EndsAt?: string | null;
@@ -1863,6 +1888,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         const num = Number(body.number ?? 1);
         const name = (body.name ?? `Season ${num}`).trim();
         const flowVersion = body.flowVersion === undefined ? 2 : Number(body.flowVersion);
+        const isClosedTest = Boolean(body.isClosedTest);
 
         if (!Number.isInteger(num) || num < 1) {
             return reply.code(400).send({ error: 'Invalid season number.' });
@@ -1894,6 +1920,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 name,
                 status: 'draft',
                 flowVersion,
+                isClosedTest,
                 startsAt,
                 stage1EndsAt,
                 stage2EndsAt,
@@ -1926,6 +1953,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             const body = (req.body || {}) as {
                 name?: string;
                 flowVersion?: number;
+                isClosedTest?: boolean;
                 startsAt?: string | null;
                 stage1EndsAt?: string | null;
                 stage2EndsAt?: string | null;
@@ -1946,6 +1974,9 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     return reply.code(400).send({ error: 'flowVersion must be 1 or 2.' });
                 }
                 updates.flowVersion = fv;
+            }
+            if (typeof body.isClosedTest === 'boolean') {
+                updates.isClosedTest = body.isClosedTest;
             }
             for (const [key, value] of [
                 ['startsAt', body.startsAt],
@@ -2407,6 +2438,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     seasonName: season.name,
                     pairingsCount: v2Result.battles.length,
                     memberUserIds: members.map((m) => m.userId),
+                    skipEmail: Boolean(season.isClosedTest),
                 });
                 broadcastOmsUpdate('season');
 
@@ -2639,9 +2671,168 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 seasonName: season.name,
                 pairingsCount: drawn.length,
                 memberUserIds: members.map((m) => m.userId),
+                skipEmail: Boolean(season.isClosedTest),
             });
 
             return reply.send({ ok: true, pairingsCreated: drawn.length });
+        }
+    );
+
+    // ─── Admin: Closed Testing Mode (Auto-fill Niches & Safe Reset) ───────────
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/closed-test/autofill-niches',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+
+            const [season] = await db
+                .select({
+                    id: schema.omsSeasons.id,
+                    isClosedTest: schema.omsSeasons.isClosedTest,
+                    flowVersion: schema.omsSeasons.flowVersion,
+                    lockedAt: schema.omsSeasons.lockedAt,
+                    status: schema.omsSeasons.status,
+                })
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+
+            const guardError = getClosedTestAutofillError(season);
+            if (guardError) {
+                return reply.code(season ? 400 : 404).send({ error: guardError });
+            }
+
+            const members = await db
+                .select({ id: schema.omsMembers.id, userId: schema.omsMembers.userId })
+                .from(schema.omsMembers)
+                .where(eq(schema.omsMembers.seasonId, seasonId))
+                .orderBy(asc(schema.omsMembers.id));
+
+            if (members.length === 0) {
+                return reply.send({ ok: true, filledCount: 0, totalMembers: 0 });
+            }
+
+            const existingRows = await db
+                .select({ userId: schema.omsMemberNiches.userId })
+                .from(schema.omsMemberNiches)
+                .where(eq(schema.omsMemberNiches.seasonId, seasonId));
+            const existingUserIds = new Set(existingRows.map((r) => r.userId));
+
+            const toInsert: Array<typeof schema.omsMemberNiches.$inferInsert> = [];
+            let filledCount = 0;
+            members.forEach((member, idx) => {
+                if (existingUserIds.has(member.userId)) return;
+                filledCount += 1;
+                const choices = buildDeterministicTestNiches(idx);
+                for (const choice of choices) {
+                    toInsert.push({
+                        seasonId,
+                        userId: member.userId,
+                        focusId: choice.focusId,
+                        subNicheId: choice.subNicheId,
+                        priority: choice.priority,
+                    });
+                }
+            });
+
+            if (toInsert.length > 0) {
+                await db.transaction(async (tx) => {
+                    await tx
+                        .insert(schema.omsMemberNiches)
+                        .values(toInsert)
+                        .onConflictDoNothing();
+                });
+            }
+
+            broadcastOmsUpdate('closed-test-niches-filled');
+            return reply.send({ ok: true, filledCount, totalMembers: members.length });
+        }
+    );
+
+    instance.post<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id/reset-test',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+
+            const body = (req.body || {}) as {
+                keepRoster?: boolean;
+                keepNiches?: boolean;
+                exitClosedTest?: boolean;
+            };
+            const keepRoster = body.keepRoster !== undefined ? Boolean(body.keepRoster) : true;
+            const keepNiches = Boolean(body.keepNiches);
+            const exitClosedTest = Boolean(body.exitClosedTest);
+
+            const result = await db.transaction(async (tx) => {
+                const [season] = await tx
+                    .select()
+                    .from(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.id, seasonId))
+                    .for('update');
+
+                const resetError = getClosedTestResetError(season);
+                if (resetError) {
+                    return { error: resetError, statusCode: season ? (400 as const) : (404 as const) };
+                }
+
+                await tx
+                    .delete(schema.omsXpEntries)
+                    .where(eq(schema.omsXpEntries.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsOpenSessions)
+                    .where(eq(schema.omsOpenSessions.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsOpenDialogues)
+                    .where(eq(schema.omsOpenDialogues.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsBattles)
+                    .where(eq(schema.omsBattles.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsPairings)
+                    .where(eq(schema.omsPairings.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsEpisodes)
+                    .where(eq(schema.omsEpisodes.seasonId, seasonId));
+
+                if (!keepNiches) {
+                    await tx
+                        .delete(schema.omsMemberNiches)
+                        .where(eq(schema.omsMemberNiches.seasonId, seasonId));
+                }
+                if (!keepRoster) {
+                    await tx
+                        .delete(schema.omsMembers)
+                        .where(eq(schema.omsMembers.seasonId, seasonId));
+                }
+
+                const [updated] = await tx
+                    .update(schema.omsSeasons)
+                    .set({
+                        status: 'draft',
+                        lockedAt: null,
+                        lockedBy: null,
+                        endsAt: null,
+                        ...(exitClosedTest ? { isClosedTest: false } : {}),
+                    })
+                    .where(eq(schema.omsSeasons.id, seasonId))
+                    .returning();
+
+                return { ok: true as const, season: updated };
+            });
+
+            if ('error' in result) {
+                return reply.code(result.statusCode ?? 400).send({ error: result.error });
+            }
+
+            broadcastOmsUpdate('season-test-reset');
+            return reply.send(result);
         }
     );
 
@@ -2774,6 +2965,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         status: schema.omsBattles.status,
                         seasonStatus: schema.omsSeasons.status,
                         flowVersion: schema.omsSeasons.flowVersion,
+                        isClosedTest: schema.omsSeasons.isClosedTest,
                         challengerMemberId: schema.omsBattles.challengerMemberId,
                         hostMemberId: schema.omsBattles.hostMemberId,
                         judgeMemberId: schema.omsBattles.judgeMemberId,
@@ -2858,6 +3050,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     category,
                     submittedByName: user.name || user.username || 'A member',
                     judgeUserIds,
+                    skipEmail: Boolean(battleMeta.isClosedTest),
                 });
 
                 if (
@@ -2889,6 +3082,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         topic,
                         nicheLabel: battleMeta.matchedFocusId,
                         scheduledAtLabel: parsedScheduledAt.toUTCString(),
+                        skipEmail: Boolean(battleMeta.isClosedTest),
                     });
                 }
             } catch (err) {
@@ -2953,6 +3147,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         topic: schema.omsBattles.topic,
                         seasonStatus: schema.omsSeasons.status,
                         flowVersion: schema.omsSeasons.flowVersion,
+                        isClosedTest: schema.omsSeasons.isClosedTest,
                         challengerMemberId: schema.omsBattles.challengerMemberId,
                         hostMemberId: schema.omsBattles.hostMemberId,
                         pairingMemberAId: schema.omsPairings.memberAId,
@@ -3013,6 +3208,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                             ? 'Anonymous Judge'
                             : user.name || user.username || 'A judge',
                     participantUserIds: participants.map((p) => p.userId),
+                    skipEmail: Boolean(battle.isClosedTest),
                 });
             } catch (err) {
                 console.error('Failed to send topic approved notifications:', err);
@@ -3066,6 +3262,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         topic: schema.omsBattles.topic,
                         seasonStatus: schema.omsSeasons.status,
                         flowVersion: schema.omsSeasons.flowVersion,
+                        isClosedTest: schema.omsSeasons.isClosedTest,
                         challengerMemberId: schema.omsBattles.challengerMemberId,
                         hostMemberId: schema.omsBattles.hostMemberId,
                         pairingMemberAId: schema.omsPairings.memberAId,
@@ -3126,6 +3323,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                             ? 'Anonymous Judge'
                             : user.name || user.username || 'A judge',
                     participantUserIds: participants.map((p) => p.userId),
+                    skipEmail: Boolean(battle.isClosedTest),
                 });
             } catch (err) {
                 console.error('Failed to send topic revision notifications:', err);
@@ -3162,6 +3360,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         matchedFocusId: schema.omsBattles.matchedFocusId,
                         seasonStatus: schema.omsSeasons.status,
                         flowVersion: schema.omsSeasons.flowVersion,
+                        isClosedTest: schema.omsSeasons.isClosedTest,
                         scheduledAt: schema.omsBattles.scheduledAt,
                         rescheduleCount: schema.omsBattles.rescheduleCount,
                         challengerMemberId: schema.omsBattles.challengerMemberId,
@@ -3265,6 +3464,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     hostName,
                     topic: battle.topic,
                     nicheLabel: battle.matchedFocusId,
+                    isClosedTest: Boolean(battle.isClosedTest),
                 };
             });
 
@@ -3281,6 +3481,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                         topic: result.topic,
                         nicheLabel: result.nicheLabel,
                         scheduledAtLabel: parsedDate.toUTCString(),
+                        skipEmail: result.isClosedTest,
                     });
                 } catch (err) {
                     console.error('Failed to notify anonymous judge on battle schedule:', err);
@@ -3313,6 +3514,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     id: schema.omsBattles.id,
                     status: schema.omsBattles.status,
                     topic: schema.omsBattles.topic,
+                    isClosedTest: schema.omsSeasons.isClosedTest,
                     challengerMemberId: schema.omsBattles.challengerMemberId,
                     hostMemberId: schema.omsBattles.hostMemberId,
                     judgeMemberId: schema.omsBattles.judgeMemberId,
@@ -3320,6 +3522,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     pairingMemberBId: schema.omsPairings.memberBId,
                 })
                 .from(schema.omsBattles)
+                .innerJoin(schema.omsSeasons, eq(schema.omsBattles.seasonId, schema.omsSeasons.id))
                 .leftJoin(schema.omsPairings, eq(schema.omsBattles.pairingId, schema.omsPairings.id))
                 .where(eq(schema.omsBattles.id, battleId))
                 .limit(1);
@@ -3376,6 +3579,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                             hostName,
                             topic: battle.topic,
                             sessionUrl: rawUrl,
+                            skipEmail: Boolean(battle.isClosedTest),
                         })
                         .catch((err) => {
                             console.error('Failed to notify anonymous judge of session link:', err);
@@ -3513,6 +3717,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 id: schema.omsBattles.id,
                 seasonId: schema.omsBattles.seasonId,
                 flowVersion: schema.omsSeasons.flowVersion,
+                isClosedTest: schema.omsSeasons.isClosedTest,
                 seasonStatus: schema.omsSeasons.status,
                 status: schema.omsBattles.status,
                 topic: schema.omsBattles.topic,
@@ -3575,7 +3780,16 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             .where(eq(schema.omsMembers.id, meta.judgeMemberId))
             .limit(1);
 
-        if (!judgeMember || judgeMember.userId !== user.id) {
+        const isAssignedJudge = Boolean(judgeMember && judgeMember.userId === user.id);
+        const isAdmin = isOmsAdminUser(user);
+        if (
+            !judgeMember ||
+            !canAdminScoreV2BattleInClosedTest({
+                isClosedTest: meta.isClosedTest,
+                isAdmin,
+                isAssignedJudge,
+            })
+        ) {
             return reply.code(403).send({ error: 'Only the assigned anonymous judge can score this battle.' });
         }
 
@@ -3652,6 +3866,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 isTie: false,
                 feedbackItems: [{ judgeName: 'Anonymous Judge', feedback }],
                 participantUserIds: txResult.participants.map((p) => p.userId),
+                skipEmail: Boolean(meta.isClosedTest),
             })
             .catch(() => {});
 
@@ -3687,27 +3902,54 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             if (!seasonId) return reply.code(400).send({ error: 'Invalid season id.' });
             const user = getAuthUser(req);
 
-            const [member] = await db
-                .select({ id: schema.omsMembers.id })
-                .from(schema.omsMembers)
-                .where(
-                    and(
-                        eq(schema.omsMembers.seasonId, seasonId),
-                        eq(schema.omsMembers.userId, user.id)
-                    )
-                )
-                .limit(1);
-            if (!member) {
-                return reply.code(403).send({ error: 'Only Season members can create an Open Session.' });
-            }
-
             const body = (req.body || {}) as {
+                memberId?: number;
                 topic?: string;
                 focusId?: string | null;
                 subNicheId?: string | null;
                 scheduledAt?: string | null;
                 resourceUrl?: string | null;
             };
+
+            const [season] = await db
+                .select({ isClosedTest: schema.omsSeasons.isClosedTest })
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, seasonId))
+                .limit(1);
+
+            let member: { id: number } | undefined;
+            if (
+                season?.isClosedTest &&
+                isOmsAdminUser(user) &&
+                body.memberId !== undefined &&
+                Number.isInteger(Number(body.memberId)) &&
+                Number(body.memberId) > 0
+            ) {
+                [member] = await db
+                    .select({ id: schema.omsMembers.id })
+                    .from(schema.omsMembers)
+                    .where(
+                        and(
+                            eq(schema.omsMembers.seasonId, seasonId),
+                            eq(schema.omsMembers.id, Number(body.memberId))
+                        )
+                    )
+                    .limit(1);
+            } else {
+                [member] = await db
+                    .select({ id: schema.omsMembers.id })
+                    .from(schema.omsMembers)
+                    .where(
+                        and(
+                            eq(schema.omsMembers.seasonId, seasonId),
+                            eq(schema.omsMembers.userId, user.id)
+                        )
+                    )
+                    .limit(1);
+            }
+            if (!member) {
+                return reply.code(403).send({ error: 'Only Season members can create an Open Session.' });
+            }
             const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 160) : '';
             if (!topic) {
                 return reply.code(400).send({ error: 'Open Session topic is required.' });
@@ -3843,7 +4085,13 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 return reply.code(409).send({ error: 'The 48-hour voting window has closed.' });
             }
 
-            const [voter] = await db
+            const [season] = await db
+                .select({ isClosedTest: schema.omsSeasons.isClosedTest })
+                .from(schema.omsSeasons)
+                .where(eq(schema.omsSeasons.id, session.seasonId))
+                .limit(1);
+
+            let [voter] = await db
                 .select({ id: schema.omsMembers.id })
                 .from(schema.omsMembers)
                 .where(
@@ -3853,6 +4101,32 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     )
                 )
                 .limit(1);
+
+            if (
+                (!voter || voter.id === session.memberId) &&
+                season?.isClosedTest &&
+                isOmsAdminUser(user)
+            ) {
+                const existingVotes = await db
+                    .select({ voterMemberId: schema.omsOpenSessionVotes.voterMemberId })
+                    .from(schema.omsOpenSessionVotes)
+                    .where(eq(schema.omsOpenSessionVotes.openSessionId, sessionId));
+                const votedIds = new Set(existingVotes.map((v) => v.voterMemberId));
+                const seatedMembers = await db
+                    .select({ id: schema.omsMembers.id })
+                    .from(schema.omsMembers)
+                    .where(eq(schema.omsMembers.seasonId, session.seasonId))
+                    .orderBy(asc(schema.omsMembers.id));
+                const proxyVoter = seatedMembers.find(
+                    (m) => m.id !== session.memberId && !votedIds.has(m.id)
+                );
+                if (!proxyVoter) {
+                    return reply.code(409).send({
+                        error: 'All seated test members have already voted on this Open Session.',
+                    });
+                }
+                voter = proxyVoter;
+            }
 
             if (!voter) {
                 return reply.code(403).send({ error: 'Only Season members can award Open Session points.' });
@@ -4092,6 +4366,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 seasonId: schema.omsBattles.seasonId,
                 seasonStatus: schema.omsSeasons.status,
                 flowVersion: schema.omsSeasons.flowVersion,
+                isClosedTest: schema.omsSeasons.isClosedTest,
                 status: schema.omsBattles.status,
                 topic: schema.omsBattles.topic,
                 challengerMemberId: schema.omsBattles.challengerMemberId,
@@ -4224,6 +4499,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                 winnerName: winnerMember?.displayName ?? null,
                 forfeitedByName: forfeitedMember?.displayName ?? null,
                 participantUserIds: participants.map((p) => p.userId),
+                skipEmail: Boolean(battle.isClosedTest),
             });
         } catch (err) {
             console.error('Failed to send battle forfeit notifications:', err);
