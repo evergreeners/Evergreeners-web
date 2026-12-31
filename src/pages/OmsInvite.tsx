@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Download, Link2, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,11 +18,13 @@ import { SlideActionButton } from '@/components/ui/slide-action-button';
 import { Button } from '@/components/ui/button';
 import { useSession } from '@/lib/auth-client';
 import { omsApi } from '@/lib/omsApi';
+import { omsKeys, prefetchOmsRoute } from '@/lib/omsQuery';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
 export default function OmsInvite() {
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
+    const queryClient = useQueryClient();
     const { data: session, isPending } = useSession();
     const token = (searchParams.get('token') ?? '').trim();
     const isPreview = searchParams.get('preview') === '1' || searchParams.get('demo') === '1';
@@ -68,6 +71,8 @@ export default function OmsInvite() {
                 });
             }
             setAccepted(true);
+            await queryClient.invalidateQueries({ queryKey: omsKeys.all });
+            prefetchOmsRoute(queryClient, '/oms/niches');
             toast.success('Evergreeners account linked to Open Minds Society.');
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : 'Unable to accept invite.';

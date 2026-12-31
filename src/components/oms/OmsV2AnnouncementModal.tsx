@@ -143,10 +143,18 @@ export function OmsV2AnnouncementModal({
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [isOpen, goNext, goPrev]);
 
+    useEffect(() => {
+        if (!isOpen || !onPickNiches) return;
+        void import('@/pages/OmsNiches').catch(() => {});
+    }, [isOpen, onPickNiches]);
+
     const handleFinish = () => {
         setOpen(false);
         if (onPickNiches) {
-            onPickNiches();
+            // Defer navigation until after Radix Dialog releases body scroll/pointer lock
+            window.setTimeout(() => {
+                onPickNiches();
+            }, 0);
         }
     };
 
