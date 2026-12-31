@@ -7,7 +7,7 @@ import {
     getClosedTestAutofillError,
     getClosedTestResetError,
 } from './oms-closed-test.js';
-import { parseMemberNicheChoices } from './oms-niches.js';
+import { extractLatestSeasonNiches, parseMemberNicheChoices } from './oms-niches.js';
 import { generateV2SeasonDraw } from './oms-draw-v2.js';
 
 describe('oms-closed-test helpers', () => {
@@ -183,6 +183,25 @@ describe('oms-closed-test helpers', () => {
                 result.memberSummaries.filter((m) => m.shortfall > 0).length,
                 0
             );
+        });
+    });
+
+    describe('extractLatestSeasonNiches', () => {
+        it('returns empty array when no rows exist', () => {
+            assert.deepEqual(extractLatestSeasonNiches([]), []);
+        });
+
+        it('returns only the highest seasonId rows sorted by priority ascending', () => {
+            const choices = extractLatestSeasonNiches([
+                { seasonId: 1, focusId: 'tech_innovation', subNicheId: 'frontend_ui', priority: 1 },
+                { seasonId: 3, focusId: 'tech_innovation', subNicheId: 'security', priority: 2 },
+                { seasonId: 2, focusId: 'culture_creativity', subNicheId: 'media_film', priority: 1 },
+                { seasonId: 3, focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 1 },
+            ]);
+            assert.deepEqual(choices, [
+                { focusId: 'tech_innovation', subNicheId: 'backend_systems', priority: 1 },
+                { focusId: 'tech_innovation', subNicheId: 'security', priority: 2 },
+            ]);
         });
     });
 });

@@ -55,11 +55,32 @@ export default function OmsNiches() {
     const isLocked = Boolean(activeSeason?.lockedAt || activeSeason?.status !== 'draft');
 
     const handleSaved = (choices: NonNullable<OmsSeasonPayload['myNiches']>) => {
-        queryClient.setQueryData<OmsSeasonPayload>(
-            omsKeys.season(selectedSeasonId),
-            (prev) => (prev ? { ...prev, myNiches: choices } : prev)
+        const updater = (prev: OmsSeasonPayload | undefined) => {
+            if (!prev) return prev;
+            const userId = prev.currentUser?.id;
+            return {
+                ...prev,
+                myNiches: choices,
+                ...(userId && prev.memberNichesByUserId
+                    ? {
+                          memberNichesByUserId: {
+                              ...prev.memberNichesByUserId,
+                              [userId]: choices,
+                          },
+                      }
+                    : {}),
+            };
+        };
+        queryClient.setQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId), updater);
+        queryClient.setQueryData<OmsSeasonPayload>(omsKeys.season(undefined), (prev) =>
+            prev && (!activeSeason || prev.activeSeason?.id === activeSeason.id)
+                ? updater(prev)
+                : prev
         );
-        void queryClient.invalidateQueries({ queryKey: omsKeys.season(selectedSeasonId) });
+        if (activeSeason?.id !== undefined) {
+            queryClient.setQueryData<OmsSeasonPayload>(omsKeys.season(activeSeason.id), updater);
+        }
+        void queryClient.invalidateQueries({ queryKey: omsKeys.me() });
     };
 
     return (

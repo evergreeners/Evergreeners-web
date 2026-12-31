@@ -1291,7 +1291,40 @@ export default function OmsSeason() {
                                     )}
                                     initialChoices={data?.myNiches ?? []}
                                     focusCatalogue={data?.focusCatalogue}
-                                    onSaved={() => void loadSeason(activeSeason.id, true)}
+                                    onSaved={(choices) => {
+                                        setData((prev) => {
+                                            if (!prev) return prev;
+                                            const userId = prev.currentUser?.id;
+                                            return {
+                                                ...prev,
+                                                myNiches: choices,
+                                                ...(userId && prev.memberNichesByUserId
+                                                    ? {
+                                                          memberNichesByUserId: {
+                                                              ...prev.memberNichesByUserId,
+                                                              [userId]: choices,
+                                                          },
+                                                      }
+                                                    : {}),
+                                            };
+                                        });
+                                        const updater = (prev: OmsSeasonPayload | undefined) =>
+                                            prev ? { ...prev, myNiches: choices } : prev;
+                                        queryClient.setQueryData<OmsSeasonPayload>(
+                                            omsKeys.season(activeSeason.id),
+                                            updater
+                                        );
+                                        queryClient.setQueryData<OmsSeasonPayload>(
+                                            omsKeys.season(undefined),
+                                            (prev) =>
+                                                prev && prev.activeSeason?.id === activeSeason.id
+                                                    ? updater(prev)
+                                                    : prev
+                                        );
+                                        void queryClient.invalidateQueries({
+                                            queryKey: omsKeys.me(),
+                                        });
+                                    }}
                                 />
                             )}
                             {!currentUser ? (

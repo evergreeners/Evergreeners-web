@@ -442,6 +442,24 @@ export default function OmsAdmin() {
         }
     };
 
+    const handleClearClosedTest = async () => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            const res = await omsApi.clearClosedTest(activeSeason.id);
+            setSelectedSeasonId(undefined);
+            await queryClient.invalidateQueries({ queryKey: omsKeys.all });
+            toast.success(
+                `Cleared ${res.clearedSeasonName} and removed ${res.deletedInvitesCount} test invite${res.deletedInvitesCount === 1 ? '' : 's'}.`
+            );
+            await loadAll(undefined);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to clear closed testing environment'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const runDrawPreview = async (allowManualOverrides: boolean) => {
         if (!activeSeason) return;
         setPreviewLoading(true);
@@ -1019,6 +1037,7 @@ export default function OmsAdmin() {
                                 onToggleClosedTest={handleToggleClosedTest}
                                 onAutofillNiches={handleAutofillClosedTestNiches}
                                 onResetTest={handleResetClosedTest}
+                                onClearTest={handleClearClosedTest}
                             />
                         )}
 

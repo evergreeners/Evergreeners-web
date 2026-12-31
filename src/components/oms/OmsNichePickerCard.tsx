@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Compass, Lock, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -32,6 +32,10 @@ function toOrderedSelection(choices: ReadonlyArray<OmsNicheChoice>): SelectedNic
         .map((c) => ({ focusId: c.focusId, subNicheId: c.subNicheId }));
 }
 
+function toSelectionKey(choices: ReadonlyArray<SelectedNiche>): string {
+    return choices.map((c) => `${c.focusId}:${c.subNicheId}`).join('|');
+}
+
 export function OmsNichePickerCard({
     seasonId,
     seasonName,
@@ -43,13 +47,29 @@ export function OmsNichePickerCard({
     const catalogue =
         focusCatalogue && focusCatalogue.length > 0 ? focusCatalogue : OMS_FOCUS_CATALOGUE;
     const [saving, setSaving] = useState(false);
-    const [selected, setSelected] = useState<SelectedNiche[]>(() =>
-        toOrderedSelection(initialChoices)
-    );
+    const orderedInitial = useMemo(() => toOrderedSelection(initialChoices), [initialChoices]);
+    const initialKey = useMemo(() => toSelectionKey(orderedInitial), [orderedInitial]);
+    const [savedChoices, setSavedChoices] = useState<SelectedNiche[]>(() => orderedInitial);
+    const [selected, setSelected] = useState<SelectedNiche[]>(() => orderedInitial);
+    const lastSyncedRef = useRef<{ seasonId: number; key: string }>({
+        seasonId,
+        key: initialKey,
+    });
 
     useEffect(() => {
-        setSelected(toOrderedSelection(initialChoices));
-    }, [initialChoices, seasonId]);
+        if (
+            lastSyncedRef.current.seasonId !== seasonId ||
+            lastSyncedRef.current.key !== initialKey
+        ) {
+            lastSyncedRef.current = { seasonId, key: initialKey };
+            setSavedChoices(orderedInitial);
+            setSelected(orderedInitial);
+        }
+    }, [initialKey, orderedInitial, seasonId]);
+
+    const savedKey = useMemo(() => toSelectionKey(savedChoices), [savedChoices]);
+    const currentKey = useMemo(() => toSelectionKey(selected), [selected]);
+    const hasUnsavedChanges = currentKey !== savedKey;
 
     const allSubNiches = useMemo<SelectedNiche[]>(
         () =>
@@ -123,7 +143,11 @@ export function OmsNichePickerCard({
         setSaving(true);
         try {
             const res = await omsApi.saveMyNiches(seasonId, choices);
-            toast.success(`${res.choices.length} niche priorities saved!`);
+            const nextOrdered = toOrderedSelection(res.choices);
+            lastSyncedRef.current = { seasonId, key: toSelectionKey(nextOrdered) };
+            setSavedChoices(nextOrdered);
+            setSelected(nextOrdered);
+            toast.success(`${res.choices.length} niche priorities saved & carried across seasons!`);
             onSaved?.(res.choices);
         } catch (err: unknown) {
             toast.error(err instanceof Error ? err.message : 'Failed to save niche priorities');
@@ -202,6 +226,36 @@ export function OmsNichePickerCard({
                 )
             ) : (
                 <>
+                    {savedChoices.length > 0 && (
+                        <div className="rounded-2xl border border-primary/25 bg-black/50 px-4 py-3 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="font-semibold text-primary">
+                                    Saved Priorities ({savedChoices.length}) · Recurring across seasons
+                                </span>
+                                {hasUnsavedChanges && (
+                                    <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                                        Unsaved changes
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                                {savedChoices.slice(0, 6).map((item, idx) => (
+                                    <span
+                                        key={`${item.focusId}:${item.subNicheId}`}
+                                        className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-200"
+                                    >
+                                        <span className="font-mono text-primary">#{idx + 1}</span>
+                                        <span>{getSubNicheLabel(item.subNicheId)}</span>
+                                    </span>
+                                ))}
+                                {savedChoices.length > 6 && (
+                                    <span className="inline-flex items-center rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] text-zinc-400">
+                                        +{savedChoices.length - 6} more
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    )}
                     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                         {catalogue.map((focus) => {
                             const groupSelectedCount = focus.subNiches.filter((s) =>

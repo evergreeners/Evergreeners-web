@@ -249,3 +249,32 @@ export function scoreNicheCompatibility(
 
     return bestSubNiche ?? bestFocus;
 }
+
+/**
+ * Given a user's saved niche rows across multiple seasons, returns the ordered
+ * choices from the most recent (highest seasonId) season that has selections.
+ */
+export function extractLatestSeasonNiches(
+    rows: ReadonlyArray<{
+        seasonId: number;
+        focusId: string;
+        subNicheId: string;
+        priority: number;
+    }>
+): OmsNicheChoice[] {
+    if (rows.length === 0) return [];
+    let latestSeasonId = -Infinity;
+    for (const row of rows) {
+        if (row.seasonId > latestSeasonId) {
+            latestSeasonId = row.seasonId;
+        }
+    }
+    return rows
+        .filter((row) => row.seasonId === latestSeasonId)
+        .sort((a, b) => a.priority - b.priority)
+        .map((row) => ({
+            focusId: row.focusId as OmsFocusId,
+            subNicheId: row.subNicheId as OmsSubNicheId,
+            priority: row.priority as OmsNichePriority,
+        }));
+}

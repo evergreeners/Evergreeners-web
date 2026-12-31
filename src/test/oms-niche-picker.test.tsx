@@ -82,4 +82,46 @@ describe("OmsNichePickerCard", () => {
     expect(backend).toHaveAttribute("aria-checked", "false");
     expect(security.textContent).toContain("#1");
   });
+
+  it("keeps unsaved ticks across same-value rerenders and shows saved recurring summary after save", async () => {
+    const initial = [
+      { focusId: "tech_innovation", subNicheId: "backend_systems", priority: 1 },
+    ];
+    const { rerender } = render(
+      <OmsNichePickerCard
+        seasonId={1}
+        seasonName="Season 1"
+        locked={false}
+        initialChoices={initial}
+        focusCatalogue={OMS_FOCUS_CATALOGUE}
+      />
+    );
+
+    expect(screen.getByText(/Saved Priorities \(1\)/i)).toBeInTheDocument();
+
+    const security = screen.getByRole("checkbox", { name: /Security/i });
+    fireEvent.click(security);
+    expect(security).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+
+    // Re-render with a fresh array reference containing the exact same saved choices
+    rerender(
+      <OmsNichePickerCard
+        seasonId={1}
+        seasonName="Season 1"
+        locked={false}
+        initialChoices={[
+          { focusId: "tech_innovation", subNicheId: "backend_systems", priority: 1 },
+        ]}
+        focusCatalogue={OMS_FOCUS_CATALOGUE}
+      />
+    );
+    expect(security).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /Save Priorities \(2\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Saved Priorities \(2\)/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
 });
