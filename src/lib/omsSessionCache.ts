@@ -31,6 +31,16 @@ export function setCachedOmsIdentity(next: Partial<OmsCachedIdentity>): void {
     }
 }
 
+export function clearCachedOmsIdentity(): void {
+    cachedIdentity = {
+        xpBalance: null,
+        isAdmin: false,
+    };
+    for (const listener of listeners) {
+        listener(cachedIdentity);
+    }
+}
+
 export function subscribeOmsIdentity(
     listener: (identity: OmsCachedIdentity) => void
 ): () => void {
