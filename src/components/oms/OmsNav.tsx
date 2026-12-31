@@ -31,6 +31,7 @@ interface OmsNavProps {
     xpBalance?: number | null;
     isAdmin?: boolean;
     minimal?: boolean;
+    hideNav?: boolean;
 }
 
 const PRIMARY_SECTIONS = [
@@ -46,6 +47,7 @@ export function OmsNav({
     xpBalance,
     isAdmin,
     minimal = false,
+    hideNav = false,
 }: OmsNavProps) {
     const { pathname, search } = useLocation();
     const queryClient = useQueryClient();
@@ -84,7 +86,7 @@ export function OmsNav({
         ? [...PRIMARY_SECTIONS, { to: '/oms/admin', query: '', id: 'admin', label: 'Admin', icon: Shield } as const]
         : PRIMARY_SECTIONS;
 
-    const showMobileBottomNav = !minimal && isSignedIn;
+    const showMobileBottomNav = !minimal && !hideNav && isSignedIn;
 
     const isSeasonRoute = pathname === getOmsRoutePath('/oms/season') || pathname === '/oms/season' || pathname === '/season';
     const activeSeasonTab = isSeasonRoute ? new URLSearchParams(search).get('tab') || 'workspace' : null;
@@ -158,8 +160,8 @@ export function OmsNav({
 
                 {!minimal && (
                     <>
-                        {/* Center Desktop Pill Nav (only when signed in) */}
-                        {isSignedIn && (
+                        {/* Center Desktop Pill Nav (only when signed in and has OMS access) */}
+                        {!hideNav && isSignedIn && (
                             <nav
                                 aria-label="OMS Desktop Navigation"
                                 className={cn(
@@ -205,7 +207,7 @@ export function OmsNav({
 
                         {/* Right Actions: Mobile Admin, XP Pill, Auth */}
                         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
-                            {isSignedIn && effectiveAdmin && (
+                            {!hideNav && isSignedIn && effectiveAdmin && (
                                 <Link
                                     to={adminHref}
                                     aria-label="Admin"
@@ -226,7 +228,7 @@ export function OmsNav({
                                     <span>Admin</span>
                                 </Link>
                             )}
-                            {isSignedIn && typeof effectiveXp === 'number' && (
+                            {!hideNav && isSignedIn && typeof effectiveXp === 'number' && (
                                 <Link
                                     to={rewardsHref}
                                     className={cn(

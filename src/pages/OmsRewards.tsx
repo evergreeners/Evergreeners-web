@@ -268,7 +268,11 @@ export default function OmsRewards() {
         </Suspense>
       )}
       <div className="relative mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 space-y-6 pb-28 md:pb-16">
-        <OmsNav xpBalance={liveUser ? availableXp : null} isAdmin={isAdmin} />
+        <OmsNav
+          xpBalance={liveUser ? availableXp : null}
+          isAdmin={isAdmin}
+          hideNav={accessError === "forbidden"}
+        />
 
         {accessError === "unauthenticated" ? (
           <div className="rounded-2xl border border-primary/25 bg-black p-8 sm:p-10 text-center space-y-4">

@@ -101,7 +101,11 @@ export default function OmsNiches() {
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
             <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 pb-28 md:pb-16 space-y-6">
-                <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
+                <OmsNav
+                    xpBalance={currentUser?.xpBalance ?? null}
+                    isAdmin={isAdmin}
+                    hideNav={accessError === 'forbidden'}
+                />
 
                 {user && (
                     <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">

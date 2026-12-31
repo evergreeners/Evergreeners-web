@@ -3579,6 +3579,171 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         }
     );
 
+    // ─── Admin: One-Click Seed & Delete Test Users ────────────────────────────
+    instance.post<{ Body: { seasonId?: number } }>(
+        '/api/oms/admin/test-users/seed',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const admin = getRequestAuthUser(req);
+            const rawSeasonId = req.body?.seasonId;
+            const seasonId =
+                typeof rawSeasonId === 'number' && Number.isInteger(rawSeasonId) && rawSeasonId > 0
+                    ? rawSeasonId
+                    : null;
+
+            const testSpecs = [1, 2, 3, 4].map((num) => ({
+                id: `oms-test-user-${num}`,
+                name: `Test Gardener ${num}`,
+                email: `oms-test-${num}@evergreeners.dev`,
+                tokenHash: `seed-oms-test-user-${num}`,
+            }));
+
+            const now = new Date();
+            const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+            let createdCount = 0;
+            let enrolledCount = 0;
+
+            await db.transaction(async (tx) => {
+                for (const spec of testSpecs) {
+                    const [existingUser] = await tx
+                        .select({ id: schema.users.id })
+                        .from(schema.users)
+                        .where(eq(schema.users.email, spec.email))
+                        .limit(1);
+
+                    let userId = existingUser?.id;
+                    if (!userId) {
+                        await tx.insert(schema.users).values({
+                            id: spec.id,
+                            name: spec.name,
+                            email: spec.email,
+                            emailVerified: true,
+                            role: 'user',
+                            isPublic: false,
+                            createdAt: now,
+                            updatedAt: now,
+                        });
+                        userId = spec.id;
+                        createdCount += 1;
+                    }
+
+                    const [existingInvite] = await tx
+                        .select({ id: schema.omsInvites.id, status: schema.omsInvites.status })
+                        .from(schema.omsInvites)
+                        .where(eq(schema.omsInvites.userId, userId))
+                        .limit(1);
+
+                    if (!existingInvite) {
+                        await tx.insert(schema.omsInvites).values({
+                            userId,
+                            email: spec.email,
+                            seasonId,
+                            tokenHash: spec.tokenHash,
+                            invitedBy: admin.id,
+                            status: 'accepted',
+                            expiresAt,
+                            acceptedAt: now,
+                        });
+                    } else if (existingInvite.status !== 'accepted') {
+                        await tx
+                            .update(schema.omsInvites)
+                            .set({ status: 'accepted', acceptedAt: now })
+                            .where(eq(schema.omsInvites.id, existingInvite.id));
+                    }
+                }
+
+                if (seasonId) {
+                    const [season] = await tx
+                        .select({
+                            id: schema.omsSeasons.id,
+                            isClosedTest: schema.omsSeasons.isClosedTest,
+                            status: schema.omsSeasons.status,
+                            lockedAt: schema.omsSeasons.lockedAt,
+                            maxMembers: schema.omsSeasons.maxMembers,
+                        })
+                        .from(schema.omsSeasons)
+                        .where(eq(schema.omsSeasons.id, seasonId))
+                        .limit(1);
+
+                    if (season && season.isClosedTest && season.status === 'draft' && season.lockedAt === null) {
+                        const existingMembers = await tx
+                            .select({ userId: schema.omsMembers.userId })
+                            .from(schema.omsMembers)
+                            .where(eq(schema.omsMembers.seasonId, seasonId));
+                        const memberSet = new Set(existingMembers.map((m) => m.userId));
+                        let currentCount = existingMembers.length;
+
+                        const existingNicheRows = await tx
+                            .select({ userId: schema.omsMemberNiches.userId })
+                            .from(schema.omsMemberNiches)
+                            .where(eq(schema.omsMemberNiches.seasonId, seasonId));
+                        const nicheSet = new Set(existingNicheRows.map((r) => r.userId));
+
+                        for (let idx = 0; idx < testSpecs.length; idx += 1) {
+                            const spec = testSpecs[idx];
+                            const [u] = await tx
+                                .select({ id: schema.users.id })
+                                .from(schema.users)
+                                .where(eq(schema.users.email, spec.email))
+                                .limit(1);
+                            if (!u) continue;
+
+                            if (!memberSet.has(u.id) && currentCount < season.maxMembers) {
+                                await tx.insert(schema.omsMembers).values({
+                                    seasonId,
+                                    userId: u.id,
+                                    displayName: spec.name,
+                                });
+                                memberSet.add(u.id);
+                                currentCount += 1;
+                                enrolledCount += 1;
+                            }
+
+                            if (memberSet.has(u.id) && !nicheSet.has(u.id)) {
+                                const choices = buildDeterministicTestNiches(idx);
+                                await tx
+                                    .insert(schema.omsMemberNiches)
+                                    .values(
+                                        choices.map((c) => ({
+                                            seasonId,
+                                            userId: u.id,
+                                            focusId: c.focusId,
+                                            subNicheId: c.subNicheId,
+                                            priority: c.priority,
+                                        }))
+                                    )
+                                    .onConflictDoNothing();
+                                nicheSet.add(u.id);
+                            }
+                        }
+                    }
+                }
+            });
+
+            broadcastOmsUpdate('test-users-seeded');
+            return reply.send({
+                ok: true,
+                createdCount,
+                enrolledCount,
+                totalTestUsers: testSpecs.length,
+            });
+        }
+    );
+
+    instance.delete(
+        '/api/oms/admin/test-users',
+        { preHandler: requireAdmin },
+        async (_req, reply) => {
+            const deleted = await db
+                .delete(schema.users)
+                .where(like(schema.users.email, 'oms-test-%@evergreeners.dev'))
+                .returning({ id: schema.users.id });
+
+            broadcastOmsUpdate('test-users-deleted');
+            return reply.send({ ok: true, deletedCount: deleted.length });
+        }
+    );
+
     instance.post<{ Params: { id: string } }>(
         '/api/oms/seasons/:id/reset-test',
         { preHandler: requireAdmin },
