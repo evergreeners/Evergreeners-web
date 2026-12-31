@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
     AlertTriangle,
+    ArrowDown,
+    ArrowRight,
     Award,
     Calendar,
     CheckCircle2,
@@ -170,7 +172,8 @@ export default function OmsSeason() {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
     const [searchParams, setSearchParams] = useSearchParams();
-    const activeTab = searchParams.get('tab') || 'standings';
+    const activeTab = searchParams.get('tab') || 'workspace';
+    const [stageModalOpen, setStageModalOpen] = useState(false);
     const setActiveTab = (tab: string) => {
         setSearchParams(
             (prev) => {
@@ -1104,43 +1107,38 @@ export default function OmsSeason() {
                     </div>
                 )}
 
-                {/* Season Phase Stepper & KPI Strip (Workspace/Fixtures/Tree only — keeps Leaderboard clean) */}
+                {/* Compact Season Stage Trigger + KPI Strip (Workspace/Fixtures/Tree only) */}
                 {activeSeason && canViewFullSeason && activeTab !== 'standings' && (
-                    <section className="space-y-4">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl border border-primary/25 bg-black p-2">
-                            {[
-                                { step: 1, label: 'Roster' },
-                                { step: 2, label: 'Random Draw' },
-                                { step: 3, label: 'Battles & Judging' },
-                                { step: 4, label: 'Finale & Awards' },
-                            ].map((item) => {
-                                const done = seasonPhase > item.step;
-                                const active = seasonPhase === item.step;
-                                return (
-                                    <div
-                                        key={item.step}
-                                        className={`rounded-lg px-3 py-2 text-xs flex items-center gap-2 ${
-                                            active
-                                                ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium'
-                                                : done
-                                                ? 'text-zinc-300 bg-black'
-                                                : 'text-zinc-500'
-                                        }`}
-                                    >
-                                        <span
-                                            className={`h-5 w-5 rounded-full flex items-center justify-center text-[11px] font-semibold shrink-0 ${
-                                                active || done
-                                                    ? 'bg-emerald-500 text-black'
-                                                    : 'bg-zinc-800 text-zinc-400'
-                                            }`}
-                                        >
-                                            {item.step}
-                                        </span>
-                                        <span className="truncate">{item.label}</span>
+                    <section className="space-y-3">
+                        <button
+                            type="button"
+                            onClick={() => setStageModalOpen(true)}
+                            className="w-full rounded-xl border border-primary/30 bg-zinc-950/90 hover:border-primary px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors"
+                        >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="h-6 w-6 rounded-full border-[1.5px] border-primary text-primary flex items-center justify-center text-[11px] font-bold shrink-0">
+                                    {seasonPhase}/4
+                                </span>
+                                <div className="min-w-0">
+                                    <div className="text-xs sm:text-sm font-semibold text-white truncate">
+                                        {seasonPhase === 1
+                                            ? 'Stage 1: Roster'
+                                            : seasonPhase === 2
+                                            ? 'Stage 2: Random Draw'
+                                            : seasonPhase === 3
+                                            ? 'Stage 3: Battles & Judging'
+                                            : 'Stage 4: Finale & Awards'}
                                     </div>
-                                );
-                            })}
-                        </div>
+                                    <div className="text-[11px] text-zinc-400 truncate">
+                                        Tap to view full season pipeline &amp; remaining steps
+                                    </div>
+                                </div>
+                            </div>
+                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2.5 py-1 text-[11px] font-semibold text-primary shrink-0">
+                                <span>Pipeline</span>
+                                <ArrowRight className="h-3 w-3" />
+                            </span>
+                        </button>
 
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                             <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
@@ -1352,20 +1350,15 @@ export default function OmsSeason() {
                     </div>
                 ) : (
                     <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-                        <TabsList className="bg-black border border-primary/25 p-1 h-auto flex w-full overflow-x-auto justify-start sm:inline-flex sm:w-auto gap-1">
-                            <TabsTrigger
-                                value="standings"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
-                            >
-                                Standings &amp; Finale
-                            </TabsTrigger>
+                        {activeTab !== 'standings' && (
+                        <TabsList className="bg-black border border-white/15 p-1 h-auto flex w-full overflow-x-auto justify-start sm:inline-flex sm:w-auto gap-1 rounded-full">
                             <TabsTrigger
                                 value="workspace"
                                 className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                             >
                                 My Workspace
                                 {actionQueue.length > 0 && (
-                                    <span className="ml-1 rounded-full bg-primary px-1.5 py-0.2 text-[10px] font-bold text-primary-foreground">
+                                    <span className="ml-1 rounded-full border border-primary/50 px-1.5 py-0.2 text-[10px] font-bold text-primary">
                                         {actionQueue.length}
                                     </span>
                                 )}
@@ -1399,6 +1392,7 @@ export default function OmsSeason() {
                                 Season Tree
                             </TabsTrigger>
                         </TabsList>
+                        )}
 
                         <TabsContent value="workspace" className="space-y-6">
                             {activeSeason && activeSeason.flowVersion === 2 && currentUser && (
@@ -1539,43 +1533,37 @@ export default function OmsSeason() {
                         </TabsContent>
 
                         <TabsContent value="fixtures" className="space-y-4">
-                            <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
-                                <div className="relative flex-1 max-w-sm">
+                            <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center sm:justify-between">
+                                <div className="relative flex-1 sm:max-w-sm">
                                     <Search className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                                     <Input
                                         placeholder="Filter by member, topic, or category..."
                                         value={fixtureSearch}
                                         onChange={(e) => setFixtureSearch(e.target.value)}
-                                        className="pl-9 bg-black border-primary/25"
+                                        className="pl-9 bg-black border-primary/25 h-9 text-sm"
                                     />
                                 </div>
-                                <div className="flex items-center gap-2 flex-wrap">
-                                    <Filter className="h-3.5 w-3.5 text-zinc-500" />
-                                    {(
-                                        [
-                                            ['all', 'All'],
-                                            ['pending_topic', 'Awaiting Topic'],
-                                            ['topic_submitted', 'Needs Approval'],
-                                            ['topic_approved', 'Ready'],
-                                            ['completed', 'Completed'],
-                                            ['forfeit', 'Forfeit'],
-                                        ] as const
-                                    ).map(([val, label]) => (
-                                        <Button
-                                            key={val}
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => setStatusFilter(val)}
-                                            className={
-                                                statusFilter === val
-                                                    ? 'border-[1.5px] border-primary bg-transparent text-white hover:bg-transparent h-8 text-xs'
-                                                    : 'border-white/15 bg-black text-zinc-400 hover:text-white h-8 text-xs'
-                                            }
+                                <div className="flex items-center gap-2 justify-between sm:justify-end">
+                                    <Select value={statusFilter} onValueChange={setStatusFilter}>
+                                        <SelectTrigger
+                                            aria-label="Filter fixtures by status"
+                                            className="h-9 flex-1 sm:w-[175px] border-white/15 bg-black text-xs text-zinc-200"
                                         >
-                                            {label}
-                                        </Button>
-                                    ))}
-                                    <div className="ml-auto flex items-center rounded-lg border border-white/15 bg-black p-0.5">
+                                            <div className="flex items-center gap-1.5 truncate">
+                                                <Filter className="h-3.5 w-3.5 text-primary shrink-0" />
+                                                <SelectValue placeholder="All Statuses" />
+                                            </div>
+                                        </SelectTrigger>
+                                        <SelectContent className="bg-zinc-950 border-primary/25">
+                                            <SelectItem value="all">All Statuses</SelectItem>
+                                            <SelectItem value="pending_topic">Awaiting Topic</SelectItem>
+                                            <SelectItem value="topic_submitted">Needs Approval</SelectItem>
+                                            <SelectItem value="topic_approved">Ready to Battle</SelectItem>
+                                            <SelectItem value="completed">Completed</SelectItem>
+                                            <SelectItem value="forfeit">Forfeit</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                    <div className="flex items-center rounded-lg border border-white/15 bg-black p-0.5 shrink-0">
                                         <button
                                             type="button"
                                             onClick={() => setFixturesView('board')}
@@ -1868,6 +1856,87 @@ export default function OmsSeason() {
                     </Tabs>
                 )}
             </div>
+            {/* Season Stage Pipeline Modal */}
+            <Dialog open={stageModalOpen} onOpenChange={setStageModalOpen}>
+                <DialogContent className="w-[calc(100vw-1.5rem)] bg-zinc-950 border-primary/30 text-zinc-100 max-w-md overflow-x-hidden p-5">
+                    <DialogHeader>
+                        <DialogTitle className="text-lg text-white pr-6">
+                            {activeSeason?.name ?? 'Season'} Pipeline
+                        </DialogTitle>
+                        <DialogDescription className="text-xs text-zinc-400">
+                            Follow where the circle is right now and what steps remain.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-1.5 pt-2">
+                        {[
+                            { step: 1, label: 'Roster', desc: 'Members enrolled and niches locked' },
+                            { step: 2, label: 'Random Draw', desc: 'Opponents, judges & challengers paired' },
+                            { step: 3, label: 'Battles & Judging', desc: 'Topics approved, clashes & scoring' },
+                            { step: 4, label: 'Finale & Awards', desc: 'Dialogues, standings & swag prizes' },
+                        ].map((item, idx, arr) => {
+                            const done = seasonPhase > item.step;
+                            const active = seasonPhase === item.step;
+                            return (
+                                <div key={item.step} className="flex flex-col items-stretch">
+                                    <div
+                                        className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
+                                            active
+                                                ? 'border-[1.5px] border-primary bg-primary/[0.06]'
+                                                : done
+                                                ? 'border-emerald-500/35 bg-black/80'
+                                                : 'border-white/10 bg-black/40 opacity-65'
+                                        }`}
+                                    >
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <span
+                                                className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                                    done
+                                                        ? 'bg-emerald-500 text-black'
+                                                        : active
+                                                        ? 'border-[1.5px] border-primary text-primary'
+                                                        : 'bg-zinc-800 text-zinc-400'
+                                                }`}
+                                            >
+                                                {done ? <CheckCircle2 className="h-4 w-4" /> : item.step}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <div className="text-sm font-semibold text-white truncate">
+                                                    {item.label}
+                                                </div>
+                                                <div className="text-[11px] text-zinc-400 truncate">
+                                                    {item.desc}
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <Badge
+                                            variant="outline"
+                                            className={`shrink-0 text-[10px] ${
+                                                done
+                                                    ? 'border-emerald-500/40 text-emerald-300'
+                                                    : active
+                                                    ? 'border-primary text-primary'
+                                                    : 'border-white/15 text-zinc-500'
+                                            }`}
+                                        >
+                                            {done ? 'Complete' : active ? 'Current' : 'Upcoming'}
+                                        </Badge>
+                                    </div>
+                                    {idx < arr.length - 1 && (
+                                        <div className="flex justify-center py-0.5 text-zinc-500">
+                                            <ArrowDown
+                                                className={`h-4 w-4 ${
+                                                    done ? 'text-emerald-400' : 'text-zinc-600'
+                                                }`}
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </DialogContent>
+            </Dialog>
+
              <Dialog
                 open={selectedBattle !== null}
                 onOpenChange={(open) => {
