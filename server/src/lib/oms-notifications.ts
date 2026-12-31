@@ -59,9 +59,14 @@ function shouldEmailUser(user: OmsNotifiableUser): user is OmsNotifiableUser & {
     return hasValidEmail(user) && user.emailNotifications === true;
 }
 
+export function resolveOmsBaseUrl(explicitUrl?: string): { baseUrl: string; prefix: string } {
+    const baseUrl = (explicitUrl || process.env.OMS_APP_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
+    const prefix = baseUrl.includes('oms.') || baseUrl.endsWith('/oms') ? '' : '/oms';
+    return { baseUrl, prefix };
+}
+
 export function createOmsNotifier(deps: OmsNotificationDeps) {
-    const baseUrl = (deps.appUrl || process.env.OMS_APP_URL || process.env.APP_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
-    const prefix = baseUrl.includes('oms.') ? '' : '/oms';
+    const { baseUrl, prefix } = resolveOmsBaseUrl(deps.appUrl);
     const seasonUrl = `${baseUrl}${prefix}/season`;
     const nichesUrl = `${baseUrl}${prefix}/niches`;
     const rewardsUrl = `${baseUrl}${prefix}/rewards`;

@@ -2833,7 +2833,12 @@ export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
 
 // ─── OMS (Open Minds Society) Lifecycle Emails ────────────────────────────────
 
-const OMS_PUBLIC_BASE = (process.env.OMS_APP_URL || APP_URL).replace(/\/+$/, '');
+const OMS_PUBLIC_BASE = (process.env.OMS_APP_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
+const OMS_PATH_PREFIX =
+    OMS_PUBLIC_BASE.includes('oms.') || OMS_PUBLIC_BASE.endsWith('/oms') ? '' : '/oms';
+const OMS_DEFAULT_SEASON_URL = `${OMS_PUBLIC_BASE}${OMS_PATH_PREFIX}/season`;
+const OMS_DEFAULT_NICHES_URL = `${OMS_PUBLIC_BASE}${OMS_PATH_PREFIX}/niches`;
+const OMS_DEFAULT_REWARDS_URL = `${OMS_PUBLIC_BASE}${OMS_PATH_PREFIX}/rewards`;
 
 function renderOmsEmailLogoHeader(align: 'left' | 'center' = 'left'): string {
     const lightUrl = `${OMS_PUBLIC_BASE}/images/oms/oms-logo-dark.png`;
@@ -3058,8 +3063,8 @@ export interface OmsMemberAddedEmailOptions {
 
 export async function sendOmsMemberAddedEmail(opts: OmsMemberAddedEmailOptions) {
     const firstName = opts.name?.split(' ')[0] || 'there';
-    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
-    const nichesUrl = opts.nichesUrl || `${APP_URL}/oms/niches`;
+    const seasonUrl = opts.seasonUrl || OMS_DEFAULT_SEASON_URL;
+    const nichesUrl = opts.nichesUrl || OMS_DEFAULT_NICHES_URL;
 
     const detailHtml = `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
@@ -3099,7 +3104,7 @@ export interface OmsSeasonDrawnEmailOptions {
 
 export async function sendOmsSeasonDrawnEmail(opts: OmsSeasonDrawnEmailOptions) {
     const firstName = opts.name?.split(' ')[0] || 'there';
-    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const seasonUrl = opts.seasonUrl || OMS_DEFAULT_SEASON_URL;
 
     return sendOmsEmailBase({
         to: opts.to,
@@ -3125,7 +3130,7 @@ export interface OmsTopicSubmittedEmailOptions {
 
 export async function sendOmsTopicSubmittedEmail(opts: OmsTopicSubmittedEmailOptions) {
     const firstName = opts.name?.split(' ')[0] || 'there';
-    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const seasonUrl = opts.seasonUrl || OMS_DEFAULT_SEASON_URL;
 
     const detailHtml = `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
@@ -3166,7 +3171,7 @@ export interface OmsTopicReviewedEmailOptions {
 
 export async function sendOmsTopicReviewedEmail(opts: OmsTopicReviewedEmailOptions) {
     const firstName = opts.name?.split(' ')[0] || 'there';
-    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const seasonUrl = opts.seasonUrl || OMS_DEFAULT_SEASON_URL;
     const approved = opts.decision === 'approved';
 
     const detailHtml = `
@@ -3216,7 +3221,7 @@ export interface OmsJudgeBattleScheduledEmailOptions {
 
 export async function sendOmsJudgeBattleScheduledEmail(opts: OmsJudgeBattleScheduledEmailOptions) {
     const firstName = opts.name?.split(' ')[0] || 'there';
-    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const seasonUrl = opts.seasonUrl || OMS_DEFAULT_SEASON_URL;
     const detailHtml = `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
@@ -3307,7 +3312,7 @@ export interface OmsBattleResultEmailOptions {
 
 export async function sendOmsBattleResultEmail(opts: OmsBattleResultEmailOptions) {
     const firstName = opts.name?.split(' ')[0] || 'there';
-    const seasonUrl = opts.seasonUrl || `${APP_URL}/oms/season`;
+    const seasonUrl = opts.seasonUrl || OMS_DEFAULT_SEASON_URL;
 
     if (opts.outcome === 'forfeit') {
         const winnerText = opts.winnerName
@@ -3398,7 +3403,7 @@ export interface OmsRedemptionReviewedEmailOptions {
 
 export async function sendOmsRedemptionReviewedEmail(opts: OmsRedemptionReviewedEmailOptions) {
     const firstName = opts.name?.split(' ')[0] || 'there';
-    const rewardsUrl = opts.rewardsUrl || `${APP_URL}/oms/rewards`;
+    const rewardsUrl = opts.rewardsUrl || OMS_DEFAULT_REWARDS_URL;
     const approved = opts.decision === 'approved';
 
     const detailHtml = `

@@ -656,6 +656,16 @@ export const omsApi = {
             method: 'POST',
         }),
 
+    deleteDraftSeason: (seasonId: number) =>
+        omsFetch<{
+            ok: boolean;
+            deletedSeasonId: number;
+            deletedSeasonName: string;
+            deletedInvitesCount: number;
+        }>(`/api/oms/seasons/${seasonId}`, {
+            method: 'DELETE',
+        }),
+
     getMyNiches: (seasonId: number) =>
         omsFetch<{
             seasonId: number;
