@@ -129,7 +129,7 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
         <ScrollToTop />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
-            <Route path="/" element={<OmsSeason />} />
+            <Route path="/" element={<OmsLanding />} />
             <Route path="/season" element={<OmsSeason />} />
             <Route path="/rewards" element={<OmsRewards />} />
             <Route path="/help" element={<OmsLanding />} />
@@ -163,7 +163,7 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
         <Route path="/community" element={<Community />} />
         <Route
           path="/oms"
-          element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/" /> : <OmsSeason />}
+          element={isMainEvergreenersHost() ? <OmsMainDomainRedirect subPath="/" /> : <OmsLanding />}
         />
         <Route
           path="/oms/season"
