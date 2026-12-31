@@ -18,6 +18,10 @@ const XP_REASON_META: Record<OmsXpEntryReason, OmsXpReasonMeta> = {
         label: 'Battle Judging',
         badgeClass: 'border-violet-500/30 bg-violet-500/10 text-violet-300',
     },
+    battle_peer: {
+        label: 'Battle Peer Votes',
+        badgeClass: 'border-teal-500/30 bg-teal-500/10 text-teal-300',
+    },
     episode: {
         label: 'Episode Activity',
         badgeClass: 'border-sky-500/30 bg-sky-500/10 text-sky-300',

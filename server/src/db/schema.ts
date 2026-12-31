@@ -399,8 +399,18 @@ export const omsBattles = mySchema.table('oms_battles', {
     topicStatus: text('topic_status').notNull().default('pending'), // 'pending' | 'submitted' | 'approved' | 'changes_requested'
     topicApprovedBy: integer('topic_approved_by').references(() => omsMembers.id, { onDelete: 'set null' }),
     scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    battleFormat: text('battle_format').notNull().default('live_session'), // 'live_session' | 'submission'
     sessionUrl: text('session_url'),
     sessionUrlUpdatedAt: timestamp('session_url_updated_at', { withTimezone: true }),
+    challengerSubmissionUrl: text('challenger_submission_url'),
+    challengerSubmissionNote: text('challenger_submission_note'),
+    challengerSubmittedAt: timestamp('challenger_submitted_at', { withTimezone: true }),
+    hostSubmissionUrl: text('host_submission_url'),
+    hostSubmissionNote: text('host_submission_note'),
+    hostSubmittedAt: timestamp('host_submitted_at', { withTimezone: true }),
+    peerVotingOpensAt: timestamp('peer_voting_opens_at', { withTimezone: true }),
+    peerVotingClosesAt: timestamp('peer_voting_closes_at', { withTimezone: true }),
+    peerVotesFinalizedAt: timestamp('peer_votes_finalized_at', { withTimezone: true }),
     rescheduleCount: integer('reschedule_count').notNull().default(0),
     status: text('status').notNull().default('scheduled'), // 'scheduled' | 'completed' | 'forfeit'
     forfeitedByMemberId: integer('forfeited_by_member_id').references(() => omsMembers.id, { onDelete: 'set null' }),
@@ -417,6 +427,10 @@ export const omsBattles = mySchema.table('oms_battles', {
     seasonVerificationIdx: index('oms_battles_season_verification_idx').on(
         table.seasonId,
         table.verificationStatus
+    ),
+    battleFormatCheck: check(
+        'oms_battles_format_check',
+        sql`${table.battleFormat} IN ('live_session', 'submission')`
     ),
     distinctOpponentsCheck: check(
         'oms_battles_distinct_opponents_check',
@@ -440,13 +454,30 @@ export const omsJudgeAssignments = mySchema.table('oms_judge_assignments', {
 export const omsScores = mySchema.table('oms_scores', {
     id: serial('id').primaryKey(),
     battleId: integer('battle_id').notNull().references(() => omsBattles.id, { onDelete: 'cascade' }),
-    judgeMemberId: integer('judge_member_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    judgeMemberId: integer('judge_member_id').references(() => omsMembers.id, { onDelete: 'cascade' }),
     memberAScore: integer('member_a_score').notNull(),
     memberBScore: integer('member_b_score').notNull(),
     feedback: text('feedback').notNull(),
     submittedAt: timestamp('submitted_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
     uniqueBattleScoreJudge: unique('oms_scores_battle_judge_unique').on(table.battleId, table.judgeMemberId),
+}));
+
+export const omsBattleVotes = mySchema.table('oms_battle_votes', {
+    id: serial('id').primaryKey(),
+    battleId: integer('battle_id').notNull().references(() => omsBattles.id, { onDelete: 'cascade' }),
+    voterMemberId: integer('voter_member_id').notNull().references(() => omsMembers.id, { onDelete: 'cascade' }),
+    memberAPoints: integer('member_a_points').notNull(),
+    memberBPoints: integer('member_b_points').notNull(),
+    note: text('note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+    uniqueBattleVoter: unique('oms_battle_votes_battle_voter_unique').on(table.battleId, table.voterMemberId),
+    battleIdx: index('oms_battle_votes_battle_idx').on(table.battleId),
+    pointsCheck: check(
+        'oms_battle_votes_points_check',
+        sql`${table.memberAPoints} >= 0 AND ${table.memberAPoints} <= 10 AND ${table.memberBPoints} >= 0 AND ${table.memberBPoints} <= 10 AND (${table.memberAPoints} + ${table.memberBPoints}) <= 10`
+    ),
 }));
 
 export const omsEpisodes = mySchema.table('oms_episodes', {
@@ -566,7 +597,7 @@ export const omsXpEntries = mySchema.table('oms_xp_entries', {
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     seasonId: integer('season_id').references(() => omsSeasons.id, { onDelete: 'set null' }),
     amount: integer('amount').notNull(),
-    reason: text('reason').notNull(), // 'battle_finish' | 'battle_win' | 'battle_primary_niche' | 'battle_judge' | 'open_session' | 'open_dialogue' | 'episode' | 'reward_redemption'
+    reason: text('reason').notNull(), // 'battle_finish' | 'battle_win' | 'battle_primary_niche' | 'battle_judge' | 'battle_peer' | 'open_session' | 'open_dialogue' | 'episode' | 'reward_redemption'
     battleId: integer('battle_id').references(() => omsBattles.id, { onDelete: 'cascade' }),
     episodeId: integer('episode_id').references(() => omsEpisodes.id, { onDelete: 'cascade' }),
     redemptionId: integer('redemption_id').references(() => omsRedemptionRequests.id, { onDelete: 'cascade' }),

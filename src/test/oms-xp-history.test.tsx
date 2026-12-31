@@ -58,6 +58,7 @@ describe("omsXp helpers", () => {
     expect(getXpReasonMeta("battle_finish").label).toBe("Battle Completed");
     expect(getXpReasonMeta("battle_win").label).toBe("Battle Won");
     expect(getXpReasonMeta("battle_judge").label).toBe("Battle Judging");
+    expect(getXpReasonMeta("battle_peer").label).toBe("Battle Peer Votes");
     expect(getXpReasonMeta("episode").label).toBe("Episode Activity");
     expect(getXpReasonMeta("reward_redemption").label).toBe("Reward Redemption");
   });
@@ -248,5 +249,26 @@ describe("OmsXpHistory", () => {
 
     expect(screen.getByText("Reference unavailable")).toBeInTheDocument();
     expect(screen.getByText("Date unavailable")).toBeInTheDocument();
+  });
+
+  it("displays per-season battleNumber instead of raw global battleId", () => {
+    renderHistory({
+      data: {
+        balance: 18,
+        entries: [
+          makeEntry({
+            id: 21,
+            amount: 18,
+            reason: "battle_peer",
+            battleId: 342,
+            battleNumber: 3,
+          }),
+        ],
+      },
+    });
+
+    expect(screen.getByText("Battle Peer Votes")).toBeInTheDocument();
+    expect(screen.getByText("Battle #3")).toBeInTheDocument();
+    expect(screen.queryByText("Battle #342")).not.toBeInTheDocument();
   });
 });

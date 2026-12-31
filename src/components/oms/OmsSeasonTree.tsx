@@ -173,6 +173,14 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                                             : b.winnerMemberId === b.memberBId
                                                             ? b.memberB?.displayName
                                                             : null;
+                                                    const isV2 = data.activeSeason?.flowVersion === 2;
+                                                    const judgeLabel = isV2
+                                                        ? b.isAssignedJudge
+                                                            ? 'You (Anonymous Judge)'
+                                                            : b.judgeAssigned
+                                                            ? 'Anonymous Judge'
+                                                            : 'No judge assigned'
+                                                        : b.judges.map((j) => j.name).join(', ') || 'TBD';
                                                     return (
                                                         <button
                                                             key={b.id}
@@ -182,6 +190,9 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                                         >
                                                             <div className="flex items-center justify-between gap-2">
                                                                 <span className="text-xs font-bold text-white truncate">
+                                                                    <span className="font-mono text-zinc-500 mr-1.5">
+                                                                        #{b.battleNumber ?? b.id}
+                                                                    </span>
                                                                     {b.memberA?.displayName} vs {b.memberB?.displayName}
                                                                 </span>
                                                                 {b.status === 'completed' ? (
@@ -195,8 +206,8 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                                             </div>
                                                             <div className="flex items-center justify-between text-[11px] text-zinc-500">
                                                                 <span className="inline-flex items-center gap-1 truncate">
-                                                                    <Gavel className="h-3 w-3" />
-                                                                    {b.judges.map((j) => j.name).join(', ')}
+                                                                    <Gavel className="h-3 w-3 shrink-0" />
+                                                                    <span className="truncate">{judgeLabel}</span>
                                                                 </span>
                                                                 {winner && (
                                                                     <span className="text-emerald-400 font-semibold shrink-0">
@@ -241,7 +252,9 @@ export function OmsSeasonTree({ data, onSelectBattle }: OmsSeasonTreeProps) {
                                     <Award className="h-3.5 w-3.5" /> Best Judge
                                 </div>
                                 <div className="text-sm font-bold text-white">
-                                    {data.awards?.bestJudge?.name ?? 'TBD'}
+                                    {data.activeSeason?.flowVersion === 2
+                                        ? 'Anonymous (v2)'
+                                        : data.awards?.bestJudge?.name ?? 'TBD'}
                                 </div>
                             </div>
                             <div className="rounded-xl border border-primary/20 bg-black p-3.5 space-y-1">

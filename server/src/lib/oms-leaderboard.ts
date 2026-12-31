@@ -17,7 +17,7 @@ export interface OmsLeaderboardBattleLike {
 }
 
 export interface OmsLeaderboardScoreLike {
-    judgeMemberId: number;
+    judgeMemberId: number | null;
 }
 
 export interface OmsLeaderboardEventItem {
@@ -212,6 +212,7 @@ export function buildOmsLeaderboardRows(input: BuildOmsLeaderboardInput): OmsLea
     }
 
     for (const score of input.scores) {
+        if (typeof score.judgeMemberId !== 'number') continue;
         judgedCountByMember.set(
             score.judgeMemberId,
             (judgedCountByMember.get(score.judgeMemberId) ?? 0) + 1
