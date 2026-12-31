@@ -80,7 +80,7 @@ export function OmsNav({
     const effectiveAdmin = Boolean(isAdmin || cached.isAdmin);
     const isSignedIn = Boolean(session?.user);
 
-    const navSections = effectiveAdmin
+    const desktopNavSections = effectiveAdmin
         ? [...PRIMARY_SECTIONS, { to: '/oms/admin', query: '', id: 'admin', label: 'Admin', icon: Shield } as const]
         : PRIMARY_SECTIONS;
 
@@ -88,8 +88,9 @@ export function OmsNav({
 
     const isSeasonRoute = pathname === getOmsRoutePath('/oms/season') || pathname === '/oms/season' || pathname === '/season';
     const activeSeasonTab = isSeasonRoute ? new URLSearchParams(search).get('tab') || 'standings' : null;
+    const isAdminRoute = pathname.startsWith(adminHref) || pathname.startsWith('/oms/admin');
 
-    const isSectionActive = (item: (typeof navSections)[number]) => {
+    const isSectionActive = (item: (typeof desktopNavSections)[number]) => {
         if (item.id === 'leaderboard') {
             return isSeasonRoute && activeSeasonTab === 'standings';
         }
@@ -168,7 +169,7 @@ export function OmsNav({
                                         : 'border-white/10 bg-white/[0.04]'
                                 )}
                             >
-                                {navSections.map((item) => {
+                                {desktopNavSections.map((item) => {
                                     const Icon = item.icon;
                                     const targetTo = `${getOmsRoutePath(item.to)}${item.query}`;
                                     const active = isSectionActive(item);
@@ -179,11 +180,11 @@ export function OmsNav({
                                             onMouseEnter={() => prefetchOmsRoute(queryClient, item.to)}
                                             onFocus={() => prefetchOmsRoute(queryClient, item.to)}
                                             className={cn(
-                                                'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap transition-all duration-200',
+                                                'inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap transition-all duration-200',
                                                 active
                                                     ? isLight
-                                                        ? 'border-primary/40 bg-primary/15 text-stone-950 shadow-sm'
-                                                        : 'border-primary/45 bg-primary/15 text-white shadow-sm'
+                                                        ? 'border-primary bg-transparent text-stone-950'
+                                                        : 'border-primary bg-transparent text-white'
                                                     : isLight
                                                     ? 'border-transparent text-stone-600 hover:bg-white hover:text-stone-950'
                                                     : 'border-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-white'
@@ -202,8 +203,29 @@ export function OmsNav({
                             </nav>
                         )}
 
-                        {/* Right Actions: XP Pill, Help, Auth */}
+                        {/* Right Actions: Mobile Admin, XP Pill, Auth */}
                         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
+                            {isSignedIn && effectiveAdmin && (
+                                <Link
+                                    to={adminHref}
+                                    aria-label="Admin"
+                                    title="OMS Admin"
+                                    onTouchStart={() => prefetchOmsRoute(queryClient, '/oms/admin')}
+                                    className={cn(
+                                        'md:hidden inline-flex h-8 items-center justify-center gap-1 rounded-full border-[1.5px] px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors shrink-0',
+                                        isAdminRoute
+                                            ? isLight
+                                                ? 'border-primary bg-transparent text-stone-950'
+                                                : 'border-primary bg-transparent text-white'
+                                            : isLight
+                                            ? 'border-stone-200 bg-white text-stone-700 hover:border-primary/50'
+                                            : 'border-white/15 bg-transparent text-zinc-200 hover:border-primary/60 hover:text-white'
+                                    )}
+                                >
+                                    <Shield className={cn('h-3.5 w-3.5 shrink-0', isAdminRoute && 'text-primary')} />
+                                    <span>Admin</span>
+                                </Link>
+                            )}
                             {isSignedIn && typeof effectiveXp === 'number' && (
                                 <Link
                                     to={rewardsHref}
@@ -338,7 +360,7 @@ export function OmsNav({
                                     : 'glass-nav border-primary/20 bg-primary/10'
                             )}
                         >
-                            {navSections.map((item) => {
+                            {PRIMARY_SECTIONS.map((item) => {
                                 const Icon = item.icon;
                                 const targetTo = `${getOmsRoutePath(item.to)}${item.query}`;
                                 const active = isSectionActive(item);
@@ -348,11 +370,11 @@ export function OmsNav({
                                         to={targetTo}
                                         onTouchStart={() => prefetchOmsRoute(queryClient, item.to)}
                                         className={cn(
-                                            'flex-1 min-w-0 relative flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 px-1 text-[10px] font-semibold leading-tight whitespace-nowrap transition-all duration-200 border',
+                                            'flex-1 min-w-0 relative flex flex-col items-center justify-center gap-0.5 rounded-full py-1.5 px-1 text-[10px] font-semibold leading-tight whitespace-nowrap transition-all duration-200 border-[1.5px]',
                                             active
                                                 ? isLight
-                                                    ? 'border-primary/70 bg-primary/15 text-stone-950'
-                                                    : 'border-primary/70 bg-primary/15 text-white'
+                                                    ? 'border-primary bg-transparent text-stone-950'
+                                                    : 'border-primary bg-transparent text-white'
                                                 : isLight
                                                 ? 'border-transparent text-stone-700 hover:text-stone-950'
                                                 : 'border-transparent text-zinc-200 hover:text-white'

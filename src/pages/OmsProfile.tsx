@@ -213,22 +213,22 @@ export default function OmsProfile() {
                     </div>
                 ) : (
                     <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-                        <TabsList className="bg-black border border-primary/25 p-1 h-auto inline-flex gap-1">
+                        <TabsList className="bg-black border border-white/15 p-1 h-auto inline-flex gap-1 rounded-full">
                             <TabsTrigger
                                 value="pass"
-                                className="text-xs sm:text-sm px-3.5 py-1.5 gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="rounded-full text-xs sm:text-sm px-3.5 py-1.5 gap-1.5 border-[1.5px] border-transparent text-zinc-400 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none"
                             >
                                 <IdCard className="h-3.5 w-3.5" />
                                 ID Pass
                             </TabsTrigger>
                             <TabsTrigger
                                 value="niches"
-                                className="text-xs sm:text-sm px-3.5 py-1.5 gap-1.5 data-[state=active]:border data-[state=active]:border-primary/60 data-[state=active]:bg-primary/10 data-[state=active]:text-white"
+                                className="rounded-full text-xs sm:text-sm px-3.5 py-1.5 gap-1.5 border-[1.5px] border-transparent text-zinc-400 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none"
                             >
                                 <Compass className="h-3.5 w-3.5" />
                                 My Niches
                                 {me.myNiches && me.myNiches.length > 0 && (
-                                    <span className="ml-0.5 rounded-full bg-primary/20 px-1.5 py-0.2 text-[10px] font-bold text-primary">
+                                    <span className="ml-0.5 rounded-full border border-primary/40 px-1.5 py-0.2 text-[10px] font-bold text-primary">
                                         {me.myNiches.length}
                                     </span>
                                 )}
