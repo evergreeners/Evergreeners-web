@@ -64,11 +64,41 @@ function formatUserMeta(user: { username: string | null; email?: string }): stri
     return parts.join(' · ');
 }
 
+const ADMIN_SEASON_STORAGE_KEY = 'oms_admin_selected_season_id';
+
+function readStoredAdminSeasonId(): number | undefined {
+    try {
+        const raw = window.sessionStorage.getItem(ADMIN_SEASON_STORAGE_KEY);
+        const parsed = Number(raw);
+        return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
+function writeStoredAdminSeasonId(seasonId: number | undefined): void {
+    try {
+        if (seasonId === undefined) {
+            window.sessionStorage.removeItem(ADMIN_SEASON_STORAGE_KEY);
+        } else {
+            window.sessionStorage.setItem(ADMIN_SEASON_STORAGE_KEY, String(seasonId));
+        }
+    } catch {
+        // Ignore storage errors in private browsing modes
+    }
+}
+
 export default function OmsAdmin() {
     const navigate = useNavigate();
     const { data: authSession, isPending: sessionPending } = useSession();
     const queryClient = useQueryClient();
-    const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>(undefined);
+    const [selectedSeasonId, setSelectedSeasonIdState] = useState<number | undefined>(() =>
+        typeof window !== 'undefined' ? readStoredAdminSeasonId() : undefined
+    );
+    const setSelectedSeasonId = useCallback((next: number | undefined) => {
+        setSelectedSeasonIdState(next);
+        writeStoredAdminSeasonId(next);
+    }, []);
     const cachedSeason = queryClient.getQueryData<OmsSeasonPayload>(omsKeys.season(selectedSeasonId));
     const [data, setData] = useState<OmsSeasonPayload | null>(() => cachedSeason ?? null);
     const [loading, setLoading] = useState(() => !cachedSeason);
@@ -83,6 +113,7 @@ export default function OmsAdmin() {
     const [rosterModalOpen, setRosterModalOpen] = useState(false);
     const [rosterModalQuery, setRosterModalQuery] = useState('');
     const [confirmPurgeOpen, setConfirmPurgeOpen] = useState(false);
+    const [confirmDeleteDraftOpen, setConfirmDeleteDraftOpen] = useState(false);
     const [selectedInviteUserIds, setSelectedInviteUserIds] = useState<string[]>([]);
     const [confirmBulkInviteOpen, setConfirmBulkInviteOpen] = useState(false);
     const [pendingAction, setPendingAction] = useState<{
@@ -133,6 +164,13 @@ export default function OmsAdmin() {
             const payload = seasonResult.value;
             setData(payload);
             queryClient.setQueryData(omsKeys.season(seasonId), payload);
+            if (
+                seasonId !== undefined &&
+                payload.seasons.length > 0 &&
+                !payload.seasons.some((s) => s.id === seasonId)
+            ) {
+                setSelectedSeasonId(undefined);
+            }
             const adminFlag = Boolean(
                 payload.currentUser?.isOmsAdmin || payload.currentUser?.role === 'admin'
             );
@@ -179,7 +217,7 @@ export default function OmsAdmin() {
         } finally {
             setLoading(false);
         }
-    }, [queryClient]);
+    }, [queryClient, setSelectedSeasonId]);
 
     useEffect(() => {
         if (sessionPending) return;
@@ -455,6 +493,25 @@ export default function OmsAdmin() {
             await loadAll(undefined);
         } catch (err: unknown) {
             toast.error(getErrorMessage(err, 'Failed to clear closed testing environment'));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const handleDeleteDraftSeason = async () => {
+        if (!activeSeason) return;
+        setBusy(true);
+        try {
+            const res = await omsApi.deleteDraftSeason(activeSeason.id);
+            setConfirmDeleteDraftOpen(false);
+            setSelectedSeasonId(undefined);
+            await queryClient.invalidateQueries({ queryKey: omsKeys.all });
+            toast.success(
+                `Deleted draft ${res.deletedSeasonName} and removed ${res.deletedInvitesCount} linked invite${res.deletedInvitesCount === 1 ? '' : 's'}.`
+            );
+            await loadAll(undefined);
+        } catch (err: unknown) {
+            toast.error(getErrorMessage(err, 'Failed to delete draft season'));
         } finally {
             setBusy(false);
         }
@@ -860,6 +917,18 @@ export default function OmsAdmin() {
                                         </div>
                                         {!activeSeason.lockedAt ? (
                                             <div className="flex flex-wrap items-center gap-2">
+                                                {activeSeason.status === 'draft' && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={busy}
+                                                        onClick={() => setConfirmDeleteDraftOpen(true)}
+                                                        className="h-9 border-red-500/40 text-red-300 hover:bg-red-500/10 font-semibold"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                                                        Delete Draft
+                                                    </Button>
+                                                )}
                                                 {activeSeason.flowVersion !== 2 && (
                                                     <Button
                                                         size="sm"
@@ -1043,7 +1112,7 @@ export default function OmsAdmin() {
 
                         {/* Always-visible Evergreeners Member Directory */}
                         <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 space-y-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div className="space-y-1">
                                     <h2 className="text-base font-bold text-white">
                                         Evergreeners Members ({searchResults.length} of {allUsers.length})
@@ -1052,9 +1121,41 @@ export default function OmsAdmin() {
                                         All Evergreeners accounts are loaded below. Filter by name, username, or email to add to the season roster, invite, or promote to admin.
                                     </p>
                                 </div>
-                                {searchingUsers && (
-                                    <span className="text-xs font-medium text-zinc-400">Refreshing...</span>
-                                )}
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {data && data.seasons.length > 0 && (
+                                        <label className="flex items-center gap-2 text-xs text-zinc-400">
+                                            <span className="font-medium whitespace-nowrap">
+                                                Target Season:
+                                            </span>
+                                            <select
+                                                aria-label="Target Season for Invites and Roster"
+                                                value={activeSeason?.id ?? ''}
+                                                onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
+                                                className="h-8 rounded-lg border border-primary/30 bg-black px-2.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                            >
+                                                {data.seasons.map((s) => (
+                                                    <option key={s.id} value={s.id}>
+                                                        {s.name} ({s.status})
+                                                        {s.isClosedTest ? ' [Closed Test]' : ''}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </label>
+                                    )}
+                                    {activeSeason &&
+                                        (activeSeason.lockedAt !== null ||
+                                            activeSeason.status !== 'draft') && (
+                                            <Badge
+                                                variant="outline"
+                                                className="border-amber-500/40 bg-amber-500/10 text-amber-300 text-[11px]"
+                                            >
+                                                Locked — invites won&apos;t attach to a season
+                                            </Badge>
+                                        )}
+                                    {searchingUsers && (
+                                        <span className="text-xs font-medium text-zinc-400">Refreshing...</span>
+                                    )}
+                                </div>
                             </div>
                             <Input
                                 placeholder="Start typing a name, @username, or email..."
@@ -1590,6 +1691,37 @@ export default function OmsAdmin() {
                 </DialogContent>
             </Dialog>
 
+            {/* Confirm Delete Draft Season Dialog */}
+            <Dialog open={confirmDeleteDraftOpen} onOpenChange={setConfirmDeleteDraftOpen}>
+                <DialogContent className="w-[calc(100vw-1.25rem)] max-h-[88dvh] overflow-y-auto bg-black border-red-500/30 text-zinc-100">
+                    <DialogHeader>
+                        <DialogTitle className="text-white">
+                            Delete draft {activeSeason?.name ?? 'season'}?
+                        </DialogTitle>
+                        <DialogDescription className="text-zinc-400">
+                            This permanently deletes {activeSeason?.name ?? 'this draft season'}, its roster rows, saved niches for this season, and any pending or accepted invites linked to it. Only unlocked draft seasons can be deleted.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter className="gap-2 sm:gap-0">
+                        <Button
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteDraftOpen(false)}
+                            className="border-primary/25"
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            disabled={busy}
+                            onClick={() => void handleDeleteDraftSeason()}
+                            className="bg-red-500 text-white hover:bg-red-400 font-semibold"
+                        >
+                            {busy ? 'Deleting...' : `Delete ${activeSeason?.name ?? 'Draft'}`}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
             {/* Confirm Purge Mock Data & Reset Seasons Dialog */}
             <Dialog open={confirmPurgeOpen} onOpenChange={setConfirmPurgeOpen}>
                 <DialogContent className="w-[calc(100vw-1.25rem)] max-h-[88dvh] overflow-y-auto bg-black border-red-500/30 text-zinc-100">
@@ -1863,7 +1995,18 @@ export default function OmsAdmin() {
                                       if (pendingAction.type === 'roster') {
                                           return `Add ${label} to ${activeSeason?.name ?? 'this season'}'s roster?`;
                                       }
-                                      return `Send an OMS invitation email to ${label}?`;
+                                      if (
+                                          activeSeason &&
+                                          !activeSeason.lockedAt &&
+                                          activeSeason.status === 'draft'
+                                      ) {
+                                          return `Send an OMS invitation email to ${label} for ${activeSeason.name}${
+                                              activeSeason.isClosedTest
+                                                  ? ' (Closed Testing — email suppressed, link copied)'
+                                                  : ''
+                                          }?`;
+                                      }
+                                      return `Send a general OMS invitation email to ${label} (not tied to a draft season)?`;
                                   })()
                                 : ''}
                         </DialogDescription>

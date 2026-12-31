@@ -156,7 +156,7 @@ function hashInviteToken(rawToken: string): string {
 }
 
 function getOmsAppBaseUrl(): string {
-    return (process.env.OMS_APP_URL || process.env.FRONTEND_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
+    return (process.env.OMS_APP_URL || 'https://oms.evergreeners.dev').replace(/\/+$/, '');
 }
 
 const { requireAuth, requireAdmin, requireOmsAccess } = createOmsPreHandlers({
@@ -1515,7 +1515,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
         });
 
         const base = getOmsAppBaseUrl();
-        const invitePath = base.includes('oms.') ? '/invite' : '/oms/invite';
+        const invitePath = base.includes('oms.') || base.endsWith('/oms') ? '/invite' : '/oms/invite';
         const inviteUrl = `${base}${invitePath}?token=${rawToken}`;
         let emailSent = !inviteSeasonIsClosedTest;
         if (!inviteSeasonIsClosedTest) {
@@ -1687,7 +1687,7 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
 
         const inviteByUserId = new Map(createdInvites.map((inv) => [inv.userId, inv]));
         const base = getOmsAppBaseUrl();
-        const invitePath = base.includes('oms.') ? '/invite' : '/oms/invite';
+        const invitePath = base.includes('oms.') || base.endsWith('/oms') ? '/invite' : '/oms/invite';
         const invitedByName = admin.name || admin.username || 'An OMS admin';
 
         const sent: Array<{
@@ -3083,6 +3083,81 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
             }
 
             broadcastOmsUpdate('season-test-cleared');
+            return reply.send(result);
+        }
+    );
+
+    instance.delete<{ Params: { id: string } }>(
+        '/api/oms/seasons/:id',
+        { preHandler: requireAdmin },
+        async (req, reply) => {
+            const seasonId = parsePositiveIntId(req.params.id);
+            if (!seasonId) {
+                return reply.code(400).send({ error: 'Invalid season id.' });
+            }
+
+            const result = await db.transaction(async (tx) => {
+                const [season] = await tx
+                    .select()
+                    .from(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.id, seasonId))
+                    .for('update');
+
+                if (!season) {
+                    return { error: 'Season not found.', statusCode: 404 as const };
+                }
+                if (season.lockedAt !== null || season.status !== 'draft') {
+                    return {
+                        error: 'Only unlocked draft seasons can be deleted.',
+                        statusCode: 400 as const,
+                    };
+                }
+
+                await tx
+                    .delete(schema.omsXpEntries)
+                    .where(eq(schema.omsXpEntries.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsOpenSessions)
+                    .where(eq(schema.omsOpenSessions.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsOpenDialogues)
+                    .where(eq(schema.omsOpenDialogues.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsBattles)
+                    .where(eq(schema.omsBattles.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsPairings)
+                    .where(eq(schema.omsPairings.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsEpisodes)
+                    .where(eq(schema.omsEpisodes.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsMemberNiches)
+                    .where(eq(schema.omsMemberNiches.seasonId, seasonId));
+                await tx
+                    .delete(schema.omsMembers)
+                    .where(eq(schema.omsMembers.seasonId, seasonId));
+                const deletedInvites = await tx
+                    .delete(schema.omsInvites)
+                    .where(eq(schema.omsInvites.seasonId, seasonId))
+                    .returning({ id: schema.omsInvites.id });
+                await tx
+                    .delete(schema.omsSeasons)
+                    .where(eq(schema.omsSeasons.id, seasonId));
+
+                return {
+                    ok: true as const,
+                    deletedSeasonId: seasonId,
+                    deletedSeasonName: season.name,
+                    deletedInvitesCount: deletedInvites.length,
+                };
+            });
+
+            if ('error' in result) {
+                return reply.code(result.statusCode ?? 400).send({ error: result.error });
+            }
+
+            broadcastOmsUpdate('season-deleted');
             return reply.send(result);
         }
     );

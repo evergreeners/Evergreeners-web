@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     createOmsNotifier,
+    resolveOmsBaseUrl,
     type OmsNotifiableUser,
 } from './oms-notifications.js';
 import type { NotificationInput } from './notifications.js';
@@ -263,5 +264,26 @@ describe('OMS in-app and email notifications', () => {
             });
         });
         assert.equal(failingLookup.inApp.length, 1);
+    });
+
+    it('resolves OMS URLs to oms.evergreeners.dev by default and prevents doubled /oms/oms paths', () => {
+        const prev = process.env.OMS_APP_URL;
+        delete process.env.OMS_APP_URL;
+        try {
+            const def = resolveOmsBaseUrl();
+            assert.equal(`${def.baseUrl}${def.prefix}/niches`, 'https://oms.evergreeners.dev/niches');
+
+            const doubled = resolveOmsBaseUrl('https://evergreeners.dev/oms/');
+            assert.equal(`${doubled.baseUrl}${doubled.prefix}/niches`, 'https://evergreeners.dev/oms/niches');
+
+            const mainHost = resolveOmsBaseUrl('https://evergreeners.dev');
+            assert.equal(`${mainHost.baseUrl}${mainHost.prefix}/niches`, 'https://evergreeners.dev/oms/niches');
+        } finally {
+            if (prev === undefined) {
+                delete process.env.OMS_APP_URL;
+            } else {
+                process.env.OMS_APP_URL = prev;
+            }
+        }
     });
 });
