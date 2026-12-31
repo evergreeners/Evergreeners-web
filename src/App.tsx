@@ -3,13 +3,15 @@ import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { useSession } from "@/lib/auth-client";
 import { isMainEvergreenersHost, isOmsSubdomainHost } from "./lib/omsSubdomain";
 import { setOmsAuthToken } from "@/lib/omsApi";
 import ScrollToTop from "./components/ScrollToTop";
 import ProtectedRoute from "./components/ProtectedRoute";
 import { PWAInstallPrompt } from "./components/PWAInstallPrompt";
+import { OmsEntryOverlay } from "./components/oms/OmsEntryOverlay";
+import { EvergreenersLoader } from "./components/oms/EvergreenersLoader";
 import { getApiUrl } from "@/lib/api-config";
 import { usePrefetchAppData } from "@/hooks/usePrefetchAppData";
 
@@ -45,6 +47,18 @@ const OmsSeason = lazy(() => import("./pages/OmsSeason"));
 const RouteFallback = () => (
   <div className="min-h-screen bg-black" aria-busy="true" />
 );
+
+const OmsRouteFallback = () => (
+  <div className="min-h-screen bg-black flex items-center justify-center" aria-busy="true">
+    <EvergreenersLoader />
+  </div>
+);
+
+function OmsEntryOverlayGate({ isOmsHost }: { isOmsHost: boolean }) {
+  const { pathname } = useLocation();
+  const isOmsRoute = isOmsHost || pathname === "/oms" || pathname.startsWith("/oms/");
+  return isOmsRoute ? <OmsEntryOverlay /> : null;
+}
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -127,7 +141,8 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
     return (
       <BrowserRouter>
         <ScrollToTop />
-        <Suspense fallback={<RouteFallback />}>
+        <OmsEntryOverlayGate isOmsHost />
+        <Suspense fallback={<OmsRouteFallback />}>
           <Routes>
             <Route path="/" element={<OmsLanding />} />
             <Route path="/season" element={<OmsSeason />} />
@@ -155,7 +170,8 @@ function OmsMainDomainRedirect({ subPath }: { subPath: string }) {
   return (
     <BrowserRouter>
       <ScrollToTop />
-      <Suspense fallback={<RouteFallback />}>
+      <OmsEntryOverlayGate isOmsHost={false} />
+      <Suspense fallback={isOmsContext ? <OmsRouteFallback /> : <RouteFallback />}>
       <Routes>
         <Route path="/" element={session ? <Navigate to="/dashboard" replace /> : <Landing />} />
         <Route path="/login" element={<Login />} />

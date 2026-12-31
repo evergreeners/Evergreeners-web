@@ -31,7 +31,10 @@ const emailShell = (body: string) => `
     @import url('https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&display=swap');
     * { box-sizing: border-box; }
     body { margin: 0; padding: 0; }
+    .oms-logo-dark-only { display: none !important; mso-hide: all; }
     @media (prefers-color-scheme: dark) {
+      .oms-logo-light-only { display: none !important; }
+      .oms-logo-dark-only  { display: inline-block !important; }
       body, .email-bg   { background-color: #0d0d0d !important; }
       .email-card       { background-color: #141414 !important; border-color: #1f1f1f !important; }
       .text-heading     { color: #f5f5f5 !important; }
@@ -2830,6 +2833,26 @@ export async function sendYearWrapEmail(options: YearWrapEmailOptions) {
 
 // ─── OMS (Open Minds Society) Lifecycle Emails ────────────────────────────────
 
+const OMS_PUBLIC_BASE = (process.env.OMS_APP_URL || APP_URL).replace(/\/+$/, '');
+
+function renderOmsEmailLogoHeader(align: 'left' | 'center' = 'left'): string {
+    const lightUrl = `${OMS_PUBLIC_BASE}/images/oms/oms-logo-dark.png`;
+    const darkUrl = `${OMS_PUBLIC_BASE}/images/oms/oms-logo-light.png`;
+    const textAlign = align === 'center' ? 'center' : 'left';
+    return `
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:20px;">
+        <tr>
+          <td align="${textAlign}" style="text-align:${textAlign};">
+            <img src="${lightUrl}" alt="OMS — Open Minds Society" height="36" border="0" class="oms-logo-light-only" style="display:inline-block;height:36px;width:auto;border:0;outline:none;text-decoration:none;" />
+            <img src="${darkUrl}" alt="OMS — Open Minds Society" height="36" border="0" class="oms-logo-dark-only" style="display:none;height:36px;width:auto;border:0;outline:none;text-decoration:none;mso-hide:all;" />
+            <div class="text-muted" style="margin-top:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:10px;font-weight:700;letter-spacing:0.26em;text-transform:uppercase;color:#52525b;">
+              Open Minds Society
+            </div>
+          </td>
+        </tr>
+      </table>`;
+}
+
 function escapeOmsHtml(value: string): string {
     return value
         .replace(/&/g, '&amp;')
@@ -2854,6 +2877,7 @@ interface OmsEmailBaseOptions {
 
 async function sendOmsEmailBase(opts: OmsEmailBaseOptions) {
     const body = `
+      ${renderOmsEmailLogoHeader('left')}
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td style="padding-bottom:12px;">
@@ -2927,27 +2951,32 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="supported-color-schemes" content="light dark" />
   <title>You're invited to Open Minds Society</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap" rel="stylesheet" />
+  <style>
+    .oms-logo-dark-only { display: none !important; mso-hide: all; }
+    @media (prefers-color-scheme: dark) {
+      .oms-logo-light-only { display: none !important; }
+      .oms-logo-dark-only  { display: inline-block !important; }
+      body, .email-bg      { background-color: #0d0d0d !important; color: #f5f5f5 !important; }
+      .email-card          { background-color: #141414 !important; border-color: #242424 !important; }
+      .text-heading        { color: #f5f5f5 !important; }
+      .text-body           { color: #a1a1aa !important; }
+      .text-muted          { color: #a1a1aa !important; }
+      .footer-border       { border-top-color: #242424 !important; }
+    }
+  </style>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;color:#09090b;-webkit-font-smoothing:antialiased;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#ffffff;padding:32px 16px;">
+<body class="email-bg" style="margin:0;padding:0;background-color:#f4f4f5;color:#09090b;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="email-bg" style="background-color:#f4f4f5;padding:32px 16px;">
     <tr>
       <td align="center">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:540px;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e4e7;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="email-card" style="max-width:540px;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e4e4e7;">
           <tr>
             <td style="padding:36px 32px 32px;">
+              ${renderOmsEmailLogoHeader('center')}
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <!-- Handwritten Wordmark -->
-                <tr>
-                  <td align="center" style="padding-bottom:16px;">
-                    <span style="font-family:'Caveat','Segoe Script','Apple Chancery','Brush Script MT',cursive;font-size:34px;font-weight:700;color:#09090b;line-height:1.1;">
-                      Open Minds <span style="color:#10b981;">Society</span>
-                    </span>
-                  </td>
-                </tr>
                 <!-- Pill Badge -->
                 <tr>
                   <td align="center" style="padding-bottom:20px;">
@@ -2959,7 +2988,7 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
                 <!-- Headline -->
                 <tr>
                   <td align="center" style="padding-bottom:12px;">
-                    <h1 style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:26px;font-weight:700;color:#09090b;line-height:1.25;letter-spacing:-0.025em;">
+                    <h1 class="text-heading" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Display','Segoe UI',Helvetica,Arial,sans-serif;font-size:26px;font-weight:700;color:#09090b;line-height:1.25;letter-spacing:-0.025em;">
                       You&apos;re invited, ${firstName}.
                     </h1>
                   </td>
@@ -2967,8 +2996,8 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
                 <!-- Body Copy (No ID badge shown in email) -->
                 <tr>
                   <td align="center" style="padding-bottom:28px;">
-                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#52525b;max-width:410px;">
-                      <strong style="color:#09090b;">${inviter}</strong> invited your Evergreeners account ${seasonLine}. Open your invitation below to link your account and claim your member pass.
+                    <p class="text-body" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.65;color:#52525b;max-width:410px;">
+                      <strong class="text-heading" style="color:#09090b;">${inviter}</strong> invited your Evergreeners account ${seasonLine}. Open your invitation below to link your account and claim your member pass.
                     </p>
                   </td>
                 </tr>
@@ -2988,8 +3017,8 @@ export async function sendOmsInviteEmail(opts: OmsInviteEmailOptions) {
                 </tr>
                 <!-- Footer Note -->
                 <tr>
-                  <td align="center" style="border-top:1px solid #f4f4f5;padding-top:20px;">
-                    <p style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#71717a;line-height:1.5;">
+                  <td align="center" class="footer-border" style="border-top:1px solid #f4f4f5;padding-top:20px;">
+                    <p class="text-muted" style="margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;color:#71717a;line-height:1.5;">
                       Sign in with your existing Evergreeners account &mdash; no separate signup needed.
                     </p>
                   </td>
