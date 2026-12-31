@@ -3913,11 +3913,31 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                     }
                 }
 
-                return { updated };
+                return { updated, isV2: season.flowVersion === 2 };
             });
 
             if ('error' in result) {
                 return reply.code(result.statusCode ?? 400).send({ error: result.error });
+            }
+
+            // Finalize any still-open v2 battle peer voting windows so no peer XP is left uncredited.
+            if (result.isV2) {
+                const pendingPeerBattles = await db
+                    .select({ id: schema.omsBattles.id })
+                    .from(schema.omsBattles)
+                    .where(
+                        and(
+                            eq(schema.omsBattles.seasonId, seasonId),
+                            eq(schema.omsBattles.status, 'completed'),
+                            isNotNull(schema.omsBattles.peerVotingOpensAt),
+                            isNull(schema.omsBattles.peerVotesFinalizedAt)
+                        )
+                    );
+                for (const b of pendingPeerBattles) {
+                    await finalizeBattlePeerVotesById(b.id, { force: true }).catch((err) => {
+                        console.error(`Failed to finalize peer votes for battle ${b.id} on season complete:`, err);
+                    });
+                }
             }
 
             broadcastOmsUpdate('season-completed');
@@ -6391,7 +6411,12 @@ export async function omsSeasonRoutes(instance: FastifyInstance): Promise<void> 
                                 total: sql<number>`COALESCE(SUM(${schema.omsXpEntries.amount}), 0)::int`,
                             })
                             .from(schema.omsXpEntries)
-                            .where(eq(schema.omsXpEntries.userId, userId));
+                            .where(
+                                and(
+                                    eq(schema.omsXpEntries.userId, userId),
+                                    nonOrphanedXpCondition()
+                                )
+                            );
                         return Number(balRow?.total ?? 0);
                     },
                     getUserPendingRedemptionXp: async (userId) => {

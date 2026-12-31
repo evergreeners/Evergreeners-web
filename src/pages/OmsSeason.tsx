@@ -1339,6 +1339,9 @@ export default function OmsSeason() {
                                                     >
                                                         <div className="min-w-0">
                                                             <div className="text-sm font-medium text-white truncate">
+                                                                <span className="font-mono text-xs text-zinc-500 mr-1.5">
+                                                                    #{battle.battleNumber ?? battle.id}
+                                                                </span>
                                                                 {battle.memberA?.displayName} vs {battle.memberB?.displayName}
                                                             </div>
                                                             <div className="text-xs text-zinc-400 truncate">
@@ -2148,7 +2151,7 @@ export default function OmsSeason() {
                                             {selectedBattle.sessionUrl && (
                                                 <div className="flex flex-wrap items-center gap-2 text-xs">
                                                     <a
-                                                        href={selectedBattle.sessionUrl}
+                                                        href={safeHttpUrl(selectedBattle.sessionUrl) ?? '#'}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="text-emerald-400 underline break-all"
@@ -2791,7 +2794,9 @@ export default function OmsSeason() {
                                                 <div className="space-y-2.5">
                                                     {!modalIsJudge && activeSeason?.isClosedTest && isAdmin && (
                                                         <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-                                                            Admin Closed-Test Override — submitting score on behalf of the assigned anonymous judge.
+                                                            {selectedBattle.judgeAssigned
+                                                                ? 'Admin Closed-Test Override — submitting score on behalf of the assigned anonymous judge.'
+                                                                : 'Admin Closed-Test Override — scoring directly as admin (no 3rd judge in this cohort).'}
                                                         </div>
                                                     )}
                                                     <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
