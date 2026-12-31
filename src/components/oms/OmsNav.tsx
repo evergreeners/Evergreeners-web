@@ -52,7 +52,7 @@ export function OmsNav({
     const [logoutOpen, setLogoutOpen] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
 
-    const homeHref = getOmsRoutePath('/oms/season');
+    const landingHref = getOmsRoutePath('/oms');
     const helpHref = getOmsRoutePath('/oms/help');
     const rewardsHref = getOmsRoutePath('/oms/rewards');
     const adminHref = getOmsRoutePath('/oms/admin');
@@ -92,8 +92,6 @@ export function OmsNav({
         if (to === '/oms/season') {
             return (
                 pathname === targetTo ||
-                pathname === '/' ||
-                pathname === '/oms' ||
                 pathname === '/oms/season' ||
                 pathname === '/season'
             );
@@ -111,7 +109,7 @@ export function OmsNav({
             setLogoutOpen(false);
             toast.success('Signed out of Open Minds Society');
             try {
-                window.location.href = homeHref;
+                window.location.href = landingHref;
             } catch {
                 // Safe fallback in test environments where navigation is unimplemented
             }
@@ -122,7 +120,7 @@ export function OmsNav({
         }
     };
 
-    const loginHref = `/login?redirect=${encodeURIComponent(pathname || homeHref)}`;
+    const loginHref = `/login?redirect=${encodeURIComponent(pathname || landingHref)}`;
 
     return (
         <>
@@ -136,7 +134,7 @@ export function OmsNav({
             >
                 {/* Brand */}
                 <Link
-                    to={homeHref}
+                    to={landingHref}
                     style={{ fontFamily: "'Caveat', cursive" }}
                     className={cn(
                         'text-xl sm:text-2xl lg:text-3xl font-bold tracking-wide transition-colors whitespace-nowrap shrink-0',
