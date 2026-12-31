@@ -9,6 +9,24 @@ try {
   console.warn("[PWA] Auto-refresh setup failed:", error);
 }
 
+// Recover cleanly if a stale cached tab requests an old Vite chunk hash after a new deploy
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    const guardKey = `vite_preload_reloaded:${window.location.pathname}`;
+    try {
+      const last = Number(window.sessionStorage.getItem(guardKey) || "0");
+      if (Date.now() - last > 15_000) {
+        window.sessionStorage.setItem(guardKey, String(Date.now()));
+        event.preventDefault();
+        window.location.reload();
+      }
+    } catch {
+      event.preventDefault();
+      window.location.reload();
+    }
+  });
+}
+
 // Hide the initial HTML loader once React has rendered actual content
 const hideInitialLoader = () => {
     const loader = document.getElementById("initial-loader");
