@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { OmsIcon } from '@/components/oms/OmsIcon';
+
+const OmsV2AnnouncementModal = lazy(() =>
+    import('@/components/oms/OmsV2AnnouncementModal').then((m) => ({
+        default: m.OmsV2AnnouncementModal,
+    }))
+);
 import {
     AlertDialog,
     AlertDialogAction,
@@ -56,6 +62,7 @@ export function OmsNav({
     const { data: session, isPending: sessionPending } = useSession();
     const [logoutOpen, setLogoutOpen] = useState(false);
     const [loggingOut, setLoggingOut] = useState(false);
+    const [internalGuideOpen, setInternalGuideOpen] = useState(false);
 
     const landingHref = getOmsRoutePath('/oms');
     const rewardsHref = getOmsRoutePath('/oms/rewards');
@@ -231,20 +238,26 @@ export function OmsNav({
                                     <span>Admin</span>
                                 </Link>
                             )}
-                            {!hideNav && isSignedIn && onOpenGuide && (
+                            {!hideNav && isSignedIn && (
                                 <button
                                     type="button"
-                                    onClick={onOpenGuide}
+                                    onClick={() => {
+                                        if (onOpenGuide) {
+                                            onOpenGuide();
+                                        } else {
+                                            setInternalGuideOpen(true);
+                                        }
+                                    }}
                                     aria-label="Season Guide"
                                     title="Season Guide"
                                     className={cn(
-                                        'inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border transition-colors shrink-0',
+                                        'inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors shrink-0',
                                         isLight
-                                            ? 'border-stone-200 bg-white text-stone-700 hover:border-primary/50 hover:text-stone-950'
-                                            : 'border-white/15 bg-white/[0.04] text-zinc-300 hover:border-primary/50 hover:bg-primary/10 hover:text-primary'
+                                            ? 'text-stone-500 hover:text-stone-950 hover:bg-stone-100'
+                                            : 'text-zinc-400 hover:text-primary hover:bg-white/[0.06]'
                                     )}
                                 >
-                                    <OmsIcon name="info" className="text-[17px]" />
+                                    <OmsIcon name="info" className="text-[20px]" />
                                 </button>
                             )}
                             {!hideNav && isSignedIn && typeof effectiveXp === 'number' && (
@@ -415,6 +428,18 @@ export function OmsNav({
                         </div>
                     </nav>
                 </>
+            )}
+
+            {!onOpenGuide && internalGuideOpen && (
+                <Suspense fallback={null}>
+                    <OmsV2AnnouncementModal
+                        userId={session?.user?.id ?? null}
+                        eligible={false}
+                        isAdmin={effectiveAdmin}
+                        open={internalGuideOpen}
+                        onOpenChange={setInternalGuideOpen}
+                    />
+                </Suspense>
             )}
         </>
     );
