@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ExternalLink, MessageSquare, Users } from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -74,7 +74,7 @@ export function OmsOpenDialoguesPanel({
             <div className="rounded-xl border border-primary/25 bg-black p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1.5">
                     <div className="flex items-center gap-2 text-white font-semibold">
-                        <MessageSquare className="h-4 w-4 text-emerald-400" />
+                        <OmsIcon name="forum" className="text-[18px] text-emerald-400" />
                         <span>Stage 3 — Open Dialogues (No Judge · +100 XP Each)</span>
                     </div>
                     <p className="text-sm text-zinc-400">
@@ -110,7 +110,7 @@ export function OmsOpenDialoguesPanel({
                                 <div className="flex items-start justify-between gap-2.5">
                                     <div className="space-y-1 min-w-0 flex-1">
                                         <div className="inline-flex items-center gap-1.5 text-xs text-zinc-400">
-                                            <Users className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                            <OmsIcon name="group" className="text-[15px] text-emerald-400 shrink-0" />
                                             {d.participants.length === 3 ? 'Trio' : 'Pair'}
                                         </div>
                                         <h4 className="font-semibold text-white break-words leading-snug">
@@ -139,7 +139,7 @@ export function OmsOpenDialoguesPanel({
                                                 rel="noopener noreferrer"
                                                 className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:underline"
                                             >
-                                                <ExternalLink className="h-3.5 w-3.5" />
+                                                <OmsIcon name="open_in_new" className="text-[15px]" />
                                                 Watch / Listen to Dialogue
                                             </a>
                                         )}

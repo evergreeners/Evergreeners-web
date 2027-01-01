@@ -1,13 +1,5 @@
 import { useState } from 'react';
-import {
-    CheckCircle2,
-    Circle,
-    FlaskConical,
-    Rocket,
-    RotateCcw,
-    Sparkles,
-    Trash2,
-} from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -123,7 +115,7 @@ export function OmsClosedTestCard({
             <section className="min-w-0 rounded-2xl border border-primary/25 bg-black p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                        <FlaskConical className="h-4 w-4 text-amber-400" />
+                        <OmsIcon name="science" className="text-[18px] text-amber-400" />
                         <h2 className="text-base font-bold text-white">Closed Testing Mode</h2>
                     </div>
                     <p className="text-sm text-zinc-400">
@@ -137,7 +129,7 @@ export function OmsClosedTestCard({
                         onClick={() => void onToggleClosedTest(true)}
                         className="shrink-0 border-amber-500/40 text-amber-300 hover:bg-amber-500/10 font-semibold"
                     >
-                        <FlaskConical className="h-4 w-4 mr-1.5" />
+                        <OmsIcon name="science" className="text-[17px] mr-1.5" />
                         Enable Closed Testing Mode
                     </Button>
                 ) : (
@@ -172,7 +164,7 @@ export function OmsClosedTestCard({
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2.5">
-                        <FlaskConical className="h-4 w-4 text-amber-400" />
+                        <OmsIcon name="science" className="text-[18px] text-amber-400" />
                         <h2 className="text-base font-bold text-white">
                             Closed Testing Mode Active — {season.name}
                         </h2>
@@ -201,9 +193,9 @@ export function OmsClosedTestCard({
                     >
                         <div className="flex items-center gap-1.5 font-medium">
                             {item.done ? (
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                <OmsIcon name="check_circle" className="text-[15px] text-emerald-400 shrink-0" />
                             ) : (
-                                <Circle className="h-3.5 w-3.5 text-zinc-600 shrink-0" />
+                                <OmsIcon name="radio_button_unchecked" className="text-[15px] text-zinc-600 shrink-0" />
                             )}
                             <span className="truncate">{item.label}</span>
                         </div>
@@ -221,7 +213,7 @@ export function OmsClosedTestCard({
                         onClick={() => void onAutofillNiches()}
                         className="border-amber-500/40 text-amber-200 hover:bg-amber-500/10 font-semibold"
                     >
-                        <Sparkles className="h-3.5 w-3.5 mr-1.5" />
+                        <OmsIcon name="tune" className="text-[15px] mr-1.5" />
                         Auto-Fill Missing Niches
                         {missingNicheCount > 0 ? ` (${missingNicheCount})` : ''}
                     </Button>
@@ -235,7 +227,7 @@ export function OmsClosedTestCard({
                         onClick={() => void onToggleClosedTest(false)}
                         className="border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/10 font-semibold"
                     >
-                        <Rocket className="h-3.5 w-3.5 mr-1.5" />
+                        <OmsIcon name="rocket_launch" className="text-[15px] mr-1.5" />
                         Switch to Live Mode
                     </Button>
                 )}
@@ -250,7 +242,7 @@ export function OmsClosedTestCard({
                     }}
                     className="border-red-500/40 text-red-300 hover:bg-red-500/10 font-semibold"
                 >
-                    <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+                    <OmsIcon name="restart_alt" className="text-[15px] mr-1.5" />
                     Reset Closed Test
                 </Button>
 
@@ -263,7 +255,7 @@ export function OmsClosedTestCard({
                     }}
                     className="bg-emerald-500 text-black hover:bg-emerald-400 font-semibold"
                 >
-                    <Rocket className="h-3.5 w-3.5 mr-1.5" />
+                    <OmsIcon name="rocket_launch" className="text-[15px] mr-1.5" />
                     Wipe Test Data &amp; Launch Live
                 </Button>
 
@@ -274,7 +266,7 @@ export function OmsClosedTestCard({
                     onClick={() => setResetDialogMode('clear')}
                     className="border-red-500/60 bg-red-500/10 text-red-200 hover:bg-red-500/20 font-semibold"
                 >
-                    <Trash2 className="h-3.5 w-3.5 mr-1.5" />
+                    <OmsIcon name="delete" className="text-[15px] mr-1.5" />
                     Clear Closed Testing Environment
                 </Button>
             </div>

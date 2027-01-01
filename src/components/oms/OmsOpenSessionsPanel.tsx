@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, Clock, ExternalLink, Lock, Send } from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -139,7 +139,7 @@ export function OmsOpenSessionsPanel({
         <div className="space-y-6">
             <div className="rounded-xl border border-primary/25 bg-black p-5 space-y-2">
                 <div className="flex items-center gap-2 text-white font-semibold">
-                    <BookOpen className="h-4 w-4 text-emerald-400" />
+                    <OmsIcon name="school" className="text-[18px] text-emerald-400" />
                     <span>Stage 2 — Open Sessions (Anonymous 0–20 XP · 48h Voting)</span>
                 </div>
                 <p className="text-sm text-zinc-400">
@@ -285,7 +285,7 @@ export function OmsOpenSessionsPanel({
                                         rel="noopener noreferrer"
                                         className="inline-flex items-center gap-1.5 text-xs text-emerald-400 hover:underline"
                                     >
-                                        <ExternalLink className="h-3.5 w-3.5" />
+                                        <OmsIcon name="open_in_new" className="text-[15px]" />
                                         Slides / Recording
                                     </a>
                                 )}
@@ -293,7 +293,7 @@ export function OmsOpenSessionsPanel({
                                 {session.status === 'voting' && (
                                     <div className="flex items-center justify-between text-xs text-amber-300">
                                         <span className="inline-flex items-center gap-1.5">
-                                            <Clock className="h-3.5 w-3.5" />
+                                            <OmsIcon name="schedule" className="text-[15px]" />
                                             {formatRemaining(session.votingClosesAt)}
                                         </span>
                                         <span className="text-zinc-400">
@@ -317,7 +317,7 @@ export function OmsOpenSessionsPanel({
 
                                 {session.myVote && (
                                     <div className="rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs text-zinc-300 flex items-center gap-2">
-                                        <Lock className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                        <OmsIcon name="lock" className="text-[15px] text-emerald-400 shrink-0" />
                                         <span>
                                             You gave <strong>{session.myVote.points} XP</strong>{' '}
                                             anonymously (locked &amp; irreversible).
@@ -395,7 +395,7 @@ export function OmsOpenSessionsPanel({
                                             disabled={busyId === session.id}
                                             onClick={() => setConfirmVoteSession(session)}
                                         >
-                                            <Send className="h-3.5 w-3.5 mr-1.5" />
+                                            <OmsIcon name="send" className="text-[15px] mr-1.5" />
                                             {busyId === session.id
                                                 ? 'Submitting...'
                                                 : canAdminClosedTestVote

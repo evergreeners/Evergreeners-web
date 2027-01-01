@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Compass, Lock, Save } from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { omsApi } from '@/lib/omsApi';
@@ -164,7 +164,7 @@ export function OmsNichePickerCard({
             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2.5">
-                        <Compass className="h-4 w-4 text-primary shrink-0" />
+                        <OmsIcon name="explore" className="text-[18px] text-primary shrink-0" />
                         <h2 className="text-lg font-bold text-white">
                             Your Focus &amp; Sub-Niche Priorities
                         </h2>
@@ -181,7 +181,7 @@ export function OmsNichePickerCard({
 
                 {locked ? (
                     <div className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-zinc-400 shrink-0">
-                        <Lock className="h-3.5 w-3.5" />
+                        <OmsIcon name="lock" className="text-[15px]" />
                         Locked for Draw
                     </div>
                 ) : (
@@ -317,7 +317,7 @@ export function OmsNichePickerCard({
                                                             )}
                                                         >
                                                             {checked && (
-                                                                <Check className="h-3 w-3 stroke-[3]" />
+                                                                <OmsIcon name="check" className="text-[14px]" />
                                                             )}
                                                         </span>
                                                         <span className="truncate">{sub.label}</span>
@@ -351,7 +351,7 @@ export function OmsNichePickerCard({
                             onClick={handleSave}
                             className="w-full sm:w-auto font-semibold"
                         >
-                            <Save className="h-4 w-4 mr-1.5" />
+                            <OmsIcon name="save" className="text-[18px] mr-1.5" />
                             {saving
                                 ? 'Saving...'
                                 : `Save Priorities${selected.length > 0 ? ` (${selected.length})` : ''}`}

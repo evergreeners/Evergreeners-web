@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, Award, Gift, History, Mic, RotateCcw, Swords } from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import type { OmsBattleInfo, OmsEpisodeInfo, OmsMyXpResponse, OmsXpEntry } from '@/lib/omsApi';
 import { formatXpAmount, formatXpEntryDate, getXpReasonMeta, sortXpEntries } from '@/lib/omsXp';
 import { Badge } from '@/components/ui/badge';
@@ -39,7 +39,7 @@ function XpEntryRow({ entry, battle, episode, onOpenBattle }: XpEntryRowProps) {
                     onClick={() => onOpenBattle(battle)}
                     className="inline-flex max-w-full items-center gap-1.5 text-left text-xs font-medium text-emerald-400 hover:text-emerald-300 hover:underline transition-colors"
                 >
-                    <Swords className="h-3 w-3 shrink-0" />
+                    <OmsIcon name="swords" className="text-[14px] shrink-0" />
                     <span className="break-words">
                         {label}
                         {battle.topic ? ` · ${battle.topic}` : ''}
@@ -47,14 +47,14 @@ function XpEntryRow({ entry, battle, episode, onOpenBattle }: XpEntryRowProps) {
                 </button>
             ) : (
                 <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-zinc-400">
-                    <Swords className="h-3 w-3 shrink-0 text-zinc-500" />
+                    <OmsIcon name="swords" className="text-[14px] shrink-0 text-zinc-500" />
                     <span className="break-words">{label}</span>
                 </span>
             );
     } else if (entry.episodeId != null) {
         reference = (
             <span className="inline-flex max-w-full items-center gap-1.5 text-xs text-zinc-400">
-                <Mic className="h-3 w-3 shrink-0 text-zinc-500" />
+                <OmsIcon name="mic" className="text-[14px] shrink-0 text-zinc-500" />
                 <span className="break-words">
                     Episode #{entry.episodeId}
                     {episode ? ` · ${episode.title}` : ''}
@@ -67,7 +67,7 @@ function XpEntryRow({ entry, battle, episode, onOpenBattle }: XpEntryRowProps) {
                 to="/oms/rewards"
                 className="inline-flex max-w-full items-center gap-1.5 text-xs font-medium text-emerald-400 hover:text-emerald-300 hover:underline transition-colors"
             >
-                <Gift className="h-3 w-3 shrink-0" />
+                <OmsIcon name="redeem" className="text-[14px] shrink-0" />
                 <span className="break-words">Reward redemption #{entry.redemptionId}</span>
             </Link>
         );
@@ -136,7 +136,7 @@ export function OmsXpHistory({
         >
             <div className="flex flex-col gap-3 border-b border-primary/25 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-start gap-2.5">
-                    <History className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                    <OmsIcon name="history" className="mt-0.5 text-[18px] shrink-0 text-emerald-400" />
                     <div className="min-w-0">
                         <h2 id="oms-xp-history-heading" className="font-semibold text-white">
                             My XP History
@@ -173,7 +173,7 @@ export function OmsXpHistory({
                 </div>
             ) : showError ? (
                 <div className="space-y-3 px-5 py-10 text-center">
-                    <AlertCircle className="mx-auto h-6 w-6 text-amber-400" />
+                    <OmsIcon name="error" className="mx-auto text-[24px] text-amber-400" />
                     <div className="space-y-1">
                         <p className="text-sm font-medium text-zinc-200">
                             Unable to load XP history
@@ -189,13 +189,13 @@ export function OmsXpHistory({
                         onClick={onRetry}
                         className="border-primary/30 bg-black text-zinc-200 hover:bg-zinc-800 hover:text-white"
                     >
-                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                        <OmsIcon name="refresh" className="mr-1.5 text-[16px]" />
                         Retry
                     </Button>
                 </div>
             ) : sortedEntries.length === 0 ? (
                 <div className="space-y-2 px-5 py-10 text-center">
-                    <Award className="mx-auto h-6 w-6 text-zinc-600" />
+                    <OmsIcon name="military_tech" className="mx-auto text-[24px] text-zinc-600" />
                     <p className="text-sm font-medium text-zinc-300">No XP history yet</p>
                     <p className="mx-auto max-w-md text-xs text-zinc-500">
                         Complete or judge a battle, or take part in an episode, to see your XP

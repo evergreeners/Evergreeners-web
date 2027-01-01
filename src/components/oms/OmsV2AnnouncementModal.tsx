@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import {
-    ArrowLeft,
-    ArrowRight,
-    BookOpen,
-    CheckCircle2,
-    MessageSquare,
-    ShieldCheck,
-    Sparkles,
-} from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -57,8 +49,8 @@ export function OmsV2GuideButton({ onClick, className }: OmsV2GuideButtonProps) 
                 className
             )}
         >
-            <Sparkles className="h-3.5 w-3.5" />
-            New Season Guide
+            <OmsIcon name="info" className="text-[16px]" />
+            Season Guide
         </Button>
     );
 }
@@ -178,7 +170,7 @@ export function OmsV2AnnouncementModal({
                     <div className="shrink-0 flex items-center justify-between px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3.5 border-b border-white/10">
                         <div className="flex items-center gap-3">
                             <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
-                                <Sparkles className="h-4 w-4" />
+                                <OmsIcon name="info" className="text-[18px]" />
                             </span>
                             <div>
                                 <div className="text-[11px] font-mono uppercase tracking-[0.2em] text-primary">
@@ -353,7 +345,7 @@ export function OmsV2AnnouncementModal({
                                             </div>
                                         </div>
                                         <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-xs text-zinc-300">
-                                            <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
+                                            <OmsIcon name="check_circle" className="text-[17px] text-primary shrink-0" />
                                             <span>
                                                 <strong className="text-white">Flexible schedule:</strong> Challenger &amp; Host choose their battle day within the Season window.
                                             </span>
@@ -377,7 +369,7 @@ export function OmsV2AnnouncementModal({
                                         <div className="grid gap-4 sm:grid-cols-2">
                                             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-3 transition-colors hover:border-primary/25 hover:bg-primary/[0.04]">
                                                 <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
-                                                    <BookOpen className="h-4 w-4" />
+                                                    <OmsIcon name="school" className="text-[17px]" />
                                                 </div>
                                                 <div className="space-y-1">
                                                     <div className="text-[11px] font-mono uppercase tracking-wider text-primary">
@@ -393,7 +385,7 @@ export function OmsV2AnnouncementModal({
                                             </div>
                                             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-3 transition-colors hover:border-primary/25 hover:bg-primary/[0.04]">
                                                 <div className="inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
-                                                    <MessageSquare className="h-4 w-4" />
+                                                    <OmsIcon name="forum" className="text-[17px]" />
                                                 </div>
                                                 <div className="space-y-1">
                                                     <div className="text-[11px] font-mono uppercase tracking-wider text-primary">
@@ -459,7 +451,7 @@ export function OmsV2AnnouncementModal({
                                             ))}
                                         </div>
                                         <div className="flex items-center gap-2.5 rounded-2xl border border-primary/20 bg-primary/[0.05] px-4 py-3 text-xs text-zinc-200">
-                                            <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
+                                            <OmsIcon name="verified_user" className="text-[17px] text-primary shrink-0" />
                                             <span>
                                                 Judges receive <strong className="text-white">+30 XP × battles judged</strong> in one batch at Season end so identity stays secret. Final prizes are <strong className="text-white">yet to be finalized</strong> by admins.
                                             </span>
@@ -500,7 +492,7 @@ export function OmsV2AnnouncementModal({
                                     onClick={goPrev}
                                     className="h-9 text-muted-foreground hover:text-white"
                                 >
-                                    <ArrowLeft className="h-4 w-4 mr-1" />
+                                    <OmsIcon name="arrow_back" className="text-[17px] mr-1" />
                                     Back
                                 </Button>
                             ) : (
@@ -523,7 +515,7 @@ export function OmsV2AnnouncementModal({
                                     className="h-9 font-semibold px-4"
                                 >
                                     Next Card
-                                    <ArrowRight className="h-4 w-4 ml-1" />
+                                    <OmsIcon name="arrow_forward" className="text-[17px] ml-1" />
                                 </Button>
                             ) : (
                                 <Button
@@ -533,7 +525,7 @@ export function OmsV2AnnouncementModal({
                                     className="h-9 font-semibold px-4"
                                 >
                                     {onPickNiches ? 'Pick My Niches' : `Enter ${labelSeason}`}
-                                    <ArrowRight className="h-4 w-4 ml-1" />
+                                    <OmsIcon name="arrow_forward" className="text-[17px] ml-1" />
                                 </Button>
                             )}
                         </div>

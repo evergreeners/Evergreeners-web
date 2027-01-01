@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Gift, LogIn, LogOut, Shield, Swords, Trophy, User } from 'lucide-react';
 import { toast } from 'sonner';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -32,13 +32,14 @@ interface OmsNavProps {
     isAdmin?: boolean;
     minimal?: boolean;
     hideNav?: boolean;
+    onOpenGuide?: () => void;
 }
 
 const PRIMARY_SECTIONS = [
-    { to: '/oms/season', query: '?tab=workspace', id: 'season', label: 'Season', icon: Swords },
-    { to: '/oms/season', query: '?tab=standings', id: 'leaderboard', label: 'Leaderboard', icon: Trophy },
-    { to: '/oms/rewards', query: '', id: 'rewards', label: 'Swag', icon: Gift },
-    { to: '/oms/profile', query: '', id: 'profile', label: 'Profile', icon: User },
+    { to: '/oms/season', query: '?tab=workspace', id: 'season', label: 'Season', iconName: 'swords' },
+    { to: '/oms/season', query: '?tab=standings', id: 'leaderboard', label: 'Leaderboard', iconName: 'emoji_events' },
+    { to: '/oms/rewards', query: '', id: 'rewards', label: 'Swag', iconName: 'redeem' },
+    { to: '/oms/profile', query: '', id: 'profile', label: 'Profile', iconName: 'person' },
 ] as const;
 
 export function OmsNav({
@@ -48,6 +49,7 @@ export function OmsNav({
     isAdmin,
     minimal = false,
     hideNav = false,
+    onOpenGuide,
 }: OmsNavProps) {
     const { pathname, search } = useLocation();
     const queryClient = useQueryClient();
@@ -83,7 +85,7 @@ export function OmsNav({
     const isSignedIn = Boolean(session?.user);
 
     const desktopNavSections = effectiveAdmin
-        ? [...PRIMARY_SECTIONS, { to: '/oms/admin', query: '', id: 'admin', label: 'Admin', icon: Shield } as const]
+        ? [...PRIMARY_SECTIONS, { to: '/oms/admin', query: '', id: 'admin', label: 'Admin', iconName: 'admin_panel_settings' } as const]
         : PRIMARY_SECTIONS;
 
     const showMobileBottomNav = !minimal && !hideNav && isSignedIn;
@@ -172,7 +174,6 @@ export function OmsNav({
                                 )}
                             >
                                 {desktopNavSections.map((item) => {
-                                    const Icon = item.icon;
                                     const targetTo = `${getOmsRoutePath(item.to)}${item.query}`;
                                     const active = isSectionActive(item);
                                     return (
@@ -192,9 +193,11 @@ export function OmsNav({
                                                     : 'border-transparent text-zinc-400 hover:bg-white/[0.06] hover:text-white'
                                             )}
                                         >
-                                            <Icon
+                                            <OmsIcon
+                                                name={item.iconName}
+                                                filled={active}
                                                 className={cn(
-                                                    'h-3.5 w-3.5 shrink-0',
+                                                    'text-[16px]',
                                                     active && 'text-primary'
                                                 )}
                                             />
@@ -224,9 +227,25 @@ export function OmsNav({
                                             : 'border-white/15 bg-transparent text-zinc-200 hover:border-primary/60 hover:text-white'
                                     )}
                                 >
-                                    <Shield className={cn('h-3.5 w-3.5 shrink-0', isAdminRoute && 'text-primary')} />
+                                    <OmsIcon name="admin_panel_settings" filled={isAdminRoute} className={cn('text-[15px]', isAdminRoute && 'text-primary')} />
                                     <span>Admin</span>
                                 </Link>
+                            )}
+                            {!hideNav && isSignedIn && onOpenGuide && (
+                                <button
+                                    type="button"
+                                    onClick={onOpenGuide}
+                                    aria-label="Season Guide"
+                                    title="Season Guide"
+                                    className={cn(
+                                        'inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full border transition-colors shrink-0',
+                                        isLight
+                                            ? 'border-stone-200 bg-white text-stone-700 hover:border-primary/50 hover:text-stone-950'
+                                            : 'border-white/15 bg-white/[0.04] text-zinc-300 hover:border-primary/50 hover:bg-primary/10 hover:text-primary'
+                                    )}
+                                >
+                                    <OmsIcon name="info" className="text-[17px]" />
+                                </button>
                             )}
                             {!hideNav && isSignedIn && typeof effectiveXp === 'number' && (
                                 <Link
@@ -255,7 +274,7 @@ export function OmsNav({
                                             : 'border-white/10 bg-white/[0.04] text-zinc-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-300'
                                     )}
                                 >
-                                    <LogOut className="h-3.5 w-3.5 shrink-0" />
+                                    <OmsIcon name="logout" className="text-[15px]" />
                                     <span className="hidden sm:inline">Log out</span>
                                 </button>
                             ) : (
@@ -269,7 +288,7 @@ export function OmsNav({
                                                 : 'border-primary/40 bg-primary/15 text-emerald-200 hover:bg-primary/25 hover:text-white'
                                         )}
                                     >
-                                        <LogIn className="h-3.5 w-3.5 shrink-0" />
+                                        <OmsIcon name="login" className="text-[15px]" />
                                         <span>Sign in</span>
                                     </Link>
                                 )
@@ -363,7 +382,6 @@ export function OmsNav({
                             )}
                         >
                             {PRIMARY_SECTIONS.map((item) => {
-                                const Icon = item.icon;
                                 const targetTo = `${getOmsRoutePath(item.to)}${item.query}`;
                                 const active = isSectionActive(item);
                                 return (
@@ -382,9 +400,11 @@ export function OmsNav({
                                                 : 'border-transparent text-zinc-200 hover:text-white'
                                         )}
                                     >
-                                        <Icon
+                                        <OmsIcon
+                                            name={item.iconName}
+                                            filled={active}
                                             className={cn(
-                                                'h-4 w-4 shrink-0',
+                                                'text-[18px]',
                                                 active && 'text-primary'
                                             )}
                                         />

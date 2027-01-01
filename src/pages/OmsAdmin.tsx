@@ -24,7 +24,6 @@ import { OmsPositionPrizesAdmin } from '@/components/oms/OmsPositionPrizesAdmin'
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import {
     OmsV2AnnouncementModal,
-    OmsV2GuideButton,
 } from '@/components/oms/OmsV2AnnouncementModal';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -848,7 +847,11 @@ export default function OmsAdmin() {
     return (
         <div className="font-oms min-h-screen bg-black text-zinc-100 overflow-x-hidden">
             <div className="mx-auto w-full max-w-[1440px] px-3 py-4 sm:px-8 sm:py-8 lg:px-10 space-y-6 sm:space-y-8 pb-28 md:pb-16">
-                <OmsNav xpBalance={currentUser?.xpBalance ?? null} isAdmin={isAdmin} />
+                <OmsNav
+                    xpBalance={currentUser?.xpBalance ?? null}
+                    isAdmin={isAdmin}
+                    onOpenGuide={isAdmin ? () => setGuideOpen(true) : undefined}
+                />
 
                 <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
                     <div className="space-y-1">
@@ -861,7 +864,6 @@ export default function OmsAdmin() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5">
-                        {isAdmin && <OmsV2GuideButton onClick={() => setGuideOpen(true)} />}
                         {data && data.seasons.length > 0 && (
                             <select
                                 aria-label="Select Season"

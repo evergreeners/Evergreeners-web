@@ -1,4 +1,4 @@
-import { ArrowRight, CheckCircle2, Clock, FileText, Flag, Gavel, Swords, Video } from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { Badge } from '@/components/ui/badge';
 import { OmsMemberAvatar } from '@/components/oms/OmsMemberAvatar';
 import type { OmsBattleInfo } from '@/lib/omsApi';
@@ -56,7 +56,7 @@ export function OmsFixturesBoard({
         {
             id: 'needs-action',
             title: 'Topic & Approval',
-            icon: Clock,
+            iconName: 'schedule',
             accent: 'text-amber-300 border-amber-500/30',
             items: needsAction,
             emptyText: 'No battles waiting on topic setup.',
@@ -64,7 +64,7 @@ export function OmsFixturesBoard({
         {
             id: 'ready',
             title: 'Ready to Clash',
-            icon: Swords,
+            iconName: 'swords',
             accent: 'text-sky-300 border-sky-500/30',
             items: readyActive,
             emptyText: 'No approved fixtures pending scores.',
@@ -72,7 +72,7 @@ export function OmsFixturesBoard({
         {
             id: 'finished',
             title: 'Completed & Scored',
-            icon: CheckCircle2,
+            iconName: 'check_circle',
             accent: 'text-emerald-300 border-emerald-500/30',
             items: finished,
             emptyText: 'No completed fixtures yet.',
@@ -131,7 +131,6 @@ export function OmsFixturesBoard({
 
             <div className="grid gap-4 lg:grid-cols-3">
                 {columns.map((col) => {
-                    const ColIcon = col.icon;
                     return (
                         <section
                             key={col.id}
@@ -140,9 +139,10 @@ export function OmsFixturesBoard({
                         >
                             <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
                                 <div className="flex items-center gap-2 min-w-0">
-                                    <ColIcon
+                                    <OmsIcon
+                                        name={col.iconName}
                                         className={cn(
-                                            'h-4 w-4 shrink-0',
+                                            'text-[18px] shrink-0',
                                             col.accent.split(' ')[0]
                                         )}
                                     />
@@ -223,7 +223,7 @@ export function OmsFixturesBoard({
                                                                 <span className="text-xs sm:text-sm font-semibold text-white truncate">
                                                                     {battle.memberA?.displayName ?? 'Member A'}
                                                                 </span>
-                                                                <ArrowRight className="h-3 w-3 text-primary shrink-0" />
+                                                                <OmsIcon name="arrow_forward" className="text-[14px] text-primary shrink-0" />
                                                                 <OmsMemberAvatar
                                                                     name={battle.memberB?.displayName}
                                                                     image={battle.memberB?.image}
@@ -246,9 +246,9 @@ export function OmsFixturesBoard({
                                                         </div>
                                                     </div>
                                                     {battle.status === 'forfeit' ? (
-                                                        <Flag className="h-3.5 w-3.5 text-red-400 shrink-0 mt-0.5" />
+                                                        <OmsIcon name="flag" className="text-[15px] text-red-400 shrink-0 mt-0.5" />
                                                     ) : isJudge ? (
-                                                        <Gavel className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                                                        <OmsIcon name="gavel" className="text-[15px] text-primary shrink-0 mt-0.5" />
                                                     ) : null}
                                                 </div>
 
@@ -264,12 +264,12 @@ export function OmsFixturesBoard({
                                                     >
                                                         {isSubmission ? (
                                                             <>
-                                                                <FileText className="h-2.5 w-2.5" />
+                                                                <OmsIcon name="description" className="text-[12px]" />
                                                                 Submission
                                                             </>
                                                         ) : (
                                                             <>
-                                                                <Video className="h-2.5 w-2.5" />
+                                                                <OmsIcon name="videocam" className="text-[12px]" />
                                                                 Live Session
                                                             </>
                                                         )}

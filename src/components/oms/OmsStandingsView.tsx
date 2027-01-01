@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, Crown, Gavel, Presentation, Search, Swords, Trophy } from 'lucide-react';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -21,13 +21,13 @@ interface OmsStandingsViewProps {
 const MODE_OPTIONS: Array<{
     id: LeaderboardMode;
     label: string;
-    icon: typeof Trophy;
+    iconName: string;
     v2Only?: boolean;
 }> = [
-    { id: 'overall', label: 'Overall XP', icon: Trophy },
-    { id: 'battles', label: 'Battles', icon: Swords },
-    { id: 'sessions', label: 'Sessions & Dialogues', icon: Presentation, v2Only: true },
-    { id: 'judges', label: 'Judges', icon: Gavel },
+    { id: 'overall', label: 'Overall XP', iconName: 'emoji_events' },
+    { id: 'battles', label: 'Battles', iconName: 'swords' },
+    { id: 'sessions', label: 'Sessions & Dialogues', iconName: 'co_present', v2Only: true },
+    { id: 'judges', label: 'Judges', iconName: 'gavel' },
 ];
 
 function getInitials(name: string): string {
@@ -351,9 +351,9 @@ export function OmsStandingsView({
                                         </div>
                                     </div>
                                     {rank === 1 ? (
-                                        <Crown className="h-4 w-4 text-amber-400 shrink-0" />
+                                        <OmsIcon name="workspace_premium" className="text-[18px] text-amber-400 shrink-0" />
                                     ) : (
-                                        <Award className="h-4 w-4 text-zinc-400 shrink-0" />
+                                        <OmsIcon name="military_tech" className="text-[18px] text-zinc-400 shrink-0" />
                                     )}
                                 </div>
 
@@ -471,7 +471,7 @@ export function OmsStandingsView({
                 <div className="flex flex-col gap-3 border-b border-white/10 px-3.5 sm:px-5 py-4">
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div className="flex items-center gap-2">
-                            <Trophy className="h-4 w-4 text-emerald-400 shrink-0" />
+                            <OmsIcon name="emoji_events" className="text-[18px] text-emerald-400 shrink-0" />
                             <h2 className="font-semibold text-white">XP Leaderboard</h2>
                         </div>
 
@@ -482,7 +482,6 @@ export function OmsStandingsView({
                             className="flex flex-wrap items-center gap-1.5"
                         >
                             {availableModes.map((opt) => {
-                                const Icon = opt.icon;
                                 const active = mode === opt.id;
                                 return (
                                     <button
@@ -498,7 +497,7 @@ export function OmsStandingsView({
                                                 : 'border-white/10 text-zinc-400 hover:text-white hover:border-white/25'
                                         )}
                                     >
-                                        <Icon className={cn('h-3.5 w-3.5 shrink-0', active && 'text-primary')} />
+                                        <OmsIcon name={opt.iconName} filled={active} className={cn('text-[15px] shrink-0', active && 'text-primary')} />
                                         <span>{opt.label}</span>
                                     </button>
                                 );
@@ -508,7 +507,7 @@ export function OmsStandingsView({
 
                     {sortedRows.length >= 5 && (
                         <div className="relative max-w-xs">
-                            <Search className="h-3.5 w-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <OmsIcon name="search" className="text-[16px] text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                             <Input
                                 value={memberQuery}
                                 onChange={(e) => setMemberQuery(e.target.value)}

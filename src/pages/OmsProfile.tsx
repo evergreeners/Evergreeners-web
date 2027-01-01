@@ -5,11 +5,11 @@ import { motion } from 'framer-motion';
 import { Check, Compass, Download, IdCard, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import { OmsNav } from '@/components/oms/OmsNav';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { EvergreenersLoader } from '@/components/oms/EvergreenersLoader';
 import { OmsNichePickerCard } from '@/components/oms/OmsNichePickerCard';
 import {
     OmsV2AnnouncementModal,
-    OmsV2GuideButton,
 } from '@/components/oms/OmsV2AnnouncementModal';
 import {
     exportOmsBadgePng,
@@ -153,6 +153,7 @@ export default function OmsProfile() {
                     xpBalance={me?.xpBalance}
                     isAdmin={me?.isAdmin}
                     hideNav={Boolean(user && me && !me.hasAccess)}
+                    onOpenGuide={() => setGuideOpen(true)}
                 />
 
                 {isPending || (user && meQuery.isLoading) ? (
@@ -222,14 +223,14 @@ export default function OmsProfile() {
                                 value="pass"
                                 className="rounded-full text-xs sm:text-sm px-3.5 py-1.5 gap-1.5 border-[1.5px] border-transparent text-zinc-400 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none"
                             >
-                                <IdCard className="h-3.5 w-3.5" />
+                                <OmsIcon name="badge" className="text-[16px]" />
                                 ID Pass
                             </TabsTrigger>
                             <TabsTrigger
                                 value="niches"
                                 className="rounded-full text-xs sm:text-sm px-3.5 py-1.5 gap-1.5 border-[1.5px] border-transparent text-zinc-400 data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none"
                             >
-                                <Compass className="h-3.5 w-3.5" />
+                                <OmsIcon name="explore" className="text-[16px]" />
                                 My Niches
                                 {me.myNiches && me.myNiches.length > 0 && (
                                     <span className="ml-0.5 rounded-full border border-primary/40 px-1.5 py-0.2 text-[10px] font-bold text-primary">
@@ -380,14 +381,11 @@ export default function OmsProfile() {
                                     </motion.button>
                                 </div>
 
-                                <div className="order-1 lg:order-2 lg:col-span-7 w-full min-w-0">
+                                <div className="order-1 lg:order-2 lg:col-span-7 w-full min-w-0 relative z-10 lg:-mt-[96px]">
                                     <OmsMemberPassBadge
                                         user={user}
                                         badgeFrontRef={badgeFrontRef}
                                     />
-                                    <div className="mt-4 flex justify-end">
-                                        <OmsV2GuideButton onClick={() => setGuideOpen(true)} />
-                                    </div>
                                 </div>
                             </div>
                         </TabsContent>

@@ -5,25 +5,14 @@ import { omsKeys, useOmsRealtimeSync } from '@/lib/omsQuery';
 import {
     AlertTriangle,
     ArrowDown,
-    ArrowRight,
-    Award,
     Calendar,
     CheckCircle2,
     ChevronRight,
-    Clock,
-    Crown,
     FileText,
-    Filter,
     Flag,
-    Gavel,
     Lock,
     Mic,
-    Search,
     Shield,
-    Sparkles,
-    Swords,
-    Trophy,
-    Users,
     Video,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -54,7 +43,7 @@ import { OmsStandingsView } from '@/components/oms/OmsStandingsView';
 import { OmsFixturesBoard } from '@/components/oms/OmsFixturesBoard';
 import { OmsMemberAvatar } from '@/components/oms/OmsMemberAvatar';
 import { getClientPrizeBracketForRank } from '@/data/omsRewards';
-import { OmsV2GuideButton } from '@/components/oms/OmsV2AnnouncementModal';
+import { OmsIcon } from '@/components/oms/OmsIcon';
 import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import {
     getCachedOmsSeasonSnapshot,
@@ -741,7 +730,7 @@ export default function OmsSeason() {
                                 {battle.memberA?.displayName ?? 'Member A'}
                             </span>
                         </span>
-                        <ArrowRight className="h-3.5 w-3.5 text-primary/70 shrink-0" />
+                        <OmsIcon name="arrow_forward" className="text-[15px] text-primary/70 shrink-0" />
                         <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
                             <OmsMemberAvatar
                                 userId={battle.memberB?.userId}
@@ -1064,6 +1053,11 @@ export default function OmsSeason() {
                     xpBalance={currentUser?.xpBalance ?? null}
                     isAdmin={isAdmin}
                     hideNav={accessError === 'forbidden' || accessError === 'unauthenticated'}
+                    onOpenGuide={
+                        currentUser || myPendingInvites.length > 0
+                            ? () => setGuideOpen(true)
+                            : undefined
+                    }
                 />
 
                 {/* Season Header (hidden when unauthenticated so zero season info is exposed) */}
@@ -1107,9 +1101,6 @@ export default function OmsSeason() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                            {(currentUser || myPendingInvites.length > 0) && (
-                                <OmsV2GuideButton onClick={() => setGuideOpen(true)} />
-                            )}
                             {data && data.seasons.length > 0 && (
                                 <Select
                                     value={String(activeSeason?.id ?? (data.seasons[0]?.id ?? ''))}
@@ -1170,7 +1161,7 @@ export default function OmsSeason() {
                             </div>
                             <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2.5 py-1 text-[11px] font-semibold text-primary shrink-0">
                                 <span>Pipeline</span>
-                                <ArrowRight className="h-3 w-3" />
+                                <OmsIcon name="arrow_forward" className="text-[14px]" />
                             </span>
                         </button>
 
@@ -1178,7 +1169,7 @@ export default function OmsSeason() {
                             <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span>Roster</span>
-                                    <Users className="h-3.5 w-3.5 text-emerald-400" />
+                                    <OmsIcon name="group" className="text-[16px] text-emerald-400" />
                                 </div>
                                 <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {data?.members.length ?? 0}
@@ -1194,7 +1185,7 @@ export default function OmsSeason() {
                             <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1.5 min-w-0">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
                                     <span className="truncate">Battles Progress</span>
-                                    <Swords className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                    <OmsIcon name="swords" className="text-[16px] text-emerald-400 shrink-0" />
                                 </div>
                                 <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {seasonStats.completedBattles}
@@ -1227,7 +1218,7 @@ export default function OmsSeason() {
                             <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1 min-w-0 overflow-hidden">
                                 <div className="flex items-center justify-between gap-1 text-xs text-zinc-500">
                                     <span className="truncate">Your XP &amp; Rank</span>
-                                    <Award className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                    <OmsIcon name="military_tech" className="text-[16px] text-emerald-400 shrink-0" />
                                 </div>
                                 <div className="text-lg sm:text-2xl font-bold tabular-nums text-white truncate">
                                     {currentUser ? `${currentUser.xpBalance.toLocaleString()} XP` : 'Guest'}
@@ -1242,7 +1233,7 @@ export default function OmsSeason() {
                             <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1 min-w-0 overflow-hidden">
                                 <div className="flex items-center justify-between gap-1 text-xs text-zinc-500">
                                     <span className="truncate">Category Diversity</span>
-                                    <Sparkles className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                    <OmsIcon name="category" className="text-[16px] text-emerald-400 shrink-0" />
                                 </div>
                                 <div className="text-lg sm:text-2xl font-bold tabular-nums text-white">
                                     {seasonStats.myCategoriesCount}
@@ -1452,7 +1443,7 @@ export default function OmsSeason() {
                                     {actionQueue.length > 0 && (
                                         <section className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 space-y-3">
                                             <div className="flex items-center gap-2 text-sm font-semibold text-emerald-300">
-                                                <Clock className="h-4 w-4" />
+                                                <OmsIcon name="schedule" className="text-[17px]" />
                                                 <span>Needs Your Action ({actionQueue.length})</span>
                                             </div>
                                             <div className="grid gap-2 sm:grid-cols-2">
@@ -1486,7 +1477,7 @@ export default function OmsSeason() {
                                     <div className="grid gap-6 lg:grid-cols-2">
                                         <section className="space-y-3">
                                             <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                                                <Swords className="h-4 w-4 text-emerald-400" />
+                                                <OmsIcon name="swords" className="text-[17px] text-emerald-400" />
                                                 Your Battles ({myBattles.length})
                                             </h2>
                                             {myBattles.length === 0 ? (
@@ -1500,7 +1491,7 @@ export default function OmsSeason() {
 
                                         <section className="space-y-3">
                                             <h2 className="text-base font-semibold text-white flex items-center gap-2">
-                                                <Gavel className="h-4 w-4 text-emerald-400" />
+                                                <OmsIcon name="gavel" className="text-[17px] text-emerald-400" />
                                                 Judging Duties ({myJudging.length})
                                             </h2>
                                             {myJudging.length === 0 ? (
@@ -1531,7 +1522,7 @@ export default function OmsSeason() {
                         <TabsContent value="fixtures" className="space-y-4">
                             <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center sm:justify-between">
                                 <div className="relative flex-1 sm:max-w-sm">
-                                    <Search className="h-4 w-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                                    <OmsIcon name="search" className="text-[17px] text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                                     <Input
                                         placeholder="Filter by member, topic, or category..."
                                         value={fixtureSearch}
@@ -1546,7 +1537,7 @@ export default function OmsSeason() {
                                             className="h-9 flex-1 sm:w-[175px] border-white/15 bg-black text-xs text-zinc-200"
                                         >
                                             <div className="flex items-center gap-1.5 truncate">
-                                                <Filter className="h-3.5 w-3.5 text-primary shrink-0" />
+                                                <OmsIcon name="filter_list" className="text-[15px] text-primary shrink-0" />
                                                 <SelectValue placeholder="All Statuses" />
                                             </div>
                                         </SelectTrigger>
@@ -1646,7 +1637,7 @@ export default function OmsSeason() {
                                 <section className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-zinc-950 to-emerald-500/5 p-5 space-y-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <div className="flex items-center gap-2">
-                                            <Crown className="h-5 w-5 text-amber-400" />
+                                            <OmsIcon name="workspace_premium" className="text-[20px] text-amber-400" />
                                             <div>
                                                 <h2 className="font-semibold text-white">
                                                     {activeSeason?.name} Awards Summary
@@ -1670,7 +1661,7 @@ export default function OmsSeason() {
                                         <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-4 space-y-1">
                                             <div className="flex items-center justify-between text-xs font-medium text-amber-300">
                                                 <span>Champion</span>
-                                                <Trophy className="h-4 w-4" />
+                                                <OmsIcon name="emoji_events" className="text-[17px]" />
                                             </div>
                                             <div className="text-lg font-bold text-white truncate">
                                                 {data.awards.champion?.name ?? 'TBD'}
@@ -1686,7 +1677,7 @@ export default function OmsSeason() {
                                         <div className="rounded-lg border border-primary/30 bg-black p-4 space-y-1">
                                             <div className="flex items-center justify-between text-xs font-medium text-zinc-300">
                                                 <span>Runner-up</span>
-                                                <Award className="h-4 w-4 text-zinc-300" />
+                                                <OmsIcon name="military_tech" className="text-[17px] text-zinc-300" />
                                             </div>
                                             <div className="text-lg font-bold text-white truncate">
                                                 {data.awards.runnerUp?.name ?? 'TBD'}
@@ -1702,7 +1693,7 @@ export default function OmsSeason() {
                                         <div className="rounded-lg border border-orange-500/30 bg-orange-500/5 p-4 space-y-1">
                                             <div className="flex items-center justify-between text-xs font-medium text-orange-300">
                                                 <span>Third Place</span>
-                                                <Award className="h-4 w-4 text-orange-300" />
+                                                <OmsIcon name="military_tech" className="text-[17px] text-orange-300" />
                                             </div>
                                             <div className="text-lg font-bold text-white truncate">
                                                 {data.awards.thirdPlace?.name ?? 'TBD'}
@@ -1720,7 +1711,7 @@ export default function OmsSeason() {
                                         <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4 space-y-1">
                                             <div className="flex items-center justify-between text-xs font-medium text-emerald-300">
                                                 <span>Best Judge</span>
-                                                <Gavel className="h-4 w-4" />
+                                                <OmsIcon name="gavel" className="text-[17px]" />
                                             </div>
                                             <div className="text-base font-semibold text-white truncate">
                                                 {activeSeason?.flowVersion === 2
@@ -1830,7 +1821,7 @@ export default function OmsSeason() {
 
                                 <section className="rounded-xl border border-primary/25 bg-black p-5 space-y-3">
                                     <div className="flex items-center gap-2 font-semibold text-white">
-                                        <Sparkles className="h-4 w-4 text-emerald-400" />
+                                        <OmsIcon name="topic" className="text-[18px] text-emerald-400" />
                                         <span>6 Battle Topic Headings</span>
                                     </div>
                                     <p className="text-xs text-zinc-400">
@@ -2028,7 +2019,7 @@ export default function OmsSeason() {
 
                                                 <div className="flex items-center justify-center shrink-0 px-1">
                                                     <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[10px] font-medium text-primary">
-                                                        <ArrowRight className="h-3 w-3" />
+                                                        <OmsIcon name="arrow_forward" className="text-[14px]" />
                                                         Faces
                                                     </span>
                                                 </div>
@@ -2067,7 +2058,7 @@ export default function OmsSeason() {
                                                         onClick={() => openBattleModal(nextBattle)}
                                                         className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-black px-2.5 py-1 text-xs text-zinc-200 hover:border-primary/60 hover:text-white transition-colors min-w-0 max-w-full"
                                                     >
-                                                        <ArrowRight className="h-3 w-3 text-primary shrink-0" />
+                                                        <OmsIcon name="arrow_forward" className="text-[14px] text-primary shrink-0" />
                                                         <OmsMemberAvatar
                                                             userId={nextOpponent.userId}
                                                             displayName={nextOpponent.displayName}
@@ -2115,7 +2106,7 @@ export default function OmsSeason() {
                                                         Battle Format
                                                     </div>
                                                     <div className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
-                                                        <Sparkles className="h-2.5 w-2.5 text-primary shrink-0" />
+                                                        <OmsIcon name="bolt" className="text-[13px] text-primary shrink-0" />
                                                         <span>
                                                             Auto-suggested:{' '}
                                                             <strong className="text-zinc-200">
@@ -3072,7 +3063,7 @@ export default function OmsSeason() {
                                                             }}
                                                             className="bg-emerald-500 text-black hover:bg-emerald-400"
                                                         >
-                                                            <Gavel className="h-3.5 w-3.5 mr-1.5" />
+                                                            <OmsIcon name="gavel" className="text-[15px] mr-1.5" />
                                                             {activeSeason?.flowVersion === 2
                                                                 ? 'Submit Final Winner Score'
                                                                 : myBattleScore
