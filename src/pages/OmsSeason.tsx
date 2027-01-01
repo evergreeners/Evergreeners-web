@@ -1388,7 +1388,10 @@ export default function OmsSeason() {
                         )}
 
                         <TabsContent value="workspace" className="space-y-6">
-                            {activeSeason && activeSeason.flowVersion === 2 && currentUser && (
+                            {activeSeason &&
+                                activeSeason.flowVersion === 2 &&
+                                currentUser &&
+                                (data?.myNiches?.length ?? 0) === 0 && (
                                 <OmsNichePickerCard
                                     seasonId={activeSeason.id}
                                     seasonName={activeSeason.name}
