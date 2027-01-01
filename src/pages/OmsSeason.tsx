@@ -51,6 +51,7 @@ import {
     setCachedOmsSeasonSnapshot,
 } from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
+import { OmsSideQuestsPanel } from '@/components/oms/OmsSideQuestsPanel';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -1396,6 +1397,14 @@ export default function OmsSeason() {
                                         <OmsIcon name="account_tree" className="text-[15px]" />
                                         Season Tree
                                     </TabsTrigger>
+                                    <TabsTrigger
+                                        value="quests"
+                                        className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
+                                    >
+                                        <OmsIcon name="flag" className="text-[15px]" />
+                                        Side Quests
+                                        <Lock className="h-3 w-3 text-amber-400" />
+                                    </TabsTrigger>
                                 </TabsList>
 
                                 {/* Desktop vertical sidebar */}
@@ -1445,6 +1454,13 @@ export default function OmsSeason() {
                                                 label: 'Season Tree',
                                                 icon: 'account_tree',
                                                 badge: null,
+                                                badgeAccent: false,
+                                            },
+                                            {
+                                                id: 'quests',
+                                                label: 'Side Quests',
+                                                icon: 'flag',
+                                                badge: 'Locked',
                                                 badgeAccent: false,
                                             },
                                         ] as const
@@ -1743,6 +1759,10 @@ export default function OmsSeason() {
                                 </TabsContent>
                             </>
                         )}
+
+                        <TabsContent value="quests" className="mt-0 space-y-6">
+                            <OmsSideQuestsPanel />
+                        </TabsContent>
 
                         <TabsContent value="standings" className="mt-0 space-y-6">
                             {isSeasonCompleted && data?.awards && (
