@@ -1333,52 +1333,158 @@ export default function OmsSeason() {
                         />
                     </div>
                 ) : (
-                    <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+                    <Tabs
+                        value={activeTab}
+                        onValueChange={setActiveTab}
+                        className={
+                            activeTab !== 'standings'
+                                ? 'flex flex-col lg:flex-row lg:items-start gap-5 lg:gap-6'
+                                : 'space-y-6'
+                        }
+                    >
                         {activeTab !== 'standings' && (
-                        <TabsList className="bg-black border border-white/15 p-1 h-auto flex w-full overflow-x-auto justify-start sm:inline-flex sm:w-auto gap-1 rounded-full">
-                            <TabsTrigger
-                                value="workspace"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
-                            >
-                                My Workspace
-                                {actionQueue.length > 0 && (
-                                    <span className="ml-1 rounded-full border border-primary/50 px-1.5 py-0.2 text-[10px] font-bold text-primary">
-                                        {actionQueue.length}
-                                    </span>
-                                )}
-                            </TabsTrigger>
-                            <TabsTrigger
-                                value="fixtures"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
-                            >
-                                All Fixtures ({data?.battles.length ?? 0})
-                            </TabsTrigger>
-                            {activeSeason?.flowVersion === 2 && (
-                                <>
+                            <aside className="w-full lg:w-60 xl:w-64 shrink-0 lg:sticky lg:top-6">
+                                {/* Mobile horizontal pill strip */}
+                                <TabsList className="lg:hidden bg-black border border-white/15 p-1 h-auto flex w-full overflow-x-auto justify-start gap-1 rounded-full">
                                     <TabsTrigger
-                                        value="sessions"
-                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
+                                        value="workspace"
+                                        className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                                     >
-                                        Open Sessions
+                                        <OmsIcon name="space_dashboard" className="text-[15px]" />
+                                        My Workspace
+                                        {actionQueue.length > 0 && (
+                                            <span className="ml-0.5 rounded-full border border-primary/50 px-1.5 py-0.2 text-[10px] font-bold text-primary">
+                                                {actionQueue.length}
+                                            </span>
+                                        )}
                                     </TabsTrigger>
                                     <TabsTrigger
-                                        value="dialogues"
-                                        className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
+                                        value="fixtures"
+                                        className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
                                     >
-                                        Open Dialogues
+                                        <OmsIcon name="swords" className="text-[15px]" />
+                                        All Fixtures ({data?.battles.length ?? 0})
                                     </TabsTrigger>
-                                </>
-                            )}
-                            <TabsTrigger
-                                value="tree"
-                                className="shrink-0 whitespace-nowrap text-xs sm:text-sm px-3 py-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
-                            >
-                                Season Tree
-                            </TabsTrigger>
-                        </TabsList>
+                                    {activeSeason?.flowVersion === 2 && (
+                                        <>
+                                            <TabsTrigger
+                                                value="sessions"
+                                                className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
+                                            >
+                                                <OmsIcon name="school" className="text-[15px]" />
+                                                Open Sessions
+                                            </TabsTrigger>
+                                            <TabsTrigger
+                                                value="dialogues"
+                                                className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
+                                            >
+                                                <OmsIcon name="forum" className="text-[15px]" />
+                                                Open Dialogues
+                                            </TabsTrigger>
+                                        </>
+                                    )}
+                                    <TabsTrigger
+                                        value="tree"
+                                        className="shrink-0 whitespace-nowrap text-xs px-3 py-1.5 gap-1.5 data-[state=active]:border-[1.5px] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:text-white data-[state=active]:shadow-none rounded-full"
+                                    >
+                                        <OmsIcon name="account_tree" className="text-[15px]" />
+                                        Season Tree
+                                    </TabsTrigger>
+                                </TabsList>
+
+                                {/* Desktop vertical sidebar */}
+                                <nav
+                                    aria-label="Season Sections"
+                                    className="hidden lg:flex flex-col gap-1 rounded-2xl border border-white/10 bg-zinc-950/70 p-2"
+                                >
+                                    <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                                        Season Views
+                                    </div>
+                                    {(
+                                        [
+                                            {
+                                                id: 'workspace',
+                                                label: 'My Workspace',
+                                                icon: 'space_dashboard',
+                                                badge: actionQueue.length > 0 ? actionQueue.length : null,
+                                                badgeAccent: true,
+                                            },
+                                            {
+                                                id: 'fixtures',
+                                                label: 'All Fixtures',
+                                                icon: 'swords',
+                                                badge: data?.battles.length ?? 0,
+                                                badgeAccent: false,
+                                            },
+                                            ...(activeSeason?.flowVersion === 2
+                                                ? [
+                                                      {
+                                                          id: 'sessions',
+                                                          label: 'Open Sessions',
+                                                          icon: 'school',
+                                                          badge: (data?.openSessions ?? []).length || null,
+                                                          badgeAccent: false,
+                                                      },
+                                                      {
+                                                          id: 'dialogues',
+                                                          label: 'Open Dialogues',
+                                                          icon: 'forum',
+                                                          badge: (data?.openDialogues ?? []).length || null,
+                                                          badgeAccent: false,
+                                                      },
+                                                  ]
+                                                : []),
+                                            {
+                                                id: 'tree',
+                                                label: 'Season Tree',
+                                                icon: 'account_tree',
+                                                badge: null,
+                                                badgeAccent: false,
+                                            },
+                                        ] as const
+                                    ).map((item) => {
+                                        const active = activeTab === item.id;
+                                        return (
+                                            <button
+                                                key={item.id}
+                                                type="button"
+                                                onClick={() => setActiveTab(item.id)}
+                                                className={`w-full flex items-center justify-between gap-2.5 rounded-xl border px-3 py-2.5 text-sm font-semibold text-left transition-all ${
+                                                    active
+                                                        ? 'border-primary/40 bg-primary/10 text-white shadow-sm'
+                                                        : 'border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-white'
+                                                }`}
+                                            >
+                                                <span className="inline-flex items-center gap-2.5 min-w-0">
+                                                    <OmsIcon
+                                                        name={item.icon}
+                                                        filled={active}
+                                                        className={`text-[18px] ${
+                                                            active ? 'text-primary' : 'text-zinc-500'
+                                                        }`}
+                                                    />
+                                                    <span className="truncate">{item.label}</span>
+                                                </span>
+                                                {item.badge !== null && (
+                                                    <span
+                                                        className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums shrink-0 ${
+                                                            item.badgeAccent
+                                                                ? 'border border-primary/40 bg-primary/15 text-primary'
+                                                                : 'bg-white/5 text-zinc-400'
+                                                        }`}
+                                                    >
+                                                        {item.badge}
+                                                    </span>
+                                                )}
+                                            </button>
+                                        );
+                                    })}
+                                </nav>
+                            </aside>
                         )}
 
-                        <TabsContent value="workspace" className="space-y-6">
+                        <div className="min-w-0 flex-1">
+                        <TabsContent value="workspace" className="mt-0 space-y-6">
                             {activeSeason &&
                                 activeSeason.flowVersion === 2 &&
                                 currentUser &&
@@ -1519,7 +1625,7 @@ export default function OmsSeason() {
                             )}
                         </TabsContent>
 
-                        <TabsContent value="fixtures" className="space-y-4">
+                        <TabsContent value="fixtures" className="mt-0 space-y-4">
                             <div className="flex flex-col sm:flex-row gap-2.5 sm:items-center sm:justify-between">
                                 <div className="relative flex-1 sm:max-w-sm">
                                     <OmsIcon name="search" className="text-[17px] text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1592,7 +1698,7 @@ export default function OmsSeason() {
                             )}
                         </TabsContent>
 
-                        <TabsContent value="tree" className="space-y-6">
+                        <TabsContent value="tree" className="mt-0 space-y-6">
                             {data && (
                                 <Suspense fallback={<LazyTabFallback />}>
                                     <OmsSeasonTree
@@ -1605,7 +1711,7 @@ export default function OmsSeason() {
 
                         {activeSeason?.flowVersion === 2 && (
                             <>
-                                <TabsContent value="sessions" className="space-y-6">
+                                <TabsContent value="sessions" className="mt-0 space-y-6">
                                     <Suspense fallback={<LazyTabFallback />}>
                                         <OmsOpenSessionsPanel
                                             seasonId={activeSeason.id}
@@ -1618,7 +1724,7 @@ export default function OmsSeason() {
                                         />
                                     </Suspense>
                                 </TabsContent>
-                                <TabsContent value="dialogues" className="space-y-6">
+                                <TabsContent value="dialogues" className="mt-0 space-y-6">
                                     <Suspense fallback={<LazyTabFallback />}>
                                         <OmsOpenDialoguesPanel
                                             seasonId={activeSeason.id}
@@ -1632,7 +1738,7 @@ export default function OmsSeason() {
                             </>
                         )}
 
-                        <TabsContent value="standings" className="space-y-6">
+                        <TabsContent value="standings" className="mt-0 space-y-6">
                             {isSeasonCompleted && data?.awards && (
                                 <section className="rounded-xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-zinc-950 to-emerald-500/5 p-5 space-y-4">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1840,6 +1946,7 @@ export default function OmsSeason() {
                                 </section>
                             </div>
                         </TabsContent>
+                        </div>
                     </Tabs>
                 )}
             </div>
