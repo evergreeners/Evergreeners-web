@@ -352,6 +352,15 @@ export default function OmsSeason() {
     );
 
     useEffect(() => {
+        if (!sessionPending && !authSession?.user) {
+            setData(null);
+            setXpData(null);
+            setXpLoading(false);
+            setAccessError('unauthenticated');
+            setLoading(false);
+            loadedSeasonKeyRef.current = null;
+            return;
+        }
         if (sessionPending && !canFetchImmediately) return;
         const seasonKey = String(selectedSeasonId ?? 'active');
         const state = queryClient.getQueryState(omsKeys.season(selectedSeasonId));
@@ -373,6 +382,7 @@ export default function OmsSeason() {
         selectedSeasonId,
         sessionPending,
         canFetchImmediately,
+        authSession?.user,
         authSession?.session?.token,
         queryClient,
         data,
@@ -1053,76 +1063,78 @@ export default function OmsSeason() {
                 <OmsNav
                     xpBalance={currentUser?.xpBalance ?? null}
                     isAdmin={isAdmin}
-                    hideNav={accessError === 'forbidden'}
+                    hideNav={accessError === 'forbidden' || accessError === 'unauthenticated'}
                 />
 
-                {/* Season Header */}
-                <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-                            <h1 className="font-serif text-2xl font-bold tracking-tight text-white sm:text-4xl">
-                                {activeSeason ? activeSeason.name : 'Season Hub'}
-                            </h1>
-                            {activeSeason && (
-                                <Badge
-                                    variant="outline"
-                                    className={
-                                        activeSeason.status === 'completed'
-                                            ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
+                {/* Season Header (hidden when unauthenticated so zero season info is exposed) */}
+                {accessError !== 'unauthenticated' && Boolean(currentUser) && (
+                    <header className="flex flex-col gap-4 border-b border-primary/25 pb-6 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+                                <h1 className="font-serif text-2xl font-bold tracking-tight text-white sm:text-4xl">
+                                    {activeSeason ? activeSeason.name : 'Season Hub'}
+                                </h1>
+                                {activeSeason && (
+                                    <Badge
+                                        variant="outline"
+                                        className={
+                                            activeSeason.status === 'completed'
+                                                ? 'border-amber-400/50 bg-amber-400/15 text-amber-300'
+                                                : activeSeason.lockedAt
+                                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                                                : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                                        }
+                                    >
+                                        {activeSeason.status === 'completed'
+                                            ? 'Completed'
                                             : activeSeason.lockedAt
-                                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                            : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                                    }
-                                >
-                                    {activeSeason.status === 'completed'
-                                        ? 'Completed'
-                                        : activeSeason.lockedAt
-                                        ? 'Locked & Drawn'
-                                        : activeSeason.status}
-                                </Badge>
+                                            ? 'Locked & Drawn'
+                                            : activeSeason.status}
+                                    </Badge>
+                                )}
+                                {activeSeason?.isClosedTest && (
+                                    <Badge
+                                        variant="outline"
+                                        className="border-amber-500/50 bg-amber-500/15 text-amber-300"
+                                    >
+                                        Closed Test
+                                    </Badge>
+                                )}
+                            </div>
+                            <p className="text-sm text-zinc-400">
+                                Organized fixtures, judging assignments, XP standings, and season episodes.
+                            </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                            {(currentUser || myPendingInvites.length > 0) && (
+                                <OmsV2GuideButton onClick={() => setGuideOpen(true)} />
                             )}
-                            {activeSeason?.isClosedTest && (
-                                <Badge
-                                    variant="outline"
-                                    className="border-amber-500/50 bg-amber-500/15 text-amber-300"
+                            {data && data.seasons.length > 0 && (
+                                <Select
+                                    value={String(activeSeason?.id ?? (data.seasons[0]?.id ?? ''))}
+                                    onValueChange={(value) => {
+                                        const id = parseInt(value, 10);
+                                        if (!isNaN(id)) setSelectedSeasonId(id);
+                                    }}
                                 >
-                                    Closed Test
-                                </Badge>
+                                    <SelectTrigger className="w-full sm:w-auto h-9 border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40" aria-label="Select season">
+                                        <SelectValue placeholder="Select a season" />
+                                    </SelectTrigger>
+                                    <SelectContent className="bg-black border-primary/25">
+                                        {data.seasons.map((s) => (
+                                            <SelectItem key={s.id} value={String(s.id)}>
+                                                {s.name} ({s.status}){s.isClosedTest ? ' [Closed Test]' : ''}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
                             )}
                         </div>
-                        <p className="text-sm text-zinc-400">
-                            Organized fixtures, judging assignments, XP standings, and season episodes.
-                        </p>
-                    </div>
+                    </header>
+                )}
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        {(currentUser || myPendingInvites.length > 0) && (
-                            <OmsV2GuideButton onClick={() => setGuideOpen(true)} />
-                        )}
-                        {data && data.seasons.length > 0 && (
-                            <Select
-                                value={String(activeSeason?.id ?? (data.seasons[0]?.id ?? ''))}
-                                onValueChange={(value) => {
-                                    const id = parseInt(value, 10);
-                                    if (!isNaN(id)) setSelectedSeasonId(id);
-                                }}
-                            >
-                                <SelectTrigger className="w-full sm:w-auto h-9 border-primary/25 bg-black text-zinc-200 hover:bg-black/70 hover:border-primary/40" aria-label="Select season">
-                                    <SelectValue placeholder="Select a season" />
-                                </SelectTrigger>
-                                <SelectContent className="bg-black border-primary/25">
-                                    {data.seasons.map((s) => (
-                                        <SelectItem key={s.id} value={String(s.id)}>
-                                            {s.name} ({s.status}){s.isClosedTest ? ' [Closed Test]' : ''}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        )}
-                    </div>
-                </header>
-
-                {activeSeason?.isClosedTest && (
+                {accessError !== 'unauthenticated' && Boolean(currentUser) && activeSeason?.isClosedTest && (
                     <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
                         <strong className="font-semibold text-amber-300">Closed Testing Mode:</strong>{' '}
                         This season is hidden from the public leaderboard and non-tester members. Outbound emails are suppressed while testing.
@@ -1245,57 +1257,22 @@ export default function OmsSeason() {
                 {loading && !data ? (
                     <EvergreenersLoader />
                 ) : accessError === 'unauthenticated' ? (
-                    <div className="grid gap-8 lg:grid-cols-12 items-start pt-2">
-                        <div className="lg:col-span-7 space-y-6">
-                            <div className="space-y-3">
-                                <h2 className="font-serif text-3xl sm:text-4xl font-semibold tracking-tight text-white leading-tight">
-                                    A private circle for sharp arguments and honest craft.
-                                </h2>
-                                <p className="text-base text-zinc-300 leading-relaxed max-w-2xl">
-                                    Open Minds Society is a closed learning and challenge circle hosted under Evergreeners. Members compete in judged battles across six disciplines, record end-of-season episodes, and earn carry-over OMS XP.
-                                </p>
-                            </div>
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                {[
-                                    { title: '1. Locked Roster & Draw', desc: 'Admins lock the circle and draw randomized opponents, judges, and topic pickers.' },
-                                    { title: '2. Topic & Preparation', desc: 'Topic pickers propose a question across six disciplines for judge approval.' },
-                                    { title: '3. Independent Judging', desc: 'Two non-participating judges score each challenger out of 100 with feedback.' },
-                                    { title: '4. Finale & Swag XP', desc: 'Pairs record end-of-season episodes and redeem carry-over XP for OMS swag.' },
-                                ].map((step) => (
-                                    <div key={step.title} className="rounded-xl border border-primary/25 bg-black p-4 space-y-1">
-                                        <div className="text-sm font-bold text-white">{step.title}</div>
-                                        <p className="text-xs text-zinc-400 leading-relaxed">{step.desc}</p>
-                                    </div>
-                                ))}
-                            </div>
+                    <div className="mt-10 mx-auto max-w-md rounded-2xl border border-primary/25 bg-black p-8 sm:p-10 text-center space-y-5">
+                        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-primary/30 bg-primary/10">
+                            <Lock className="h-6 w-6 text-primary" />
                         </div>
-
-                        <div className="lg:col-span-5 rounded-2xl border border-primary/25 bg-black p-7 space-y-5">
-                            <div className="flex items-center gap-3">
-                                <div className="h-10 w-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center">
-                                    <Lock className="h-5 w-5 text-primary" />
-                                </div>
-                                <div>
-                                    <h3 className="text-lg font-bold text-white">Member Sign In</h3>
-                                    <p className="text-xs text-zinc-400">Use your existing Evergreeners account</p>
-                                </div>
-                            </div>
-                            <p className="text-sm text-zinc-300 leading-relaxed">
-                                There is no separate OMS signup. Sign in with your Evergreeners account to view your fixtures, judge assigned battles, or accept an email invitation.
+                        <div className="space-y-2">
+                            <h1 className="text-2xl font-bold text-white">Sign in required</h1>
+                            <p className="text-sm text-zinc-400">
+                                Sign in with your Evergreeners account to continue.
                             </p>
-                            <div className="flex flex-wrap items-center gap-3">
-                                <Link to={`/login?redirect=${encodeURIComponent('/oms')}`}>
-                                    <Button className="font-semibold">
-                                        Sign In with Evergreeners
-                                    </Button>
-                                </Link>
-                                <Link to={getOmsRoutePath('/oms')}>
-                                    <Button variant="outline" className="border-primary/25 font-semibold">
-                                        About OMS
-                                    </Button>
-                                </Link>
-                            </div>
                         </div>
+                        <Link
+                            to={`/login?redirect=${encodeURIComponent('/oms/season')}`}
+                            className="inline-block"
+                        >
+                            <Button className="font-semibold">Sign In</Button>
+                        </Link>
                     </div>
                 ) : accessError === 'forbidden' ? (
                     <div className="space-y-6">
@@ -1355,12 +1332,6 @@ export default function OmsSeason() {
                     </div>
                 ) : !canViewFullSeason ? (
                     <div className="space-y-5">
-                        <div className="rounded-xl border border-primary/25 bg-zinc-950/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-300">
-                            <span>
-                                <strong className="text-white">Spectator View:</strong>{' '}
-                                You are not enrolled in {activeSeason?.name ?? 'this season'}. Only the public leaderboard is shown; challenges and workspaces are private to season members.
-                            </span>
-                        </div>
                         <OmsStandingsView
                             leaderboard={data?.leaderboard ?? []}
                             flowVersion={activeSeason?.flowVersion ?? 2}

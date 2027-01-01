@@ -519,26 +519,19 @@ export function OmsStandingsView({
                         </div>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-                        <span>
-                            {flowVersion === 2
-                                ? 'Battles: +100 winner-takes-all · Open Session: 0–20/member (48h) · Dialogue: +100 each · Judge bonus paid at Season end'
-                                : 'Finish +40 · Win +100 · Judge +30 · Episode +50 · totals carry over'}
-                        </span>
-                        {flowVersion === 2 && (
-                            <span className="inline-flex flex-wrap items-center gap-3 text-[11px]">
-                                <span className="inline-flex items-center gap-1">
-                                    <span className="h-2 w-2 rounded-full bg-emerald-400" /> Battles
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                    <span className="h-2 w-2 rounded-full bg-sky-400" /> Session
-                                </span>
-                                <span className="inline-flex items-center gap-1">
-                                    <span className="h-2 w-2 rounded-full bg-amber-400" /> Dialogue
-                                </span>
+                    {flowVersion === 2 && (
+                        <div className="flex flex-wrap items-center justify-end gap-3 text-[11px] text-zinc-500">
+                            <span className="inline-flex items-center gap-1">
+                                <span className="h-2 w-2 rounded-full bg-emerald-400" /> Battles
                             </span>
-                        )}
-                    </div>
+                            <span className="inline-flex items-center gap-1">
+                                <span className="h-2 w-2 rounded-full bg-sky-400" /> Session
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                                <span className="h-2 w-2 rounded-full bg-amber-400" /> Dialogue
+                            </span>
+                        </div>
+                    )}
                 </div>
 
                 {prizesFinalized === false && (
