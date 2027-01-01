@@ -50,6 +50,7 @@ import {
 import { getFocusLabel, getMatchTierLabel, getSubNicheLabel } from '@/lib/omsNiches';
 import { getOmsHolidayEnabled, setOmsHolidayEnabled } from '@/lib/omsHoliday';
 import { getMemberInviteStatusMap } from '@/lib/omsInviteStatus';
+import { buildSeasonRosterEntries, type OmsRosterEntry } from '@/lib/omsRoster';
 import { setCachedOmsIdentity } from '@/lib/omsSessionCache';
 import { getOmsRoutePath } from '@/lib/omsSubdomain';
 
@@ -281,6 +282,31 @@ export default function OmsAdmin() {
         () => getMemberInviteStatusMap(omsInvites),
         [omsInvites]
     );
+
+    const seasonRoster = useMemo(() => {
+        if (!activeSeason) {
+            return {
+                entries: [] as OmsRosterEntry[],
+                counts: {
+                    total: 0,
+                    enrolled: 0,
+                    ready: 0,
+                    needsNiches: 0,
+                    pending: 0,
+                    expired: 0,
+                    acceptedNotEnrolled: 0,
+                    revoked: 0,
+                },
+            };
+        }
+        return buildSeasonRosterEntries({
+            seasonId: activeSeason.id,
+            flowVersion: activeSeason.flowVersion,
+            members: data?.members ?? [],
+            invites: omsInvites,
+            memberNichesByUserId: data?.memberNichesByUserId,
+        });
+    }, [activeSeason, data?.members, data?.memberNichesByUserId, omsInvites]);
 
     const selectedInviteSet = useMemo(
         () => new Set(selectedInviteUserIds),
@@ -999,7 +1025,15 @@ export default function OmsAdmin() {
                                             <h2 className="text-base font-bold text-white">
                                                 {activeSeason.name} Roster (
                                                 {activeSeason.flowVersion === 2
-                                                    ? `${data?.members.length ?? 0} members`
+                                                    ? `${seasonRoster.counts.enrolled} enrolled${
+                                                          seasonRoster.counts.pending > 0
+                                                              ? ` · ${seasonRoster.counts.pending} pending`
+                                                              : ''
+                                                      }${
+                                                          seasonRoster.counts.acceptedNotEnrolled > 0
+                                                              ? ` · ${seasonRoster.counts.acceptedNotEnrolled} accepted`
+                                                              : ''
+                                                      }`
                                                     : `${data?.members.length ?? 0}/11`}
                                                 )
                                             </h2>
@@ -1094,42 +1128,248 @@ export default function OmsAdmin() {
                                         )}
                                     </div>
 
+                                    {seasonRoster.entries.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                            {activeSeason.flowVersion === 2 && seasonRoster.counts.ready > 0 && (
+                                                <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300">
+                                                    Ready: {seasonRoster.counts.ready}
+                                                </Badge>
+                                            )}
+                                            {activeSeason.flowVersion === 2 && seasonRoster.counts.needsNiches > 0 && (
+                                                <Badge variant="outline" className="border-amber-500/40 bg-amber-500/10 text-amber-300">
+                                                    Needs Niches: {seasonRoster.counts.needsNiches}
+                                                </Badge>
+                                            )}
+                                            {seasonRoster.counts.pending > 0 && (
+                                                <Badge variant="outline" className="border-sky-500/40 bg-sky-500/10 text-sky-300">
+                                                    Invite Pending: {seasonRoster.counts.pending}
+                                                </Badge>
+                                            )}
+                                            {seasonRoster.counts.acceptedNotEnrolled > 0 && (
+                                                <Badge variant="outline" className="border-violet-500/40 bg-violet-500/10 text-violet-300">
+                                                    Accepted (Not Enrolled): {seasonRoster.counts.acceptedNotEnrolled}
+                                                </Badge>
+                                            )}
+                                            {seasonRoster.counts.expired > 0 && (
+                                                <Badge variant="outline" className="border-orange-500/40 bg-orange-500/10 text-orange-300">
+                                                    Expired: {seasonRoster.counts.expired}
+                                                </Badge>
+                                            )}
+                                            {seasonRoster.counts.revoked > 0 && (
+                                                <Badge variant="outline" className="border-red-500/30 bg-red-500/10 text-red-300">
+                                                    Revoked: {seasonRoster.counts.revoked}
+                                                </Badge>
+                                            )}
+                                        </div>
+                                    )}
+
                                     {activeSeason.flowVersion === 2 ? (
-                                        (data?.members.length ?? 0) === 0 ? (
+                                        seasonRoster.entries.length === 0 ? (
                                             <p className="text-sm text-zinc-500">
-                                                No members enrolled yet. Click &ldquo;Add Members&rdquo; to build a dynamic roster of any size.
+                                                No members enrolled or invited yet. Click &ldquo;Add Members&rdquo; or send invites below to build a dynamic roster of any size.
                                             </p>
                                         ) : (
                                             <div className="grid gap-2.5 sm:grid-cols-2">
-                                                {(data?.members ?? []).map((m, idx) => {
-                                                    const niches =
-                                                        data?.memberNichesByUserId?.[m.userId] ?? [];
+                                                {seasonRoster.entries.map((entry, idx) => {
+                                                    const isEnrolled =
+                                                        entry.situation === 'ready' ||
+                                                        entry.situation === 'needs_niches' ||
+                                                        entry.situation === 'enrolled';
+                                                    const invitedDateLabel = entry.invitedAt
+                                                        ? new Date(entry.invitedAt).toLocaleDateString()
+                                                        : null;
+                                                    const expiredDateLabel = entry.expiresAt
+                                                        ? new Date(entry.expiresAt).toLocaleDateString()
+                                                        : null;
+                                                    const badgeConfig =
+                                                        entry.situation === 'ready'
+                                                            ? {
+                                                                  label: 'Ready',
+                                                                  cls: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300',
+                                                                  detail: `${entry.nichesCount} niche${entry.nichesCount === 1 ? '' : 's'}${entry.primarySubNicheId ? ` · #1 ${getSubNicheLabel(entry.primarySubNicheId)}` : ''}`,
+                                                                  detailCls: 'text-emerald-400',
+                                                                  cardCls: 'border-primary/25 bg-black',
+                                                              }
+                                                            : entry.situation === 'needs_niches'
+                                                            ? {
+                                                                  label: 'Needs Niches',
+                                                                  cls: 'border-amber-500/40 bg-amber-500/10 text-amber-300',
+                                                                  detail: "Enrolled · hasn't picked niches yet",
+                                                                  detailCls: 'text-amber-400',
+                                                                  cardCls: 'border-amber-500/30 bg-black',
+                                                              }
+                                                            : entry.situation === 'invite_pending'
+                                                            ? {
+                                                                  label: 'Invite Pending',
+                                                                  cls: 'border-sky-500/40 bg-sky-500/10 text-sky-300',
+                                                                  detail: `${invitedDateLabel ? `Invited ${invitedDateLabel} · ` : ''}awaiting acceptance`,
+                                                                  detailCls: 'text-sky-300/90',
+                                                                  cardCls: 'border-dashed border-sky-500/35 bg-sky-500/[0.03]',
+                                                              }
+                                                            : entry.situation === 'accepted_not_enrolled'
+                                                            ? {
+                                                                  label: 'Accepted',
+                                                                  cls: 'border-violet-500/40 bg-violet-500/10 text-violet-300',
+                                                                  detail: 'Accepted invite · not yet in roster',
+                                                                  detailCls: 'text-violet-300/90',
+                                                                  cardCls: 'border-dashed border-violet-500/35 bg-violet-500/[0.03]',
+                                                              }
+                                                            : entry.situation === 'invite_expired'
+                                                            ? {
+                                                                  label: 'Invite Expired',
+                                                                  cls: 'border-orange-500/40 bg-orange-500/10 text-orange-300',
+                                                                  detail: `${expiredDateLabel ? `Expired ${expiredDateLabel} · ` : ''}resend invite`,
+                                                                  detailCls: 'text-orange-300/90',
+                                                                  cardCls: 'border-dashed border-orange-500/35 bg-orange-500/[0.03]',
+                                                              }
+                                                            : {
+                                                                  label: 'Revoked',
+                                                                  cls: 'border-red-500/30 bg-red-500/10 text-red-300',
+                                                                  detail: 'Invite revoked',
+                                                                  detailCls: 'text-zinc-500',
+                                                                  cardCls: 'border-dashed border-white/15 bg-black opacity-80',
+                                                              };
+                                                    const actionUser = {
+                                                        id: entry.userId,
+                                                        name: entry.displayName,
+                                                        email: entry.email ?? undefined,
+                                                        username: entry.username,
+                                                    };
                                                     return (
                                                         <div
-                                                            key={m.id}
-                                                            className="min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-black px-3.5 py-2.5 text-sm text-zinc-100 font-medium"
+                                                            key={`${isEnrolled ? 'm' : 'i'}-${entry.userId}`}
+                                                            className={`min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm text-zinc-100 font-medium ${badgeConfig.cardCls}`}
                                                         >
-                                                            <div className="min-w-0 flex-1">
-                                                                <span className="truncate block">
-                                                                    <span className="text-zinc-500 mr-2 font-semibold">
-                                                                        {idx + 1}.
+                                                            <div className="min-w-0 flex-1 space-y-0.5">
+                                                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                                                    <span className="truncate">
+                                                                        <span className="text-zinc-500 mr-2 font-semibold">
+                                                                            {idx + 1}.
+                                                                        </span>
+                                                                        {entry.displayName}
+                                                                        {entry.username
+                                                                            ? ` (@${entry.username})`
+                                                                            : entry.email
+                                                                            ? ` (${entry.email})`
+                                                                            : ''}
                                                                     </span>
-                                                                    {m.displayName}
-                                                                    {m.username ? ` (@${m.username})` : ''}
-                                                                </span>
+                                                                    <Badge
+                                                                        variant="outline"
+                                                                        className={`text-[10px] px-1.5 py-0 shrink-0 ${badgeConfig.cls}`}
+                                                                    >
+                                                                        {badgeConfig.label}
+                                                                    </Badge>
+                                                                </div>
                                                                 <span
-                                                                    className={`block truncate text-[11px] font-medium ${
-                                                                        niches.length > 0
-                                                                            ? 'text-emerald-400'
-                                                                            : 'text-amber-400'
-                                                                    }`}
+                                                                    className={`block truncate text-[11px] font-medium ${badgeConfig.detailCls}`}
                                                                 >
-                                                                    {niches.length > 0
-                                                                        ? `${niches.length} niche${niches.length === 1 ? '' : 's'} · #1 ${getSubNicheLabel(niches[0].subNicheId)}`
-                                                                        : 'No niches selected yet'}
+                                                                    {badgeConfig.detail}
                                                                 </span>
                                                             </div>
                                                             {!activeSeason.lockedAt && (
+                                                                <div className="flex items-center gap-1 shrink-0">
+                                                                    {isEnrolled ? (
+                                                                        <Button
+                                                                            size="icon"
+                                                                            variant="ghost"
+                                                                            disabled={busy}
+                                                                            aria-label={`Remove ${entry.displayName} from roster`}
+                                                                            onClick={() => handleRemoveMember(entry.userId)}
+                                                                            className="h-7 w-7 text-red-400 hover:text-red-300 shrink-0"
+                                                                        >
+                                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                                        </Button>
+                                                                    ) : entry.situation === 'invite_pending' ? (
+                                                                        <>
+                                                                            <Button
+                                                                                size="sm"
+                                                                                variant="ghost"
+                                                                                disabled={busy}
+                                                                                onClick={() =>
+                                                                                    setPendingAction({
+                                                                                        type: 'roster',
+                                                                                        user: actionUser,
+                                                                                    })
+                                                                                }
+                                                                                className="h-7 px-2 text-[11px] text-primary font-semibold"
+                                                                            >
+                                                                                + Roster
+                                                                            </Button>
+                                                                            {entry.inviteId && (
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    disabled={busy}
+                                                                                    onClick={() =>
+                                                                                        handleRevokeInvite(entry.inviteId!)
+                                                                                    }
+                                                                                    className="h-7 px-2 text-[11px] text-red-400 hover:text-red-300 font-semibold"
+                                                                                >
+                                                                                    Revoke
+                                                                                </Button>
+                                                                            )}
+                                                                        </>
+                                                                    ) : entry.situation === 'accepted_not_enrolled' ? (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            disabled={busy}
+                                                                            onClick={() =>
+                                                                                setPendingAction({
+                                                                                    type: 'roster',
+                                                                                    user: actionUser,
+                                                                                })
+                                                                            }
+                                                                            className="h-7 px-2 text-[11px] text-primary font-semibold"
+                                                                        >
+                                                                            + Roster
+                                                                        </Button>
+                                                                    ) : (
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            disabled={busy}
+                                                                            onClick={() =>
+                                                                                setPendingAction({
+                                                                                    type: 'invite',
+                                                                                    user: actionUser,
+                                                                                })
+                                                                            }
+                                                                            className="h-7 px-2 text-[11px] text-sky-300 hover:text-sky-200 font-semibold"
+                                                                        >
+                                                                            Re-invite
+                                                                        </Button>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        )
+                                    ) : (
+                                        <div className="space-y-4">
+                                            <div className="grid gap-2.5 sm:grid-cols-2">
+                                                {Array.from({ length: 11 }, (_, idx) => {
+                                                    const m = data?.members[idx];
+                                                    return (
+                                                        <div
+                                                            key={m ? m.id : `empty-${idx}`}
+                                                            className={`min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${
+                                                                m
+                                                                    ? 'border-primary/25 bg-black text-zinc-100 font-medium'
+                                                                    : 'border-dashed border-primary/20 text-zinc-600'
+                                                            }`}
+                                                        >
+                                                            <span className="truncate min-w-0 flex-1">
+                                                                <span className="text-zinc-500 mr-2 font-semibold">
+                                                                    {idx + 1}.
+                                                                </span>
+                                                                {m
+                                                                    ? `${m.displayName}${m.username ? ` (@${m.username})` : ''}`
+                                                                    : 'Empty slot'}
+                                                            </span>
+                                                            {m && !activeSeason.lockedAt && (
                                                                 <Button
                                                                     size="icon"
                                                                     variant="ghost"
@@ -1144,42 +1384,86 @@ export default function OmsAdmin() {
                                                     );
                                                 })}
                                             </div>
-                                        )
-                                    ) : (
-                                        <div className="grid gap-2.5 sm:grid-cols-2">
-                                            {Array.from({ length: 11 }, (_, idx) => {
-                                                const m = data?.members[idx];
-                                                return (
-                                                    <div
-                                                        key={m ? m.id : `empty-${idx}`}
-                                                        className={`min-w-0 overflow-hidden flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${
-                                                            m
-                                                                ? 'border-primary/25 bg-black text-zinc-100 font-medium'
-                                                                : 'border-dashed border-primary/20 text-zinc-600'
-                                                        }`}
-                                                    >
-                                                        <span className="truncate min-w-0 flex-1">
-                                                            <span className="text-zinc-500 mr-2 font-semibold">
-                                                                {idx + 1}.
-                                                            </span>
-                                                            {m
-                                                                ? `${m.displayName}${m.username ? ` (@${m.username})` : ''}`
-                                                                : 'Empty slot'}
-                                                        </span>
-                                                        {m && !activeSeason.lockedAt && (
-                                                            <Button
-                                                                size="icon"
-                                                                variant="ghost"
-                                                                disabled={busy}
-                                                                onClick={() => handleRemoveMember(m.userId)}
-                                                                className="h-7 w-7 text-red-400 hover:text-red-300 shrink-0"
-                                                            >
-                                                                <Trash2 className="h-3.5 w-3.5" />
-                                                            </Button>
-                                                        )}
+                                            {seasonRoster.entries.some(
+                                                (e) => e.situation !== 'enrolled'
+                                            ) && (
+                                                <div className="space-y-2 border-t border-white/10 pt-3">
+                                                    <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                                                        Invited (Not Yet Enrolled)
                                                     </div>
-                                                );
-                                            })}
+                                                    <div className="grid gap-2 sm:grid-cols-2">
+                                                        {seasonRoster.entries
+                                                            .filter((e) => e.situation !== 'enrolled')
+                                                            .map((entry) => {
+                                                                const actionUser = {
+                                                                    id: entry.userId,
+                                                                    name: entry.displayName,
+                                                                    email: entry.email ?? undefined,
+                                                                    username: entry.username,
+                                                                };
+                                                                const label =
+                                                                    entry.situation === 'invite_pending'
+                                                                        ? 'Invite Pending'
+                                                                        : entry.situation === 'accepted_not_enrolled'
+                                                                        ? 'Accepted'
+                                                                        : entry.situation === 'invite_expired'
+                                                                        ? 'Expired'
+                                                                        : 'Revoked';
+                                                                return (
+                                                                    <div
+                                                                        key={`v1-inv-${entry.userId}`}
+                                                                        className="min-w-0 flex items-center justify-between gap-2 rounded-xl border border-dashed border-sky-500/30 bg-sky-500/[0.03] px-3.5 py-2 text-xs"
+                                                                    >
+                                                                        <div className="min-w-0 flex-1">
+                                                                            <div className="truncate font-semibold text-white">
+                                                                                {entry.displayName}
+                                                                            </div>
+                                                                            <div className="text-[11px] text-zinc-400">
+                                                                                {label}
+                                                                            </div>
+                                                                        </div>
+                                                                        {!activeSeason.lockedAt && (
+                                                                            <div className="flex items-center gap-1 shrink-0">
+                                                                                {entry.situation === 'invite_pending' ||
+                                                                                entry.situation === 'accepted_not_enrolled' ? (
+                                                                                    <Button
+                                                                                        size="sm"
+                                                                                        variant="ghost"
+                                                                                        disabled={busy}
+                                                                                        onClick={() =>
+                                                                                            setPendingAction({
+                                                                                                type: 'roster',
+                                                                                                user: actionUser,
+                                                                                            })
+                                                                                        }
+                                                                                        className="h-7 px-2 text-[11px] text-primary font-semibold"
+                                                                                    >
+                                                                                        + Roster
+                                                                                    </Button>
+                                                                                ) : (
+                                                                                    <Button
+                                                                                        size="sm"
+                                                                                        variant="ghost"
+                                                                                        disabled={busy}
+                                                                                        onClick={() =>
+                                                                                            setPendingAction({
+                                                                                                type: 'invite',
+                                                                                                user: actionUser,
+                                                                                            })
+                                                                                        }
+                                                                                        className="h-7 px-2 text-[11px] text-sky-300 font-semibold"
+                                                                                    >
+                                                                                        Re-invite
+                                                                                    </Button>
+                                                                                )}
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                );
+                                                            })}
+                                                    </div>
+                                                </div>
+                                            )}
                                         </div>
                                     )}
                                 </section>
