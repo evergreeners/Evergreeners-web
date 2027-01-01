@@ -1101,6 +1101,31 @@ export default function OmsSeason() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
+                            {activeSeason && canViewFullSeason && (
+                                <button
+                                    type="button"
+                                    onClick={() => setStageModalOpen(true)}
+                                    className="inline-flex h-9 items-center gap-2 rounded-full border border-primary/35 bg-primary/10 px-3 text-xs font-semibold text-white hover:border-primary hover:bg-primary/20 transition-colors"
+                                >
+                                    <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-primary text-black text-[10px] font-bold tabular-nums shrink-0">
+                                        {seasonPhase}/4
+                                    </span>
+                                    <span className="whitespace-nowrap">
+                                        {seasonPhase === 1
+                                            ? 'Roster'
+                                            : seasonPhase === 2
+                                            ? activeSeason.flowVersion === 2
+                                                ? 'Niche Draw'
+                                                : 'Random Draw'
+                                            : seasonPhase === 3
+                                            ? activeSeason.flowVersion === 2
+                                                ? 'Battles & Stages'
+                                                : 'Battles & Judging'
+                                            : 'Finale & Awards'}
+                                    </span>
+                                    <OmsIcon name="timeline" className="text-[15px] text-primary shrink-0" />
+                                </button>
+                            )}
                             {data && data.seasons.length > 0 && (
                                 <Select
                                     value={String(activeSeason?.id ?? (data.seasons[0]?.id ?? ''))}
@@ -1132,39 +1157,9 @@ export default function OmsSeason() {
                     </div>
                 )}
 
-                {/* Compact Season Stage Trigger + KPI Strip (Workspace/Fixtures/Tree only) */}
+                {/* KPI Strip (Workspace/Fixtures/Tree only) */}
                 {activeSeason && canViewFullSeason && activeTab !== 'standings' && (
-                    <section className="space-y-3">
-                        <button
-                            type="button"
-                            onClick={() => setStageModalOpen(true)}
-                            className="w-full rounded-xl border border-primary/30 bg-zinc-950/90 hover:border-primary px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors"
-                        >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                                <span className="h-6 w-6 rounded-full border-[1.5px] border-primary text-primary flex items-center justify-center text-[11px] font-bold shrink-0">
-                                    {seasonPhase}/4
-                                </span>
-                                <div className="min-w-0">
-                                    <div className="text-xs sm:text-sm font-semibold text-white truncate">
-                                        {seasonPhase === 1
-                                            ? 'Stage 1: Roster'
-                                            : seasonPhase === 2
-                                            ? 'Stage 2: Random Draw'
-                                            : seasonPhase === 3
-                                            ? 'Stage 3: Battles & Judging'
-                                            : 'Stage 4: Finale & Awards'}
-                                    </div>
-                                    <div className="text-[11px] text-zinc-400 truncate">
-                                        Tap to view full season pipeline &amp; remaining steps
-                                    </div>
-                                </div>
-                            </div>
-                            <span className="inline-flex items-center gap-1 rounded-full border border-primary/40 px-2.5 py-1 text-[11px] font-semibold text-primary shrink-0">
-                                <span>Pipeline</span>
-                                <OmsIcon name="arrow_forward" className="text-[14px]" />
-                            </span>
-                        </button>
-
+                    <section>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
                             <div className="rounded-xl border border-primary/25 bg-black p-3 sm:p-4 space-y-1">
                                 <div className="flex items-center justify-between text-xs text-zinc-500">
@@ -1952,81 +1947,187 @@ export default function OmsSeason() {
             </div>
             {/* Season Stage Pipeline Modal */}
             <Dialog open={stageModalOpen} onOpenChange={setStageModalOpen}>
-                <DialogContent className="w-[calc(100vw-1.5rem)] bg-zinc-950 border-primary/30 text-zinc-100 max-w-md overflow-x-hidden p-5">
-                    <DialogHeader>
-                        <DialogTitle className="text-lg text-white pr-6">
-                            {activeSeason?.name ?? 'Season'} Pipeline
-                        </DialogTitle>
+                <DialogContent className="w-[calc(100vw-1.25rem)] bg-zinc-950 border-primary/30 text-zinc-100 max-w-lg overflow-x-hidden p-5 sm:p-6">
+                    <DialogHeader className="space-y-2">
+                        <div className="flex flex-wrap items-center gap-2 pr-6">
+                            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary shrink-0">
+                                <OmsIcon name="timeline" className="text-[17px]" />
+                            </span>
+                            <DialogTitle className="text-lg font-bold text-white">
+                                {activeSeason?.name ?? 'Season'} Pipeline
+                            </DialogTitle>
+                            <Badge
+                                variant="outline"
+                                className="border-primary/30 bg-primary/5 text-primary text-[10px]"
+                            >
+                                {activeSeason?.flowVersion === 2 ? 'v2 Niche-Matched' : 'v1 Legacy'}
+                            </Badge>
+                        </div>
                         <DialogDescription className="text-xs text-zinc-400">
-                            Follow where the circle is right now and what steps remain.
+                            Stage {seasonPhase} of 4 · Track where the circle is now and what comes next.
                         </DialogDescription>
+                        <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                            <div
+                                className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-primary transition-all duration-500"
+                                style={{ width: `${Math.round((seasonPhase / 4) * 100)}%` }}
+                            />
+                        </div>
                     </DialogHeader>
-                    <div className="space-y-1.5 pt-2">
-                        {[
-                            { step: 1, label: 'Roster', desc: 'Members enrolled and niches locked' },
-                            { step: 2, label: 'Random Draw', desc: 'Opponents, judges & challengers paired' },
-                            { step: 3, label: 'Battles & Judging', desc: 'Topics approved, clashes & scoring' },
-                            { step: 4, label: 'Finale & Awards', desc: 'Dialogues, standings & swag prizes' },
-                        ].map((item, idx, arr) => {
+
+                    <div className="relative pl-5 space-y-3 pt-2 before:absolute before:left-[9px] before:top-5 before:bottom-5 before:w-px before:bg-white/15">
+                        {(activeSeason?.flowVersion === 2
+                            ? [
+                                  {
+                                      step: 1,
+                                      icon: 'group',
+                                      label: 'Roster & Niches',
+                                      desc: 'Members enrolled and niche priorities selected',
+                                      meta: `${data?.members.length ?? 0} enrolled · ${
+                                          activeSeason?.lockedAt ? 'Locked' : 'Open until lock'
+                                      }`,
+                                  },
+                                  {
+                                      step: 2,
+                                      icon: 'hub',
+                                      label: 'Niche-Matched Draw',
+                                      desc: 'Challengers, hosts & anonymous judges paired by niche',
+                                      meta: `${seasonStats.totalBattles} battles generated`,
+                                  },
+                                  {
+                                      step: 3,
+                                      icon: 'swords',
+                                      label: 'Battles, Sessions & Dialogues',
+                                      desc: '1v1 clashes, 48h peer voting, Open Sessions & Open Dialogues',
+                                      meta: `${seasonStats.completedBattles}/${seasonStats.totalBattles} battles · ${
+                                          (data?.openSessions ?? []).length
+                                      } sessions · ${(data?.openDialogues ?? []).length} dialogues`,
+                                  },
+                                  {
+                                      step: 4,
+                                      icon: 'workspace_premium',
+                                      label: 'Finale & Honours',
+                                      desc: 'Judge bonuses, final standings & swag rewards',
+                                      meta: `${data?.episodes.length ?? 0} finale episodes`,
+                                  },
+                              ]
+                            : [
+                                  {
+                                      step: 1,
+                                      icon: 'group',
+                                      label: 'Roster',
+                                      desc: '10–11 members enrolled in draft',
+                                      meta: `${data?.members.length ?? 0}/11 members`,
+                                  },
+                                  {
+                                      step: 2,
+                                      icon: 'hub',
+                                      label: 'Random Draw',
+                                      desc: 'Opponents, judges & challengers paired',
+                                      meta: `${seasonStats.totalBattles} battles generated`,
+                                  },
+                                  {
+                                      step: 3,
+                                      icon: 'swords',
+                                      label: 'Battles & Judging',
+                                      desc: 'Topics approved, clashes & judge scoring',
+                                      meta: `${seasonStats.completedBattles}/${seasonStats.totalBattles} battles finished`,
+                                  },
+                                  {
+                                      step: 4,
+                                      icon: 'workspace_premium',
+                                      label: 'Finale & Awards',
+                                      desc: 'Episodes, standings & swag prizes',
+                                      meta: `${data?.episodes.length ?? 0} finale episodes`,
+                                  },
+                              ]
+                        ).map((item) => {
                             const done = seasonPhase > item.step;
                             const active = seasonPhase === item.step;
                             return (
-                                <div key={item.step} className="flex flex-col items-stretch">
-                                    <div
-                                        className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 ${
-                                            active
-                                                ? 'border-[1.5px] border-primary bg-primary/[0.06]'
-                                                : done
-                                                ? 'border-emerald-500/35 bg-black/80'
-                                                : 'border-white/10 bg-black/40 opacity-65'
+                                <div key={item.step} className="relative">
+                                    <span
+                                        aria-hidden="true"
+                                        className={`absolute -left-5 top-3.5 flex h-5 w-5 items-center justify-center rounded-full border text-[10px] font-bold ${
+                                            done
+                                                ? 'border-emerald-500 bg-emerald-500 text-black'
+                                                : active
+                                                ? 'border-primary bg-black text-primary'
+                                                : 'border-white/20 bg-zinc-900 text-zinc-500'
                                         }`}
                                     >
-                                        <div className="flex items-center gap-3 min-w-0">
-                                            <span
-                                                className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                        {done ? (
+                                            <OmsIcon name="check" className="text-[13px]" />
+                                        ) : (
+                                            item.step
+                                        )}
+                                    </span>
+                                    <div
+                                        className={`rounded-xl border px-3.5 py-3 space-y-1 transition-colors ${
+                                            active
+                                                ? 'border-primary/60 bg-primary/[0.07]'
+                                                : done
+                                                ? 'border-emerald-500/30 bg-black/80'
+                                                : 'border-white/10 bg-black/40 opacity-70'
+                                        }`}
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="inline-flex items-center gap-2 text-sm font-semibold text-white min-w-0">
+                                                <OmsIcon
+                                                    name={item.icon}
+                                                    className={`text-[17px] shrink-0 ${
+                                                        done
+                                                            ? 'text-emerald-400'
+                                                            : active
+                                                            ? 'text-primary'
+                                                            : 'text-zinc-500'
+                                                    }`}
+                                                />
+                                                <span className="truncate">{item.label}</span>
+                                            </span>
+                                            <Badge
+                                                variant="outline"
+                                                className={`shrink-0 text-[10px] ${
                                                     done
-                                                        ? 'bg-emerald-500 text-black'
+                                                        ? 'border-emerald-500/40 text-emerald-300'
                                                         : active
-                                                        ? 'border-[1.5px] border-primary text-primary'
-                                                        : 'bg-zinc-800 text-zinc-400'
+                                                        ? 'border-primary/50 text-primary'
+                                                        : 'border-white/15 text-zinc-500'
                                                 }`}
                                             >
-                                                {done ? <CheckCircle2 className="h-4 w-4" /> : item.step}
-                                            </span>
-                                            <div className="min-w-0">
-                                                <div className="text-sm font-semibold text-white truncate">
-                                                    {item.label}
-                                                </div>
-                                                <div className="text-[11px] text-zinc-400 truncate">
-                                                    {item.desc}
-                                                </div>
-                                            </div>
+                                                {done ? 'Complete' : active ? 'Current' : 'Upcoming'}
+                                            </Badge>
                                         </div>
-                                        <Badge
-                                            variant="outline"
-                                            className={`shrink-0 text-[10px] ${
-                                                done
-                                                    ? 'border-emerald-500/40 text-emerald-300'
-                                                    : active
-                                                    ? 'border-primary text-primary'
-                                                    : 'border-white/15 text-zinc-500'
-                                            }`}
-                                        >
-                                            {done ? 'Complete' : active ? 'Current' : 'Upcoming'}
-                                        </Badge>
+                                        <p className="text-xs text-zinc-400">{item.desc}</p>
+                                        <div className="text-[11px] font-medium text-zinc-300 tabular-nums">
+                                            {item.meta}
+                                        </div>
                                     </div>
-                                    {idx < arr.length - 1 && (
-                                        <div className="flex justify-center py-0.5 text-zinc-500">
-                                            <ArrowDown
-                                                className={`h-4 w-4 ${
-                                                    done ? 'text-emerald-400' : 'text-zinc-600'
-                                                }`}
-                                            />
-                                        </div>
-                                    )}
                                 </div>
                             );
                         })}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-white/10">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                setActiveTab('tree');
+                                setStageModalOpen(false);
+                            }}
+                            className="border-primary/30 text-primary hover:bg-primary/10 hover:text-white gap-1.5"
+                        >
+                            <OmsIcon name="account_tree" className="text-[16px]" />
+                            Open Season Tree
+                        </Button>
+                        <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setStageModalOpen(false)}
+                        >
+                            Done
+                        </Button>
                     </div>
                 </DialogContent>
             </Dialog>
